@@ -1,0 +1,20 @@
+[package]
+name = "gitd"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+interprocess = "2.4.11"
+serde_json = "1.0.157"
+
+[target.'cfg(windows)'.dependencies]
+widestring = "1.2.1"
+
+[dev-dependencies]
+tempfile = "3.27.0"
+
+[lints]
+workspace = true
