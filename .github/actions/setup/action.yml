@@ -1,0 +1,92 @@
+name: setup
+description: Check out the pinned target repository, build the workspace, and on Windows locate git and probe protection state.
+inputs:
+  target-sha:
+    description: Commit of rust-lang/cargo to check out.
+    required: true
+runs:
+  using: composite
+  steps:
+      - name: Check out the target repository (read-only)
+        uses: actions/checkout@v7
+        with:
+          repository: rust-lang/cargo
+          ref: ${{ inputs.target-sha }}
+          path: .scratch/cargo
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Block pushes to the target clone
+        shell: bash
+        run: git -C .scratch/cargo remote set-url --push origin DISABLED_no_push
+      - run: rustup toolchain install
+        shell: bash
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --workspace
+        shell: bash
+      - name: Locate git, compare wrapper and real exe (windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $wrapper = (Get-Command git.exe).Source
+          $execPath = (git --exec-path).Trim()
+          $real = [IO.Path]::GetFullPath((Join-Path $execPath '..\..\bin\git.exe'))
+          "where git:"; where.exe git
+          "wrapper = $wrapper"; "exec-path = $execPath"; "real = $real"
+          if (-not (Test-Path $real)) { throw "real git.exe not found at $real" }
+          "GITD_BENCH_GIT=$real" >> $env:GITHUB_ENV
+          "GITD_BENCH_GITW=$wrapper" >> $env:GITHUB_ENV
+          if (Test-Path crates/gitc/Cargo.toml) {
+            "GITD_BENCH_GITC=$PWD\target\release\gitc.exe" >> $env:GITHUB_ENV
+          }
+          $same = $true
+          foreach ($exe in $wrapper, $real) {
+            "== $exe"; & $exe version
+          }
+          $a = & $wrapper config --list --show-origin
+          $b = & $real config --list --show-origin
+          $diff = Compare-Object $a $b
+          if ($diff) { $same = $false; "config differs:"; $diff | Out-String }
+          $v1 = & $wrapper version; $v2 = & $real version
+          @"
+          ## windows: git paths
+          - wrapper: ``$wrapper``
+          - real: ``$real``
+          - ``git version`` same: $($v1 -eq $v2) (``$v1`` / ``$v2``)
+          - effective config same: $same
+          "@ -replace '(?m)^ +', '' >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Probe protection state (windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          function Probe($title) {
+            Write-Host "::group::$title"
+            $st = Get-MpComputerStatus
+            Write-Host ($st | Format-List * | Out-String -Width 200)
+            $pref = Get-MpPreference
+            Write-Host "ExclusionPath: $($pref.ExclusionPath -join ', ')"
+            Write-Host "DisableRealtimeMonitoring: $($pref.DisableRealtimeMonitoring)"
+            Write-Host (fltmc filters | Out-String)
+            Write-Host "::endgroup::"
+            "- $title : RealTimeProtectionEnabled=$($st.RealTimeProtectionEnabled), AMRunningMode=$($st.AMRunningMode), IsTamperProtected=$($st.IsTamperProtected), ExclusionPath=``$($pref.ExclusionPath -join ',')``"
+          }
+          "where git:"; where.exe git; git --exec-path
+          $ex = @()
+          "## windows: protection state" >> $env:GITHUB_STEP_SUMMARY
+          Probe 'default' >> $env:GITHUB_STEP_SUMMARY
+          try {
+            $ex = @((Get-MpPreference).ExclusionPath)
+            Set-MpPreference -DisableRealtimeMonitoring $false -ErrorAction Stop
+            if ($ex) { Remove-MpPreference -ExclusionPath $ex -ErrorAction Stop }
+          } catch { "re-enable failed: $_" }
+          Start-Sleep 5
+          Probe 'after re-enable attempt' >> $env:GITHUB_STEP_SUMMARY
+          $on = (Get-MpComputerStatus).RealTimeProtectionEnabled -and -not (Get-MpPreference).ExclusionPath
+          "DEFENDER_ON=$on" >> $env:GITHUB_ENV
+          "- Defender re-enabled with exclusions removed: **$on**" >> $env:GITHUB_STEP_SUMMARY
+          # Put the runner back to its image state for the baseline run.
+          Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction SilentlyContinue
+          if ($ex) { Add-MpPreference -ExclusionPath $ex -ErrorAction SilentlyContinue }
+          Start-Sleep 3
+          "restored: RealTimeProtectionEnabled=$((Get-MpComputerStatus).RealTimeProtectionEnabled)"
