@@ -6,6 +6,8 @@
 //! depend on gix.
 
 pub mod client;
+pub mod env;
+pub mod form;
 pub mod frame;
 pub mod launch;
 mod line;

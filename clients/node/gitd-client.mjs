@@ -21,7 +21,18 @@ export function runGit(argv, { cwd, env, git = 'git', input } = {}) {
   });
 }
 
-const repoEnv = /^(?:GIT_(?:DIR|WORK_TREE|INDEX_FILE|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|COMMON_DIR|NAMESPACE|CEILING_DIRECTORIES)$|GIT_CONFIG)/i;
+const repoEnv = /^GIT_(?:DIR|WORK_TREE|INDEX_FILE|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|COMMON_DIR|NAMESPACE|CEILING_DIRECTORIES)$/i;
+// PROTOCOL.md section 3: the variables sent as `env`. Windows names ignore case.
+const comparedEnv = /^(?:HOME|XDG_CONFIG_HOME|USERPROFILE|HOMEDRIVE|HOMEPATH|TZ|LANG|LANGUAGE|GIT_.*|LC_.*)$/s;
+
+export function compared(env) {
+  const vars = {};
+  for (const [name, value] of Object.entries(env)) {
+    const key = process.platform === 'win32' ? name.toUpperCase() : name;
+    if (value !== undefined && comparedEnv.test(key)) vars[key] = value;
+  }
+  return vars;
+}
 
 // Call run sequentially within a burst, then close to release its connection.
 export function createClient({ env = process.env, git = 'git', gitd = env.GITD_EXE,
@@ -43,7 +54,11 @@ export function createClient({ env = process.env, git = 'git', gitd = env.GITD_E
           argv.includes('--stdin') || ![cwd, ...argv].every(value => value.isWellFormed())) {
         return await fallback();
       }
-      const request = JSON.stringify({ v: 1, cwd: resolve(cwd), argv }) + '\n';
+      const vars = compared(env);
+      if (!Object.entries(vars).every(pair => pair.every(text => text.isWellFormed()))) {
+        return await fallback();
+      }
+      const request = JSON.stringify({ v: 1, cwd: resolve(cwd), argv, env: vars }) + '\n';
       if (Buffer.byteLength(request) > MAX_BYTES) return await fallback();
       if (!connection) {
         connection = await connect({ env, gitd });

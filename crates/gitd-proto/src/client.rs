@@ -72,6 +72,7 @@ mod tests {
         Request {
             cwd: "/repo".to_owned(),
             argv: vec!["status".to_owned()],
+            env: None,
         }
     }
 
@@ -134,6 +135,7 @@ mod tests {
         let request = Request {
             cwd: "/repo".to_owned(),
             argv: vec!["x".repeat(MAX_REQUEST_BYTES)],
+            env: None,
         };
         let (mut sent, mut out, mut err) = (Vec::new(), Vec::new(), Vec::new());
         let mut from_daemon = &b"{\"exit\":0,\"route\":\"git\"}\n"[..];

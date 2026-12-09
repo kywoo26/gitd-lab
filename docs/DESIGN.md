@@ -20,14 +20,16 @@ native git 2.56.0 기준선([R5](research/R5-target-repos-baseline.md))에서 �
 
 ```
 호출자 ──(로컬 소켓)── gitd ──┬─ gix로 직접 처리 (프로세스 0개)
- gitc.exe / Node / 셸 함수     └─ 진짜 git 실행 (그대로 넘김)
+ gitc.exe / Node / 셸 함수     └─ fallback: 호출자가 진짜 git 실행
 ```
 
 - **gitd**: 사용자당 하나 뜨는 상주 데몬. Linux는 Unix domain socket, Windows는 named pipe로 듣는다. 연결마다 스레드 하나를 쓰고 async 런타임은 쓰지 않는다.
 - **요청**: git CLI와 같은 인자를 그대로 받는다. `{"v": 1, "cwd": "...", "argv": ["status", "--porcelain=v2"]}`.
 - **라우터**: 인자가 "직접 처리하는 형태" 목록과 맞고 저장소 조건도 지원 범위면 gix로 처리한다. 아니면 출력을 내기 전에 `{"fallback":true}`로 답하고, 호출자가 자기 환경에서 진짜 git을 실행한다. 그래서 모든 git 명령이 동작하고, 빨라지는 것은 직접 처리하는 형태뿐이다.
-- **왜 데몬이 대신 실행하지 않는가**: 데몬은 호출자의 환경 변수, stdin, 터미널을 모른다. 같은 `rev-parse HEAD`도 호출자의 `GIT_DIR`에 따라 답이 다르다. 호출자가 직접 실행하면 이 문제가 없고 데몬 쪽 코드도 줄어든다. 첫 뼈대(#2)에 있는 데몬 쪽 실행은 프로토콜 시험용이다.
-- **호출자가 데몬에 보내지 않는 경우**: 저장소 해석을 바꾸는 `GIT_*` 변수가 있을 때, stdin이 필요한 명령일 때, 경로나 인자가 UTF-8이 아닐 때.
+- **왜 데몬이 대신 실행하지 않는가**: 데몬은 호출자의 환경 변수, stdin, 터미널을 모른다. 같은 `rev-parse HEAD`도 호출자의 `GIT_DIR`에 따라 답이 다르다. 호출자가 직접 실행하면 이 문제가 없고 데몬 쪽 코드도 줄어든다. 첫 뼈대(#2)의 데몬 쪽 실행은 `GITD_RUN_GIT=1`로 켜는 전송 시험용으로만 남았다.
+- **호출자가 데몬에 보내지 않는 경우**: 저장소 해석을 바꾸는 `GIT_*` 변수가 있을 때, stdin이 필요한 명령일 때, 경로나 인자가 UTF-8이 아닐 때. 프로세스형 클라이언트는 stdout이 터미널일 때도(pager).
+- **환경 일치**: 설정과 출력을 바꿀 수 있는 변수(`HOME`, `GIT_*`, `LC_*`, `TZ` 등)는 요청에 싣고, 데몬은 자기 환경과 다르면 fallback으로 답한다. 데몬은 처음 띄운 호출자의 환경으로 살기 때문이다(chg의 `confighash`, [R6b](research/R6b-vcs-daemons.md)).
+- **명령 모듈**: `gitd-proto`의 `form`이 "직접 처리하는 형태" 표이고 클라이언트와 데몬이 같이 쓴다. 데몬의 `native/`에는 명령마다 모듈 하나가 "인자(form) → 저장소 조건 → 출력"의 순서로 출력 전체를 메모리에 만든 뒤 보낸다. 조건 하나라도 어긋나면 아무것도 보내기 전에 fallback이다.
 - **직접 처리의 기준**: 진짜 git과 stdout, stderr, 종료 코드가 바이트까지 같아야 한다. 그래서 사람용 출력이 아니라 도구가 쓰는 기계용 형태(`--porcelain`, `--format`)부터 넣는다.
 - **쓰기와 네트워크**: commit, checkout, fetch, push, stash, submodule update는 직접 처리하지 않는다. hook, 서명, credential, LFS가 그대로 동작한다([R3](research/R3-rust-git-libs.md)).
 - **exe 클라이언트의 손익**: `gitc`는 그 자체가 프로세스 1개다. 직접 처리하는 읽기 명령에서도 git 1개가 `gitc` 1개로 바뀔 뿐이라 프로세스 수 이득은 없다([R2a](research/R2a-git-internals.md)). `gitc`는 셸과 스크립트용 호환 경로이고, 이득의 본체는 프로세스 없는 호출자다.

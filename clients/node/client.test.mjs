@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
-import { createClient, runGit } from './gitd-client.mjs';
+import { compared, createClient, runGit } from './gitd-client.mjs';
 
 test('real daemon on Unix socket or named pipe, and unavailable daemon', async t => {
   await mkdir('.scratch', { recursive: true });
@@ -35,6 +35,20 @@ test('real daemon on Unix socket or named pipe, and unavailable daemon', async t
     assert.ok(['git', 'native', 'fallback'].includes(route));
     assert.deepEqual(output, { stdout: expected.stdout, stderr: expected.stderr, code: expected.code });
   }
+  // The daemon started with this env answers a born HEAD in-process.
+  const identity = ['-c', 'user.name=T', '-c', 'user.email=t@example.invalid'];
+  assert.equal((await runGit([...identity, 'commit', '-q', '--allow-empty', '-m', 'x'], { cwd, env })).code, 0);
+  for (const argv of [['rev-parse', 'HEAD'], ['log', '-n', '1', '--format=%H']]) {
+    const expected = await runGit(argv, { cwd, env });
+    const { route, daemon, ...output } = await client.run(argv, { cwd });
+    assert.deepEqual({ route, daemon }, { route: 'native', daemon: true });
+    assert.deepEqual(output, { stdout: expected.stdout, stderr: expected.stderr, code: expected.code });
+  }
+});
+
+test('the compared environment', () => {
+  const vars = compared({ PATH: '/bin', TZ: 'UTC', LANG: '', LC_ALL: 'C', GIT_DIR: 'x', GITD_SOCKET: 's', HOMEX: 'h' });
+  assert.deepEqual(vars, { TZ: 'UTC', LANG: '', LC_ALL: 'C', GIT_DIR: 'x' });
 });
 
 function fake(wire, keep = false) {

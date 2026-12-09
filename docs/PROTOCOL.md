@@ -9,14 +9,14 @@
 클라이언트는 연결하기 전에 아래를 차례로 확인한다. 하나라도 해당하면 데몬에 붙지도 띄우지도 않고, 원래 하려던 대로 진짜 git을 실행한다.
 
 1. **끄는 스위치.** 환경 변수 `GITD_DISABLE`의 값이 `1`이다. 모든 클라이언트가 지킨다. 다른 어떤 설정보다 먼저다.
-2. **저장소 해석을 바꾸는 환경.** 호출자 환경에 다음 변수가 있다(이름은 대소문자를 가리지 않고 본다): `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY`, `GIT_ALTERNATE_OBJECT_DIRECTORIES`, `GIT_COMMON_DIR`, `GIT_NAMESPACE`, `GIT_CEILING_DIRECTORIES`, 그리고 `GIT_CONFIG`로 시작하는 모든 변수. 데몬은 호출자의 환경을 모른다.
+2. **저장소 해석을 바꾸는 환경.** 호출자 환경에 다음 변수가 있다(이름은 대소문자를 가리지 않고 본다): `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY`, `GIT_ALTERNATE_OBJECT_DIRECTORIES`, `GIT_COMMON_DIR`, `GIT_NAMESPACE`, `GIT_CEILING_DIRECTORIES`. 설정과 출력에 영향을 주는 나머지 변수(`GIT_CONFIG_*` 포함)는 막지 않고 요청의 `env`로 보낸다(3절).
 3. **stdin.** 명령이 stdin을 읽는다. 규약에는 입력을 보내는 길이 없다.
 4. **UTF-8이 아닌 값.** 작업 디렉터리나 인자가 UTF-8로 표현되지 않는다. 요청이 JSON이기 때문이다.
 5. **너무 긴 요청.** 요청 줄이 3절의 상한을 넘는다. 데몬이 거절할 것이므로 보내지 않는다.
 
-호출마다 새로 뜨는 프로세스형 클라이언트(`gitc`)는 여기에 더해 "데몬이 직접 처리하는 형태인가"(`gitd_proto::policy::is_native`)를 보고, 아니면 연결하지 않는다. 데몬이 처리하지 못할 요청을 보내면 프로세스만 하나 더 뜨기 때문이다. 상주 프로세스 안의 클라이언트(Node)는 이 판정 없이 보내고 `fallback`을 받아도 된다. Node 호출에서 stdin을 공급하려면 `run(argv, { input })`에 문자열이나 Buffer를 넘긴다. 이때 git을 직접 실행한다. 입력을 생략하면 stdin은 닫혀 있다.
+호출마다 새로 뜨는 프로세스형 클라이언트(`gitc`)는 여기에 더해 "데몬이 직접 처리하는 형태인가"(`gitd_proto::policy::is_native`)를 보고, 아니면 연결하지 않는다. 데몬이 처리하지 못할 요청을 보내면 프로세스만 하나 더 뜨기 때문이다. stdout이 터미널이어도 연결하지 않는다. git은 터미널에 쓸 때 pager를 띄우는데, 데몬은 그러지 않는다. 지금 직접 처리하는 형태는 `gitd_proto::form`에 있는 둘이다: `rev-parse HEAD`, 그리고 `log`에 개수(`-n N`, `-nN`, `-N`, `--max-count=N`, `--max-count N`) 하나와 `%H` 형식(`--format=%H`, `--format=tformat:%H`, `--pretty=%H`, `--pretty=tformat:%H`, `--format=format:%H`, `--pretty=format:%H`) 하나만 준 것. 앞에 `--no-pager`가 붙어도 된다. 상주 프로세스 안의 클라이언트(Node)는 이 판정 없이 보내고 `fallback`을 받아도 된다. Node 호출에서 stdin을 공급하려면 `run(argv, { input })`에 문자열이나 Buffer를 넘긴다. 이때 git을 직접 실행한다. 입력을 생략하면 stdin은 닫혀 있다.
 
-`gitc`에는 시험과 벤치용 스위치 `GITC_FORCE_DAEMON=1`이 있다. 2번, 3번과 직접 처리 판정을 건너뛰고 항상 데몬에 보내며, 데몬에 닿지 못하면 git으로 돌아가지 않고 실패한다. 그래서 이 스위치를 켜면 stdin을 읽는 명령은 빈 입력을 받고, 호출자의 `GIT_*` 환경은 반영되지 않아 결과가 git과 달라질 수 있다. `GITD_DISABLE=1`이 이것보다 먼저다.
+`gitc`에는 시험과 벤치용 스위치 `GITC_FORCE_DAEMON=1`이 있다. 2번, 3번, 터미널, 직접 처리 판정을 건너뛰고 항상 데몬에 보내며, 데몬에 닿지 못하면 git으로 돌아가지 않고 실패한다. 데몬은 직접 처리하지 못하는 요청에 fallback으로 답하므로 git은 여전히 `gitc`가 자기 환경과 stdin으로 실행한다. 다만 데몬을 `GITD_RUN_GIT=1`로 띄웠으면(4절 "route") 데몬이 git을 대신 실행하므로, stdin을 읽는 명령은 빈 입력을 받고 호출자의 환경은 반영되지 않아 결과가 git과 달라질 수 있다. `GITD_DISABLE=1`이 이것보다 먼저다.
 
 ## 2. 전송
 
@@ -49,7 +49,7 @@
 
 호출자가 앱 하나일 때는 공유 데몬 대신 `gitd --stdio`를 자식 프로세스로 한 번 띄워 stdin·stdout 파이프로 통신할 수 있다.
 
-- **기동 방법.** 호출자가 `gitd --stdio`를 띄우고 stdin·stdout 파이프를 연결한다. 소켓·named pipe·잠금 파일을 만들지 않으며 `GITD_SOCKET`, `GITD_IDLE_MS`는 쓰지 않는다. 요청(3절)·응답 프레임(4절)·규약 버전(`1`)은 소켓 경로와 같다. stdout은 응답 프레임 전용이고 진단·오류 출력은 stderr로만 나간다. helper가 대신 실행하는 자식 git의 stdin은 닫혀 있고(`/dev/null`·`NUL`), stdout·stderr는 파이프로 받아 프레임으로 감싸 보내므로 자식이 helper의 stdin·stdout을 물려받지 않는다. 호출자는 1절의 조건(`GITD_DISABLE=1`, 저장소 해석을 바꾸는 `GIT_*`, stdin이 필요한 명령, 비-UTF-8, 요청 길이 상한)을 그대로 지킨다.
+- **기동 방법.** 호출자가 `gitd --stdio`를 띄우고 stdin·stdout 파이프를 연결한다. 소켓·named pipe·잠금 파일을 만들지 않으며 `GITD_SOCKET`, `GITD_IDLE_MS`는 쓰지 않는다. 요청(3절)·응답 프레임(4절)·규약 버전(`1`)은 소켓 경로와 같다. stdout은 응답 프레임 전용이고 진단·오류 출력은 stderr로만 나간다. `GITD_RUN_GIT=1`일 때 helper가 대신 실행하는 자식 git의 stdin은 닫혀 있고(`/dev/null`·`NUL`), stdout·stderr는 파이프로 받아 프레임으로 감싸 보내므로 자식이 helper의 stdin·stdout을 물려받지 않는다. 호출자는 1절의 조건(`GITD_DISABLE=1`, 저장소 해석을 바꾸는 `GIT_*`, stdin이 필요한 명령, 비-UTF-8, 요청 길이 상한)을 그대로 지킨다.
 - **요청 순서.** 한 helper 프로세스에 요청을 여러 개 차례대로 보낼 수 있다. 동시 요청 다중화(요청 ID 등)는 없다. 앞 요청의 종료 또는 `fallback` 프레임을 받은 뒤에 다음 요청을 보낸다(5절). 파이프에 여러 요청을 이어서 써 두어도 helper는 한 번에 하나씩 순서대로 처리해 답한다.
 - **종료 규칙.**
   - 유휴 종료 타이머는 쓰지 않는다. stdin이 열려 있는 동안에는 요청이 없어도 스스로 끝나지 않는다.
@@ -63,7 +63,7 @@
 UTF-8 JSON 객체 한 줄이고 LF(`\n`)로 끝난다. LF를 포함한 줄 전체가 1 MiB(1,048,576바이트)를 넘으면 안 된다.
 
 ```json
-{"v":1,"cwd":"/home/u/repo","argv":["status","--porcelain=v2"]}
+{"v":1,"cwd":"/home/u/repo","argv":["rev-parse","HEAD"],"env":{"HOME":"/home/u","LANG":"C.UTF-8"}}
 ```
 
 | 필드 | 뜻 |
@@ -71,8 +71,20 @@ UTF-8 JSON 객체 한 줄이고 LF(`\n`)로 끝난다. LF를 포함한 줄 전�
 | `v` | 규약 버전. 이 문서는 `1`이다. |
 | `cwd` | 호출자가 git을 실행했을 작업 디렉터리의 절대 경로. 상대 경로는 `bad-request`다. |
 | `argv` | `git` 뒤에 오는 인자들. 문자열 배열이고 CLI에 주던 그대로다. |
+| `env` | 선택. 호출자 환경 가운데 아래 목록에 드는 변수의 이름과 값. 값이 문자열인 객체다. 없으면 데몬은 직접 처리하지 않는다. |
 
 데몬은 `v`를 가장 먼저 본다. 모르는 필드는 무시한다.
+
+### 환경 일치 확인 (`env`)
+
+데몬은 처음 띄운 호출자의 환경으로 살고, 직접 처리할 때 그 환경으로 설정을 읽는다. 그래서 환경이 다른 호출자에게 직접 답하면 안 된다. 클라이언트는 아래 변수 가운데 **설정돼 있는 것을 모두**(빈 값 포함) `env`에 싣는다. 데몬은 자기 프로세스의 같은 목록과 비교해, 변수 하나라도 있고 없음이나 값이 다르면 fallback으로 답한다.
+
+- 이름 전체로: `HOME`, `XDG_CONFIG_HOME`, `USERPROFILE`, `HOMEDRIVE`, `HOMEPATH`, `TZ`, `LANG`, `LANGUAGE`
+- 이 접두사로 시작하는 모든 변수: `GIT_`, `LC_`
+- Windows에서는 이름을 대문자로 바꿔 싣는다(Windows의 환경 변수 이름은 대소문자를 가리지 않는다). 다른 플랫폼에서는 그대로 싣는다.
+- 목록에 드는 변수의 이름이나 값이 UTF-8이 아니면 `env`를 만들 수 없다. 그 호출은 보내지 않는다.
+
+같아도 데몬이 직접 처리하지 않는 경우가 있다. 직접 처리하는 엔진이 git과 같게 따르지 못하는 `GIT_*` 변수(예: `GIT_CONFIG_PARAMETERS`, `GIT_TRACE`, 저장소 위치 변수)가 있으면 데몬은 fallback으로 답한다. 그 목록은 데몬 구현에 있고(`gitd`의 `native::reproduced`) 클라이언트는 몰라도 된다.
 
 - **LF가 와야 요청이다.** 데몬은 LF를 받기 전에는 아무것도 실행하지 않는다. LF 없이 연결이 끝나면 클라이언트가 중간에 끊긴 것으로 보고 응답 없이 연결을 닫는다.
 - **상한을 넘는 줄.** 1 MiB 안에 LF가 없으면 데몬은 `bad-request` 오류 프레임으로 답하고 연결을 닫는다. 클라이언트는 그런 요청을 만들었으면 보내지 않고 진짜 git을 실행한다(1절).
@@ -112,7 +124,7 @@ UTF-8 JSON 객체 한 줄이고 LF(`\n`)로 끝난다. LF를 포함한 줄 전�
 - `"native"`: 데몬이 프로세스를 띄우지 않고 직접 답했다.
 - `"git"`: 데몬이 진짜 git을 대신 실행했다. 이때 git은 호출자가 아니라 데몬의 환경으로 돌고 stdin은 닫혀 있다.
 
-지금의 데몬(이슈 #2의 뼈대)은 모든 요청에 `"git"`으로 답한다. 직접 처리가 들어오면(#6) 직접 처리하지 못하는 요청은 대신 실행하지 않고 fallback으로 답한다.
+데몬은 직접 처리하지 못하는 요청을 대신 실행하지 않고 fallback으로 답한다. 그래서 보통은 `"git"`을 보내지 않는다. 예외는 전송 시험용 스위치다. 데몬이나 helper를 환경 변수 `GITD_RUN_GIT=1`로 띄우면 fallback 대신 git을 대신 실행하고 `"git"`으로 답한다. 큰 출력과 stderr가 섞인 출력으로 전송을 시험하기 위한 것이고, 클라이언트는 이 값을 받아들이기만 하면 된다.
 
 ### fallback
 
@@ -137,13 +149,21 @@ UTF-8 JSON 객체 한 줄이고 LF(`\n`)로 끝난다. LF를 포함한 줄 전�
 
 ## 6. 예
 
-`git rev-parse --verify nope`을 보내고 받는 바이트다. `⏎`는 LF다.
+`git rev-parse HEAD`를 보내고 받는 바이트다. `⏎`는 LF다.
 
 ```text
-→ {"v":1,"cwd":"/home/u/repo","argv":["rev-parse","--verify","nope"]}⏎
-← {"stream":"stderr","len":32}⏎
-← fatal: Needed a single revision⏎
-← {"exit":128,"route":"git"}⏎
+→ {"v":1,"cwd":"/home/u/repo","argv":["rev-parse","HEAD"],"env":{"HOME":"/home/u"}}⏎
+← {"stream":"stdout","len":41}⏎
+← 783d4bac67b0dff8bf303133ba9443ae453ec1ed⏎
+← {"exit":0,"route":"native"}⏎
+```
+
+직접 처리하지 않는 형태(`git rev-parse --verify nope`)일 때:
+
+```text
+→ {"v":1,"cwd":"/home/u/repo","argv":["rev-parse","--verify","nope"],"env":{"HOME":"/home/u"}}⏎
+← {"fallback":true}⏎
+   (클라이언트가 git rev-parse --verify nope을 직접 실행한다.)
 ```
 
 데몬이 버전 2를 모를 때:
@@ -164,5 +184,6 @@ UTF-8 JSON 객체 한 줄이고 LF(`\n`)로 끝난다. LF를 포함한 줄 전�
 
 - **클라이언트는 서버가 누구인지 확인하지 않는다.** 소켓에 붙으면 상대가 자기 사용자의 `gitd`라고 믿고 작업 디렉터리와 인자를 보낸다. Linux에서는 소켓 디렉터리의 소유 조건이 이를 받치지만 클라이언트가 상대의 UID를 확인하지는 않는다. Windows에서는 다른 계정이 같은 이름의 파이프를 먼저 만들어 둘 수 있다. 그러면 데몬은 뜨지 못하고 클라이언트는 그 파이프에 붙는다. `SECURITY_IDENTIFICATION`은 상대가 클라이언트를 가장하는 것만 막는다. 연결한 상대의 신원을 요청을 쓰기 전에 확인하는 절차는 이 버전에 없다.
 - **Windows 접근 목록의 범위.** 로그온 세션 SID에 주는 권한에는 파이프 인스턴스를 만드는 권한이 들어 있다. 데몬 자신이 두 번째 연결부터 이 권한이 필요하고, 같은 세션의 프로세스와 SID로 구별되지 않기 때문이다. 같은 로그온 세션의 프로세스끼리는 서로 막지 못한다. 로그온 SID가 없는 토큰(서비스 계정 일부)에서는 데몬이 뜨지 않는다. 다른 로그온에서의 접속이 실제로 거부되는지는 자동 시험에 없다.
-- **데몬이 대신 실행하는 git은 데몬의 환경으로 돈다**(`route`가 `"git"`인 응답). 이 경로는 직접 처리가 들어오면 fallback으로 바뀐다.
+- **환경 일치는 정해 둔 목록만 본다.** `PATH`는 비교하지 않으므로 호출자의 `PATH`가 다른 git을 가리켜도 데몬은 직접 답한다. 직접 처리하는 형태는 git 버전에 따라 출력이 바뀌지 않는 것만 고른다.
+- **`GITD_RUN_GIT=1`로 띄운 데몬이 대신 실행하는 git은 데몬의 환경으로 돈다**(`route`가 `"git"`인 응답). 시험에서만 쓴다.
 - **유휴 종료 순간에 도착한 요청은 5절의 실패가 된다.**
