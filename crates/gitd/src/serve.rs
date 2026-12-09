@@ -154,14 +154,14 @@ mod tests {
     fn error_frames_end_the_stream() {
         let cases: [(&[u8], &str, &[u8]); 2] = [
             (
-                b"{\"v\":2,\"cwd\":\"/\",\"argv\":[\"--version\"]}\nnot json\n",
+                b"{\"v\":1,\"cwd\":\"/\",\"argv\":[\"--version\"]}\nnot json\n",
                 frame::ERROR_UNSUPPORTED_VERSION,
                 b"not json\n",
             ),
             (
-                b"not json\n{\"v\":2,\"cwd\":\"/\",\"argv\":[\"--version\"]}\n",
+                b"not json\n{\"v\":1,\"cwd\":\"/\",\"argv\":[\"--version\"]}\n",
                 frame::ERROR_BAD_REQUEST,
-                b"{\"v\":2,\"cwd\":\"/\",\"argv\":[\"--version\"]}\n",
+                b"{\"v\":1,\"cwd\":\"/\",\"argv\":[\"--version\"]}\n",
             ),
         ];
         for (input, expected_code, remaining) in cases {
@@ -187,7 +187,7 @@ mod tests {
     fn cut_off_request_returns_unexpected_eof_without_output() {
         let mut out = Vec::new();
         let err = stream(
-            &b"{\"v\":1,\"cwd\":\"/\",\"argv\":[\"--version\"]}"[..],
+            &b"{\"v\":2,\"cwd\":\"/\",\"argv\":[\"--version\"]}"[..],
             &mut out,
             None,
         )

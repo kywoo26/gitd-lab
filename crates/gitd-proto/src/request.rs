@@ -137,7 +137,7 @@ mod tests {
         let mut request = request(&["log", "--format=%s\n"]);
         let line = request.to_line();
         assert_eq!(line.matches('\n').count(), 1, "a request is one line");
-        assert!(line.contains("\"v\":1"), "{line}");
+        assert!(line.contains("\"v\":2"), "{line}");
         assert!(!line.contains("env"), "{line}");
         assert_eq!(Request::parse(line.as_bytes()), Ok(request.clone()));
 
@@ -153,15 +153,18 @@ mod tests {
     fn other_versions_are_told_apart_from_garbage() {
         let unsupported = Err(RequestError::UnsupportedVersion);
         // Fields of a later version must not matter.
-        assert_eq!(Request::parse(br#"{"v":2,"dir":"/"}"#), unsupported);
+        assert_eq!(Request::parse(br#"{"v":3,"dir":"/"}"#), unsupported);
+        // Version 1 had no `env`; its clients get the refusal and run git.
+        let one = br#"{"v":1,"cwd":"/","argv":["rev-parse","HEAD"]}"#;
+        assert_eq!(Request::parse(one), unsupported);
         assert_eq!(Request::parse(br#"{"cwd":"/","argv":[]}"#), unsupported);
         let malformed: [&[u8]; 6] = [
             b"not json",
             b"[1]",
-            br#"{"v":1,"cwd":"/","argv":[1]}"#,
-            br#"{"v":1,"cwd":"relative/dir","argv":[]}"#,
-            br#"{"v":1,"cwd":"/","argv":[],"env":["TZ"]}"#,
-            br#"{"v":1,"cwd":"/","argv":[],"env":{"TZ":null}}"#,
+            br#"{"v":2,"cwd":"/","argv":[1]}"#,
+            br#"{"v":2,"cwd":"relative/dir","argv":[]}"#,
+            br#"{"v":2,"cwd":"/","argv":[],"env":["TZ"]}"#,
+            br#"{"v":2,"cwd":"/","argv":[],"env":{"TZ":null}}"#,
         ];
         for line in malformed {
             let parsed = Request::parse(line);

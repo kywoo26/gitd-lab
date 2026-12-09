@@ -336,7 +336,7 @@ fn stdin_eof_mid_request_does_not_run_command() {
 fn error_frames_and_invalid_arguments_keep_diagnostics_off_stdout() {
     let cases: [(&[u8], &str); 2] = [
         (
-            b"{\"v\":2,\"cwd\":\"/\",\"argv\":[\"--version\"]}\n",
+            b"{\"v\":1,\"cwd\":\"/\",\"argv\":[\"--version\"]}\n",
             "unsupported-version",
         ),
         (b"not json\n", "bad-request"),

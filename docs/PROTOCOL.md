@@ -1,4 +1,4 @@
-# gitd 전송 규약 (버전 1)
+# gitd 전송 규약 (버전 2)
 
 클라이언트와 `gitd` 사이의 규약이다. Rust(`crates/gitd-proto`), Node, pwsh, zsh 구현이 모두 이 문서를 따른다. 규약을 바꾸는 PR은 이 문서를 같이 고치고, 호환되지 않는 변경이면 버전을 올린다.
 
@@ -14,7 +14,7 @@
 4. **UTF-8이 아닌 값.** 작업 디렉터리나 인자가 UTF-8로 표현되지 않는다. 요청이 JSON이기 때문이다.
 5. **너무 긴 요청.** 요청 줄이 3절의 상한을 넘는다. 데몬이 거절할 것이므로 보내지 않는다.
 
-호출마다 새로 뜨는 프로세스형 클라이언트(`gitc`)는 여기에 더해 "데몬이 직접 처리하는 형태인가"(`gitd_proto::policy::is_native`)를 보고, 아니면 연결하지 않는다. 데몬이 처리하지 못할 요청을 보내면 프로세스만 하나 더 뜨기 때문이다. stdout이 터미널이어도 연결하지 않는다. git은 터미널에 쓸 때 pager를 띄우는데, 데몬은 그러지 않는다. 지금 직접 처리하는 형태는 `gitd_proto::form`에 있는 둘이다: `rev-parse HEAD`, 그리고 `log`에 개수(`-n N`, `-nN`, `-N`, `--max-count=N`, `--max-count N`) 하나와 `%H` 형식(`--format=%H`, `--format=tformat:%H`, `--pretty=%H`, `--pretty=tformat:%H`, `--format=format:%H`, `--pretty=format:%H`) 하나만 준 것. 앞에 `--no-pager`가 붙어도 된다. 상주 프로세스 안의 클라이언트(Node)는 이 판정 없이 보내고 `fallback`을 받아도 된다. Node 호출에서 stdin을 공급하려면 `run(argv, { input })`에 문자열이나 Buffer를 넘긴다. 이때 git을 직접 실행한다. 입력을 생략하면 stdin은 닫혀 있다.
+호출마다 새로 뜨는 프로세스형 클라이언트(`gitc`)는 여기에 더해 "데몬이 직접 처리하는 형태인가"(`gitd_proto::policy::is_native`)를 보고, 아니면 연결하지 않는다. 데몬이 처리하지 못할 요청을 보내면 프로세스만 하나 더 뜨기 때문이다. stdout이 터미널이어도 연결하지 않는다. git은 터미널에 쓸 때 pager를 띄우는데, 데몬은 그러지 않는다. 지금 직접 처리하는 형태는 `gitd_proto::form`에 있는 둘이다: `rev-parse HEAD`, 그리고 `log`에 개수(`-n N`, `-nN`, `-N`, `--max-count=N`, `--max-count N`) 하나와 `%H` 형식(`--format=%H`, `--format=tformat:%H`, `--pretty=%H`, `--pretty=tformat:%H`, `--format=format:%H`, `--pretty=format:%H`) 하나만 준 것. 앞에 `--no-pager`가 붙어도 된다. 상주 프로세스 안의 클라이언트(Node)는 이 판정 없이 보내고 `fallback`을 받아도 된다. Node 호출에서 stdin을 공급하려면 `run(argv, { input })`에 문자열이나 Buffer를 넘긴다. 이때 git을 직접 실행한다. 입력을 생략하면 stdin은 닫혀 있다. `createClient({ git })`로 기본값(`git`)이 아닌 git 실행 파일을 지정하면 데몬에 보내지 않고 그 실행 파일을 직접 실행한다. 데몬은 `PATH`의 git과 같게 답할 뿐, 지정한 실행 파일의 동작을 알지 못한다.
 
 `gitc`에는 시험과 벤치용 스위치 `GITC_FORCE_DAEMON=1`이 있다. 2번, 3번, 터미널, 직접 처리 판정을 건너뛰고 항상 데몬에 보내며, 데몬에 닿지 못하면 git으로 돌아가지 않고 실패한다. 데몬은 직접 처리하지 못하는 요청에 fallback으로 답하므로 git은 여전히 `gitc`가 자기 환경과 stdin으로 실행한다. 다만 데몬을 `GITD_RUN_GIT=1`로 띄웠으면(4절 "route") 데몬이 git을 대신 실행하므로, stdin을 읽는 명령은 빈 입력을 받고 호출자의 환경은 반영되지 않아 결과가 git과 달라질 수 있다. `GITD_DISABLE=1`이 이것보다 먼저다.
 
@@ -58,7 +58,7 @@
 
 호출자가 앱 하나일 때는 공유 데몬 대신 `gitd --stdio`를 자식 프로세스로 한 번 띄워 stdin·stdout 파이프로 통신할 수 있다.
 
-- **기동 방법.** 호출자가 `gitd --stdio`를 띄우고 stdin·stdout 파이프를 연결한다. 소켓·named pipe·잠금 파일을 만들지 않으며 `GITD_SOCKET`, `GITD_IDLE_MS`는 쓰지 않는다. 요청(3절)·응답 프레임(4절)·규약 버전(`1`)은 소켓 경로와 같다. stdout은 응답 프레임 전용이고 진단·오류 출력은 stderr로만 나간다. `GITD_RUN_GIT=1`일 때 helper가 대신 실행하는 자식 git의 stdin은 닫혀 있고(`/dev/null`·`NUL`), stdout·stderr는 파이프로 받아 프레임으로 감싸 보내므로 자식이 helper의 stdin·stdout을 물려받지 않는다. 호출자는 1절의 조건(`GITD_DISABLE=1`, 저장소 해석을 바꾸는 `GIT_*`, stdin이 필요한 명령, 비-UTF-8, 요청 길이 상한)을 그대로 지킨다.
+- **기동 방법.** 호출자가 `gitd --stdio`를 띄우고 stdin·stdout 파이프를 연결한다. 소켓·named pipe·잠금 파일을 만들지 않으며 `GITD_SOCKET`, `GITD_IDLE_MS`는 쓰지 않는다. 요청(3절)·응답 프레임(4절)·규약 버전(`2`)은 소켓 경로와 같다. stdout은 응답 프레임 전용이고 진단·오류 출력은 stderr로만 나간다. `GITD_RUN_GIT=1`일 때 helper가 대신 실행하는 자식 git의 stdin은 닫혀 있고(`/dev/null`·`NUL`), stdout·stderr는 파이프로 받아 프레임으로 감싸 보내므로 자식이 helper의 stdin·stdout을 물려받지 않는다. 호출자는 1절의 조건(`GITD_DISABLE=1`, 저장소 해석을 바꾸는 `GIT_*`, stdin이 필요한 명령, 비-UTF-8, 요청 길이 상한)을 그대로 지킨다.
 - **요청 순서.** 한 helper 프로세스에 요청을 여러 개 차례대로 보낼 수 있다. 동시 요청 다중화(요청 ID 등)는 없다. 앞 요청의 종료 또는 `fallback` 프레임을 받은 뒤에 다음 요청을 보낸다(5절). 파이프에 여러 요청을 이어서 써 두어도 helper는 한 번에 하나씩 순서대로 처리해 답한다.
 - **종료 규칙.**
   - 유휴 종료 타이머는 쓰지 않는다. stdin이 열려 있는 동안에는 요청이 없어도 스스로 끝나지 않는다.
@@ -72,13 +72,13 @@
 UTF-8 JSON 객체 한 줄이고 LF(`\n`)로 끝난다. LF를 포함한 줄 전체가 1 MiB(1,048,576바이트)를 넘으면 안 된다.
 
 ```json
-{"v":1,"cwd":"/home/u/repo","argv":["rev-parse","HEAD"],"env":{"HOME":"/home/u","LANG":"C.UTF-8"}}
+{"v":2,"cwd":"/home/u/repo","argv":["rev-parse","HEAD"],"env":{"HOME":"/home/u","LANG":"C.UTF-8"}}
 ```
 
 | 필드 | 뜻 |
 |---|---|
-| `v` | 규약 버전. 이 문서는 `1`이다. |
-| `cwd` | 호출자가 git을 실행했을 작업 디렉터리의 절대 경로. 상대 경로는 `bad-request`다. |
+| `v` | 규약 버전. 이 문서는 `2`다. |
+| `cwd` | 호출자가 git을 실행했을 작업 디렉터리의 절대 경로. 운영체제가 그 디렉터리로 옮겨 갔을 때의 경로를 보낸다. POSIX에서 `link/..`는 링크 대상의 부모이므로 문자열로 줄이지 않고 실제 경로(`realpath`, `getcwd`)를 보낸다. 해석하지 못하면 보내지 않고 git을 실행한다. 상대 경로는 `bad-request`다. |
 | `argv` | `git` 뒤에 오는 인자들. 문자열 배열이고 CLI에 주던 그대로다. |
 | `env` | 선택. 호출자 환경 가운데 아래 목록에 드는 변수의 이름과 값. 값이 문자열인 객체다. 없으면 데몬은 직접 처리하지 않는다. |
 
@@ -93,7 +93,7 @@ UTF-8 JSON 객체 한 줄이고 LF(`\n`)로 끝난다. LF를 포함한 줄 전�
 - Windows에서는 이름을 대문자로 바꿔 싣는다(Windows의 환경 변수 이름은 대소문자를 가리지 않는다). 다른 플랫폼에서는 그대로 싣는다.
 - 목록에 드는 변수의 이름이나 값이 UTF-8이 아니면 `env`를 만들 수 없다. 그 호출은 보내지 않는다.
 
-같아도 데몬이 직접 처리하지 않는 경우가 있다. 직접 처리하는 엔진이 git과 같게 따르지 못하는 `GIT_*` 변수(예: `GIT_CONFIG_PARAMETERS`, `GIT_TRACE`, 저장소 위치 변수)가 있으면 데몬은 fallback으로 답한다. 그 목록은 데몬 구현에 있고(`gitd`의 `native::reproduced`) 클라이언트는 몰라도 된다.
+같아도 데몬이 직접 처리하지 않는 경우가 있다. 직접 처리하는 엔진이 git과 같게 따르지 못하는 `GIT_*` 변수(예: `GIT_CONFIG_PARAMETERS`, `GIT_TRACE`, 저장소 위치 변수)가 있거나, 설정 파일 위치를 정하는 변수(`GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM`, `HOME`, `XDG_CONFIG_HOME`, `USERPROFILE`)가 상대 경로나 빈 값이거나, `GIT_CONFIG_NOSYSTEM`이 `0`, `1`, `true`, `false`가 아니면 데몬은 fallback으로 답한다. 상대 경로는 같은 문자열이어도 호출자와 데몬의 작업 디렉터리에 따라 다른 파일이기 때문이다. 이 판정은 데몬 구현에 있고(`gitd`의 `native::environment`) 클라이언트는 몰라도 된다.
 
 - **LF가 와야 요청이다.** 데몬은 LF를 받기 전에는 아무것도 실행하지 않는다. LF 없이 연결이 끝나면 클라이언트가 중간에 끊긴 것으로 보고 응답 없이 연결을 닫는다.
 - **상한을 넘는 줄.** 1 MiB 안에 LF가 없으면 데몬은 `bad-request` 오류 프레임으로 답하고 연결을 닫는다. 클라이언트는 그런 요청을 만들었으면 보내지 않고 진짜 git을 실행한다(1절).
@@ -161,7 +161,7 @@ UTF-8 JSON 객체 한 줄이고 LF(`\n`)로 끝난다. LF를 포함한 줄 전�
 `git rev-parse HEAD`를 보내고 받는 바이트다. `⏎`는 LF다.
 
 ```text
-→ {"v":1,"cwd":"/home/u/repo","argv":["rev-parse","HEAD"],"env":{"HOME":"/home/u"}}⏎
+→ {"v":2,"cwd":"/home/u/repo","argv":["rev-parse","HEAD"],"env":{"HOME":"/home/u"}}⏎
 ← {"stream":"stdout","len":41}⏎
 ← 783d4bac67b0dff8bf303133ba9443ae453ec1ed⏎
 ← {"exit":0,"route":"native"}⏎
@@ -170,26 +170,31 @@ UTF-8 JSON 객체 한 줄이고 LF(`\n`)로 끝난다. LF를 포함한 줄 전�
 직접 처리하지 않는 형태(`git rev-parse --verify nope`)일 때:
 
 ```text
-→ {"v":1,"cwd":"/home/u/repo","argv":["rev-parse","--verify","nope"],"env":{"HOME":"/home/u"}}⏎
+→ {"v":2,"cwd":"/home/u/repo","argv":["rev-parse","--verify","nope"],"env":{"HOME":"/home/u"}}⏎
 ← {"fallback":true}⏎
    (클라이언트가 git rev-parse --verify nope을 직접 실행한다.)
 ```
 
-데몬이 버전 2를 모를 때:
+이미 떠 있는 버전 1 데몬이 버전 2 요청을 받을 때:
 
 ```text
-→ {"v":2,"cwd":"/home/u/repo","argv":["status"]}⏎
+→ {"v":2,"cwd":"/home/u/repo","argv":["rev-parse","HEAD"],"env":{"HOME":"/home/u"}}⏎
 ← {"error":"unsupported-version","message":"this gitd speaks protocol version 1"}⏎
-   (데몬이 연결을 닫는다. 클라이언트는 git status를 직접 실행한다.)
+   (데몬이 연결을 닫는다. 클라이언트는 git rev-parse HEAD를 직접 실행한다.)
 ```
 
 ## 7. 버전
 
-`v`는 정수이고 호환되지 않는 변경마다 1씩 오른다. 요청이나 헤더에 선택 필드를 더하는 것, 오류 코드를 더하는 것은 호환되는 변경이라 버전을 올리지 않는다. 프레임 종류나 `route` 값을 더하는 것, 크기 상한을 올리는 것, 기존 필드의 뜻을 바꾸는 것은 호환되지 않는 변경이다.
+`v`는 정수이고 호환되지 않는 변경마다 1씩 오른다. 요청이나 헤더에 선택 필드를 더하는 것, 오류 코드를 더하는 것은 호환되는 변경이라 버전을 올리지 않는다. 프레임 종류나 `route` 값을 더하는 것, 크기 상한을 올리는 것, 기존 필드의 뜻을 바꾸는 것은 호환되지 않는 변경이다. 선택 필드를 더하더라도, 그 필드를 무시하는 이전 판 데몬이 잘못된 답을 낼 수 있으면 버전을 올린다. 데몬은 자기 버전이 아닌 요청을 모두 `unsupported-version`으로 거절하므로, 이미 떠 있는 이전 판 데몬을 만난 클라이언트는 git을 직접 실행한다.
+
+| 버전 | 바뀐 것 |
+|---|---|
+| 1 | 첫 판(#2). 데몬이 모든 요청을 자기 환경의 git으로 대신 실행했다. |
+| 2 | 요청에 `env`를 더했다(3절). 데몬은 직접 처리하지 못하는 요청을 대신 실행하지 않고 fallback으로 답한다. 버전 1 데몬은 `env`를 무시하고 호출자와 다른 환경으로 git을 실행하므로 버전을 올렸다(#6). |
 
 ## 8. 남은 한계
 
-버전 1이 보장하지 않는 것이다. 클라이언트를 만들 때 알고 있어야 한다.
+버전 2가 보장하지 않는 것이다. 클라이언트를 만들 때 알고 있어야 한다.
 
 - **Unix 신원 확인의 범위.** UID는 계정만 확인한다. 같은 UID의 프로세스나 소켓 핸들을 넘겨받은 프로세스, 데몬 실행 파일의 경로와 서명까지는 구별하지 못한다. Node의 경로 검사는 다른 UID가 소켓 경로를 선점하거나 교체하는 것을 막는 간접 방어다. 열린 연결을 가진 프로세스의 UID는 확인하지 못한다.
 - **Windows 신원 확인의 범위.** [interprocess](https://docs.rs/interprocess/latest/x86_64-pc-windows-msvc/interprocess/os/windows/named_pipe/struct.PipeStream.html)가 연결 핸들의 서버 PID 조회를, [winsafe](https://docs.rs/winsafe/latest/winsafe/struct.HPROCESS.html)가 프로세스와 토큰 조회를 안전한 Rust API로 제공한다. 파이프 소유자 SID를 연결 핸들에서 읽는 [`GetSecurityInfo`](https://learn.microsoft.com/en-us/windows/win32/api/aclapi/nf-aclapi-getsecurityinfo)는 이 버전의 래퍼가 제공하지 않는다. 서버 PID는 [파이프에 기록된 프로세스 번호](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-getnamedpipeserverprocessid)다. [클라이언트 PID에 관한 기존 위조 보고](https://projectzero.google/2019/09/windows-exploitation-tricks-spoofing.html)가 서버 PID에도 적용되는지는 확인되지 않았다. PID 조회 전에 이미 번호가 재사용된 경우와 서버 핸들이 다른 프로세스로 넘어간 경우는 토큰 조회만으로 구별하지 못한다. 무결성 비교는 낮은 수준의 서버만 거부한다. 같은 로그온의 실행 파일, 서명, 토큰 승격 여부는 확인하지 않는다. 낮은 무결성 프로세스가 같은 이름으로 바인드하는 시나리오는 자동 시험에 없다. 다른 로그온의 서버에 대한 클라이언트의 거부는 자동 시험에 없다.

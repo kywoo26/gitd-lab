@@ -49,6 +49,23 @@ test('real daemon on a protected Unix socket, and unavailable daemon', {
     assert.deepEqual({ route, daemon }, { route: 'native', daemon: true });
     assert.deepEqual(output, { stdout: expected.stdout, stderr: expected.stderr, code: expected.code });
   }
+  // `link/..` is the parent of the link's target, another repository, as
+  // the OS resolves it, not `cwd` as the string says.
+  const other = resolve(endpoint, 'other');
+  await mkdir(resolve(other, 'sub'), { recursive: true });
+  assert.equal((await runGit(['init', '-q'], { cwd: other, env })).code, 0);
+  assert.equal((await runGit([...identity, 'commit', '-q', '--allow-empty', '-m', 'y'], { cwd: other, env })).code, 0);
+  await symlink(resolve(other, 'sub'), resolve(cwd, 'link'));
+  const viaLink = `${cwd}/link/..`;
+  const expected = await runGit(['rev-parse', 'HEAD'], { cwd: viaLink, env });
+  assert.deepEqual(expected.stdout, (await runGit(['rev-parse', 'HEAD'], { cwd: other, env })).stdout);
+  const linked = await client.run(['rev-parse', 'HEAD'], { cwd: viaLink });
+  assert.deepEqual(linked, { stdout: expected.stdout, stderr: expected.stderr, code: 0, route: 'native', daemon: true });
+  // A git of the caller's choosing runs as it is, never the daemon.
+  const chosen = createClient({ env, gitd, git: 'false' });
+  t.after(() => chosen.close());
+  const ran = await chosen.run(['rev-parse', 'HEAD'], { cwd });
+  assert.deepEqual({ code: ran.code, route: ran.route, daemon: ran.daemon }, { code: 1, route: 'fallback', daemon: false });
 });
 
 test('the compared environment', () => {

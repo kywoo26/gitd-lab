@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { realpath } from 'node:fs/promises';
 import { constants } from 'node:os';
 import { resolve } from 'node:path';
 import { MAX_BYTES, responseReader } from './frames.mjs';
@@ -49,7 +50,9 @@ export function createClient({ env = process.env, git = 'git', gitd = env.GITD_E
       ...await runGit(argv, { cwd, env, git, input }), route: 'fallback', daemon,
     });
     try {
-      if (Object.entries(env).some(([k, v]) => k.toUpperCase() === 'GITD_DISABLE' && v === '1') ||
+      // A git of the caller's choosing is run as it is: the daemon answers as git does.
+      if (git !== 'git' ||
+          Object.entries(env).some(([k, v]) => k.toUpperCase() === 'GITD_DISABLE' && v === '1') ||
           Object.keys(env).some(k => repoEnv.test(k)) || input !== undefined ||
           argv.includes('--stdin') || ![cwd, ...argv].every(value => value.isWellFormed())) {
         return await fallback();
@@ -58,7 +61,9 @@ export function createClient({ env = process.env, git = 'git', gitd = env.GITD_E
       if (!Object.entries(vars).every(pair => pair.every(text => text.isWellFormed()))) {
         return await fallback();
       }
-      const request = JSON.stringify({ v: 1, cwd: resolve(cwd), argv, env: vars }) + '\n';
+      const dir = await directory(cwd);
+      if (dir === undefined) return await fallback();
+      const request = JSON.stringify({ v: 2, cwd: dir, argv, env: vars }) + '\n';
       if (Buffer.byteLength(request) > MAX_BYTES) return await fallback();
       if (!connection) {
         connection = await connect({ env, gitd });
@@ -76,4 +81,18 @@ export function createClient({ env = process.env, git = 'git', gitd = env.GITD_E
       busy = false;
     }
   } };
+}
+
+// The directory git would run in, as the OS resolves `cwd`: on POSIX a
+// symbolic link is followed before `..`, so `link/..` is the link target's
+// parent; Windows takes `..` by the name. `undefined` if it cannot be
+// resolved; git then runs and reports it.
+async function directory(cwd) {
+  if (process.platform === 'win32') return resolve(cwd);
+  try {
+    const dir = await realpath(cwd);
+    return dir.isWellFormed() ? dir : undefined;
+  } catch {
+    return undefined;
+  }
 }

@@ -36,6 +36,27 @@ pub fn parse(argv: &[String]) -> Option<Form> {
     }
 }
 
+/// One call for every form, with the form it must parse to. Tests use it to
+/// check that each form is registered in `parse` and reaches its answer in
+/// the daemon. The match makes a new variant a build error here until it
+/// has an example.
+pub fn examples() -> Vec<(Form, &'static [&'static str])> {
+    let log = Log {
+        max_count: 1,
+        ending: Ending::Terminator,
+    };
+    [Form::RevParseHead, Form::Log(log)]
+        .into_iter()
+        .map(|form| {
+            let argv: &'static [&'static str] = match form {
+                Form::RevParseHead => &["rev-parse", "HEAD"],
+                Form::Log(_) => &["log", "-n", "1", "--format=%H"],
+            };
+            (form, argv)
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -43,6 +64,13 @@ mod tests {
     fn form(argv: &[&str]) -> Option<Form> {
         let argv: Vec<String> = argv.iter().map(|&arg| arg.to_owned()).collect();
         parse(&argv)
+    }
+
+    #[test]
+    fn every_example_parses_to_its_form() {
+        for (expected, argv) in examples() {
+            assert_eq!(form(argv), Some(expected), "{argv:?}");
+        }
     }
 
     #[test]

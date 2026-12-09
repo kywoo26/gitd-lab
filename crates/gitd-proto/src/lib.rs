@@ -18,4 +18,4 @@ pub mod socket;
 pub mod windows_identity;
 
 /// The protocol version this crate speaks.
-pub const VERSION: u64 = 1;
+pub const VERSION: u64 = 2;

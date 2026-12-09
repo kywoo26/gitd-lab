@@ -11,6 +11,8 @@
 //! out. To add a command: a form in `gitd_proto::form`, a module here, and an
 //! arm in `answer`.
 
+mod config;
+mod environment;
 mod log;
 mod rev_parse;
 
@@ -46,61 +48,54 @@ pub(crate) fn answer(request: &Request) -> Answer {
 }
 
 /// The daemon answers with its own environment, so the caller's has to be
-/// the same, and one whose effect gix reproduces.
+/// the same, and one under which gix reads what git reads.
 fn same_environment(request: &Request) -> bool {
     static OWN: OnceLock<Option<Env>> = OnceLock::new();
     let own = OWN.get_or_init(|| {
         let own = env::compared(std::env::vars_os());
-        own.filter(|own| own.keys().all(|name| reproduced(name)))
+        own.filter(environment::reproducible)
     });
     own.is_some() && request.env == *own
-}
-
-/// Whether gix gives git's answer with the compared variable `name` set.
-/// Home, locale and time zone variables only have to match. Of the `GIT_*`
-/// ones, those that move the repository, add configuration gix does not
-/// read (`GIT_CONFIG_PARAMETERS`), or make git trace to stderr are not here.
-fn reproduced(name: &str) -> bool {
-    const GIT: [&str; 14] = [
-        // Configuration files, which gix finds as git does.
-        "GIT_CONFIG_GLOBAL",
-        "GIT_CONFIG_SYSTEM",
-        "GIT_CONFIG_NOSYSTEM",
-        // Only for commands that write, prompt, page or lock.
-        "GIT_AUTHOR_NAME",
-        "GIT_AUTHOR_EMAIL",
-        "GIT_AUTHOR_DATE",
-        "GIT_COMMITTER_NAME",
-        "GIT_COMMITTER_EMAIL",
-        "GIT_COMMITTER_DATE",
-        "GIT_EDITOR",
-        "GIT_PAGER",
-        "GIT_ASKPASS",
-        "GIT_TERMINAL_PROMPT",
-        "GIT_OPTIONAL_LOCKS",
-    ];
-    !name.starts_with("GIT_") || GIT.contains(&name)
 }
 
 /// The repository `cwd` is in, if it is one whose refs and objects gix reads
 /// as git does: found the way git finds it, trusted (git refuses a
 /// repository of another owner unless `safe.directory` says otherwise), with
 /// a work tree (`safe.bareRepository` may refuse a bare one), SHA-1 objects,
-/// files refs (gix cannot read reftable), and no trace2 configuration (it
-/// can make git write to stdout or stderr).
+/// files refs (gix cannot read reftable), no alternates (git reports a
+/// missing one on stderr), and configuration git accepts (`config`).
 fn open(cwd: &Path) -> Option<gix::Repository> {
     let repo = gix::discover(cwd).ok()?;
     let config = repo.config_snapshot();
     let files_refs = config
         .string("extensions.refStorage")
         .is_none_or(|format| format == "files");
-    let traced = config.plumbing().sections_by_name("trace2").is_some();
+    let alternates = repo.common_dir().join("objects/info/alternates");
     let supported = repo.git_dir_trust() == gix::sec::Trust::Full
         && !repo.is_bare()
         && repo.object_hash() == gix::hash::Kind::Sha1
         && files_refs
-        && !traced;
+        && !alternates.exists()
+        && found_as_git_finds_it(cwd, repo.workdir()?)
+        && config::supported(config.plumbing());
     supported.then_some(repo)
+}
+
+/// git stops at the first `.git` on the way up from `cwd` and dies there if
+/// it cannot use it; gix passes over one it cannot use. So no directory
+/// between `cwd` and the work tree gix found may have a `.git` of its own.
+/// A work tree that is not among the ancestors of `cwd`, as gix may report
+/// it, is not one to guess about.
+fn found_as_git_finds_it(cwd: &Path, workdir: &Path) -> bool {
+    for dir in cwd.ancestors() {
+        if dir == workdir {
+            return true;
+        }
+        if dir.join(".git").symlink_metadata().is_ok() {
+            return false;
+        }
+    }
+    false
 }
 
 /// The object id `HEAD` names, resolved as git resolves the revision
@@ -129,25 +124,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn git_variables_are_reproduced_only_when_listed() {
-        for name in ["HOME", "TZ", "LC_ALL", "GIT_CONFIG_GLOBAL", "GIT_PAGER"] {
-            assert!(reproduced(name), "{name}");
-        }
-        for name in [
-            "GIT_DIR",
-            "GIT_CONFIG_PARAMETERS",
-            "GIT_CONFIG_COUNT",
-            "GIT_TRACE",
-            "GIT_TRACE2",
-            "GIT_REPLACE_REF_BASE",
-            "GIT_NO_REPLACE_OBJECTS",
-            "GIT_SHALLOW_FILE",
-        ] {
-            assert!(!reproduced(name), "{name}");
-        }
-    }
-
-    #[test]
     fn a_request_without_env_or_with_another_env_falls_back() {
         let own = env::compared(std::env::vars_os());
         let mut request = Request {
@@ -159,10 +135,7 @@ mod tests {
         request.env = Some(Env::from([("TZ".into(), "Nowhere/Else".into())]));
         assert!(!same_environment(&request));
         request.env = own;
-        let reproducible = request
-            .env
-            .as_ref()
-            .is_some_and(|own| own.keys().all(|n| reproduced(n)));
+        let reproducible = request.env.as_ref().is_some_and(environment::reproducible);
         assert_eq!(same_environment(&request), reproducible);
     }
 }

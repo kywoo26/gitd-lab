@@ -4,27 +4,16 @@
 //! the daemon's own answer is either the native one with git's exact bytes
 //! or a fallback, as the table expects. To cover a case, add a line.
 
-#![expect(clippy::unwrap_used, reason = "test helpers fail by panicking")]
+mod common;
 
-use std::collections::BTreeMap;
-use std::ffi::OsString;
 use std::io::{BufReader, Write as _};
-use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Output, Stdio};
 
+use common::{Expect, Harness, gitd};
 use gitd_proto::client::{self, Outcome};
-use gitd_proto::env;
 use gitd_proto::frame::Route;
-use gitd_proto::request::Request;
-use gitd_proto::socket;
-use testkit::{Fixture, Repo, assert_git_eq};
+use testkit::{Fixture, assert_git_eq};
 
-/// What the daemon does with a call.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Expect {
-    Native,
-    Fallback,
-}
 use Expect::{Fallback, Native};
 
 /// Argument lines, and whether they are `rev-parse HEAD`, a `log` form, or
@@ -88,106 +77,6 @@ const FIXTURES: &[(Fixture, Expect, Expect)] = &[
     (Fixture::Replaced, Native, Fallback),
 ];
 
-/// How long the daemons started here linger after their last request.
-const IDLE_MS: &str = "5000";
-
-/// A fixture with a socket of its own, so that its daemon is started by a
-/// `gitc` with this fixture's environment.
-struct Harness {
-    name: String,
-    repo: Repo,
-    socket: PathBuf,
-    _socket_dir: tempfile::TempDir,
-}
-
-impl Harness {
-    fn new(fixture: Fixture) -> Self {
-        let name = format!("{fixture:?}");
-        let socket_dir = tempfile::tempdir().unwrap();
-        // Tests run at once and may use the same fixture, so the pipe name
-        // takes the unique name of this harness's directory.
-        let socket = if cfg!(windows) {
-            let unique = socket_dir.path().file_name().unwrap().to_str().unwrap();
-            PathBuf::from(format!(r"\\.\pipe\gitc-native-{unique}"))
-        } else {
-            socket_dir.path().join("gitd.sock")
-        };
-        let repo = Repo::new(fixture).unwrap();
-        Self {
-            name,
-            repo,
-            socket,
-            _socket_dir: socket_dir,
-        }
-    }
-
-    /// `program` with git's test environment and this harness's socket.
-    fn command(&self, program: impl AsRef<std::ffi::OsStr>) -> Command {
-        let mut command = self.repo.command(program);
-        command.env("GITD_SOCKET", &self.socket);
-        command.env("GITD_IDLE_MS", IDLE_MS);
-        command
-    }
-
-    /// `gitc` as a caller would run it: no switches.
-    fn gitc(&self, args: &[&str]) -> Output {
-        let mut gitc = self.command(env!("CARGO_BIN_EXE_gitc"));
-        gitc.arg("--no-pager").args(args).output().unwrap()
-    }
-
-    /// The request a caller with git's test environment sends.
-    fn request(&self, args: &[&str]) -> Request {
-        let all = std::iter::once("--no-pager").chain(args.iter().copied());
-        Request {
-            cwd: self.repo.path().to_str().unwrap().to_owned(),
-            argv: all.map(str::to_owned).collect(),
-            env: env::compared(environment(&self.repo.command("git"))),
-        }
-    }
-
-    /// Asks the running daemon directly and checks its answer against git.
-    fn assert_daemon(&self, args: &[&str], expect: Expect, git: &Output) {
-        let conn = socket::connect(&self.socket).unwrap();
-        let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
-        let request = self.request(args);
-        let mut from_daemon = BufReader::new(&conn);
-        let outcome = client::exchange(
-            &mut &conn,
-            &mut from_daemon,
-            &request,
-            &mut stdout,
-            &mut stderr,
-        )
-        .unwrap();
-        let what = format!("{} git {args:?}", self.name);
-        match expect {
-            Native => {
-                let (code, route) = (0, Route::Native);
-                assert_eq!(outcome, Outcome::Exit { code, route }, "{what}");
-                let native = Output {
-                    status: git.status,
-                    stdout,
-                    stderr,
-                };
-                assert_git_eq(&self.name, args, git, &native);
-            }
-            Fallback => assert_eq!(outcome, Outcome::Fallback, "{what}"),
-        }
-    }
-}
-
-/// The environment `command` will run with.
-fn environment(command: &Command) -> Vec<(OsString, OsString)> {
-    let mut vars: BTreeMap<OsString, OsString> = std::env::vars_os().collect();
-    for (name, value) in command.get_envs() {
-        match value {
-            Some(value) => vars.insert(name.to_owned(), value.to_owned()),
-            None => vars.remove(name),
-        };
-    }
-    vars.into_iter().collect()
-}
-
 #[test]
 fn forms_match_git_in_every_fixture() {
     for &(fixture, rev_parse, log) in FIXTURES {
@@ -198,15 +87,12 @@ fn forms_match_git_in_every_fixture() {
         }
         let harness = Harness::new(fixture);
         for &(kind, args) in ARGS {
-            let git = harness.repo.git(args).unwrap();
-            assert_git_eq(&harness.name, args, &git, &harness.gitc(args));
             let expect = match kind {
                 Kind::RevParse => rev_parse,
                 Kind::Log => log,
                 Kind::Other => Fallback,
             };
-            // The first `gitc` call above started the daemon.
-            harness.assert_daemon(args, expect, &git);
+            harness.assert(args, expect);
         }
     }
 }
@@ -221,9 +107,7 @@ fn a_commit_by_git_shows_at_once() {
         let commit = ["commit", "--allow-empty", "--no-gpg-sign", "-qm", "next"];
         assert!(harness.repo.git(&commit).unwrap().status.success());
         for args in forms {
-            let git = harness.repo.git(args).unwrap();
-            assert_git_eq(&harness.name, args, &git, &harness.gitc(args));
-            harness.assert_daemon(args, Native, &git);
+            harness.assert(args, Native);
         }
     }
     let after = harness.repo.git(forms[0]).unwrap();
@@ -289,14 +173,33 @@ fn repeat_runs_the_same_answer_in_process() {
     assert_eq!(repeated.stdout, b"");
 }
 
-/// The `gitd` next to `gitc`; `cargo test --workspace` builds both.
-fn gitd() -> PathBuf {
-    let client = Path::new(env!("CARGO_BIN_EXE_gitc"));
-    let daemon = client.with_file_name(format!("gitd{}", std::env::consts::EXE_SUFFIX));
-    assert!(
-        daemon.exists(),
-        "{} is missing: build the gitd crate",
-        daemon.display()
-    );
-    daemon
+/// Every form reaches its answer through both tables: `gitd_proto::form`,
+/// which the client and the daemon parse with, and the daemon's `native`.
+#[test]
+fn every_form_is_answered_in_process() {
+    let harness = Harness::new(Fixture::Merges);
+    for (form, args) in gitd_proto::form::examples() {
+        assert!(
+            gitd_proto::policy::is_native(&args.iter().map(|&a| a.to_owned()).collect::<Vec<_>>()),
+            "{form:?}"
+        );
+        harness.assert(args, Native);
+    }
+}
+
+/// `gitc` sends the directory the OS resolved, so `link/..` is the parent
+/// of the link's target, as for git.
+#[cfg(unix)]
+#[test]
+fn a_symbolic_link_in_the_directory_is_followed_as_git_follows_it() {
+    let mut harness = Harness::new(Fixture::Clean);
+    let other = Harness::new(Fixture::Merges);
+    let target = other.repo.path().join("sub");
+    std::fs::create_dir(&target).unwrap();
+    std::os::unix::fs::symlink(&target, harness.repo.path().join("link")).unwrap();
+    harness.cwd = harness.repo.path().join("link/..");
+    let args = ["rev-parse", "HEAD"];
+    let git = harness.git(&args);
+    assert_eq!(git.stdout, other.git(&args).stdout);
+    assert_git_eq(&harness.name, &args, &git, &harness.gitc(&args));
 }

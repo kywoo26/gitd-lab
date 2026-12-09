@@ -121,7 +121,7 @@ fn requests_it_cannot_serve_get_only_an_error_frame() {
     let daemon = Daemon::start("refuse", "5000");
     let cases: [(&[u8], &str); 3] = [
         (
-            b"{\"v\":2,\"cwd\":\"/\",\"argv\":[\"--version\"]}\n",
+            b"{\"v\":1,\"cwd\":\"/\",\"argv\":[\"--version\"]}\n",
             "unsupported-version",
         ),
         (
