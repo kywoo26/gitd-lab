@@ -1,4 +1,4 @@
-function median(values) {
+export function median(values) {
   if (!values.length) return undefined;
   const sorted = [...values].sort((a, b) => a - b);
   return (sorted[Math.floor((sorted.length - 1) / 2)] + sorted[Math.floor(sorted.length / 2)]) / 2;
