@@ -33,8 +33,7 @@ fn logon_sid(process: &HPROCESS) -> io::Result<String> {
 }
 
 pub(crate) fn verify_server(conn: Conn) -> io::Result<Conn> {
-    let pipe = DuplexPipeStream::<pipe_mode::Bytes>::try_from(OwnedHandle::from(conn))
-        .map_err(io::Error::other)?;
+    let pipe = DuplexPipeStream::<pipe_mode::Bytes>::try_from(OwnedHandle::from(conn))?;
     // Use the wrapper only to query the handle. It must neither flush nor
     // perform stream I/O on this synchronous handle.
     pipe.assume_flushed();
