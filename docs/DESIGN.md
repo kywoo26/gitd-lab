@@ -28,6 +28,7 @@ native git 2.56.0 기준선([R5](research/R5-target-repos-baseline.md))에서 �
 - **라우터**: 인자가 "직접 처리하는 형태" 목록과 정확히 맞으면 gix로 처리하고, 아니면 진짜 git을 같은 인자로 실행해 출력을 그대로 넘긴다. 그래서 모든 git 명령이 동작하고, 빨라지는 것은 직접 처리하는 형태뿐이다.
 - **직접 처리의 기준**: 진짜 git과 출력 바이트가 같아야 한다. 그래서 사람용 출력이 아니라 도구가 쓰는 기계용 형태(`--porcelain`, `--format`)부터 넣는다.
 - **쓰기와 네트워크**: commit, checkout, fetch, push, stash, submodule update는 진짜 git으로 넘긴다. hook, 서명, credential, LFS가 그대로 동작한다([R3](research/R3-rust-git-libs.md)).
+- **exe 클라이언트는 넘길 것을 데몬에 보내지 않는다**: `gitc`가 데몬을 거쳐 git을 띄우면 `gitc`와 git 두 프로세스가 떠서 git을 직접 부르는 것보다 나빠진다([R2a](research/R2a-git-internals.md)). 그래서 "직접 처리하는 형태인가"를 판정하는 함수를 라이브러리에 두고, `gitc`는 맞으면 데몬에 보내고 아니면 자기 자리에서 진짜 git으로 바뀐다(Unix는 exec, Windows는 spawn 후 대기). 프로세스 없는 클라이언트는 넘길 것도 데몬에 보낸다. 이때는 git 1개만 뜬다.
 
 ### 프로토콜
 
@@ -59,7 +60,7 @@ Node, pwsh, zsh가 의존성 없이 말할 수 있게 단순하게 둔다.
 |---|---|---|
 | A0 | 진짜 git을 직접 실행 | 1 + git의 자식 |
 | A0w | Windows 래퍼(`cmd\git.exe`)를 거쳐 실행 | 2 + git의 자식 |
-| A1 | A0에 설정 튜닝과 git 내장 데몬(fsmonitor 등) | 1 + git의 자식 |
+| A1 | A0에 설정 튜닝과 git 내장 데몬: `maintenance.auto=false`, `core.fsmonitor=true`, `core.untrackedCache=true` | 1 + git의 자식(줄어듦) |
 | B | `gitc`(얇은 exe) → gitd | 1 (+ 넘긴 경우 git) |
 | C0 | Node 프로세스 안에서 git을 spawn | 1 + git의 자식 |
 | C1 | Node 프로세스 안에서 소켓으로 gitd에 요청 | 0 (+ 넘긴 경우 git) |
@@ -69,8 +70,12 @@ C0 대 C1이 Electron 앱의 실제 상황에 가장 가깝다. E는 데몬의 �
 
 ## 지연 모사
 
+비용 모델은 `T ≈ N_proc × c_proc + N_open × c_open + 순수 실행 시간`이다([R4](research/R4-windows-interception.md)). 구조 비교는 `N_proc`와 `N_open`이 결정하므로, 모든 결과에 시간과 함께 프로세스 수를 싣는다.
+
 - **Linux**: `LD_PRELOAD` 라이브러리가 모든 프로세스의 시작 시점에 지연(평균과 난수 폭 설정)을 넣고, 설정하면 파일 열기에도 건당 지연을 넣는다. 프로세스 수와 열기 수를 세어 기록한다. 데몬도 이 라이브러리 아래에서 띄워 데몬이 실행하는 git이 같은 비용을 내게 한다.
-- **Windows**: GitHub Actions 러너에서 Defender 실시간 감시를 켠 상태와 끈 상태를 비교한다(가능 여부는 R4에서 확인).
+  - R4는 커널 수준인 fanotify 권한 이벤트를 주 도구로 권했지만, 이 머신에는 비밀번호 없는 sudo가 없어서 쓸 수 없다. `LD_PRELOAD`는 정적 링크와 libc를 거치지 않는 바이너리를 놓치는데, 측정 대상(git, sh, node, 우리 Rust 바이너리)은 모두 glibc 동적 링크다. 이 한계는 보고서에 적는다.
+- **Windows**: GitHub Actions 러너는 이미지가 Defender 실시간 감시를 끄고 `C:\`와 `D:\`를 제외해 둔다. 그래서 기본 상태를 "보안 개입 없음" 대조군으로 쓰고, 프로브 단계에서 Defender를 다시 켤 수 있는지 확인해 되면 두 번째 조건으로 잰다. 안 되면 그 사실을 결과에 적는다.
+- **투영**: Windows에서는 측정한 시간과 프로세스 수에 `c_proc`를 곱해 더한 예상 시간을 함께 낸다. 이 계산이 맞는지는 Linux에서 실제로 지연을 넣은 측정과 대조해 확인한다.
 - 지연 값은 0, 100ms, 300ms, 1s로 바꿔 가며 잰다. 사내의 실제 값은 측정 프로브로 따로 잰다.
 
 ## 측정 대상
