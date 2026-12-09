@@ -26,3 +26,8 @@ jobs:
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       - run: cargo xtask check
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 'lts/*'
+      - run: cargo build -p gitd
+      - run: node --test clients/node/client.test.mjs
