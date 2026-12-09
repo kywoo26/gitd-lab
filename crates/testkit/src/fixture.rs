@@ -1,0 +1,221 @@
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::process::Output;
+
+use tempfile::TempDir;
+
+use crate::Git;
+
+/// Small repository states exercised by the status parity tests.
+#[derive(Clone, Copy, Debug)]
+pub enum Fixture {
+    Clean,
+    Modified,
+    Staged,
+    Untracked,
+    Deleted,
+    Renamed,
+    DetachedHead,
+    AheadBehind,
+    Unborn,
+    MergeConflict,
+    SpecialPaths,
+    SubmoduleClean,
+    SubmoduleModified,
+    SparseIndex,
+    Reftable,
+}
+
+impl Fixture {
+    pub fn skip_reason(self) -> Option<&'static str> {
+        // Windows working trees cannot contain the literal double quote.
+        match self {
+            Self::SpecialPaths if cfg!(windows) => Some("Windows forbids double quotes in paths"),
+            _ => None,
+        }
+    }
+}
+
+/// Owns the temporary worktree, its Git config, and any sibling repositories.
+pub struct Repo {
+    git: Git,
+    path: PathBuf,
+    temp: TempDir,
+}
+
+impl Repo {
+    pub fn new(fixture: Fixture) -> io::Result<Self> {
+        if let Some(reason) = fixture.skip_reason() {
+            return Err(io::Error::new(io::ErrorKind::Unsupported, reason));
+        }
+        let scratch = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .ancestors()
+            .nth(2)
+            .ok_or_else(|| io::Error::other("cannot locate workspace root"))?
+            .join(".scratch");
+        fs::create_dir_all(&scratch)?;
+        let temp = tempfile::tempdir_in(scratch)?;
+        let path = temp.path().join("repo");
+        fs::create_dir(&path)?;
+        let git = Git::new(&temp.path().join("gitconfig"))?;
+        let repo = Self { git, path, temp };
+        repo.setup(fixture)
+            .map_err(|error| io::Error::new(error.kind(), format!("{fixture:?}: {error}")))?;
+        Ok(repo)
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Runs Git in this fixture with the same environment used during setup.
+    pub fn git(&self, args: &[&str]) -> io::Result<Output> {
+        self.git.run(self.path(), args)
+    }
+
+    fn setup(&self, fixture: Fixture) -> io::Result<()> {
+        let ref_format = if matches!(fixture, Fixture::Reftable) {
+            "--ref-format=reftable"
+        } else {
+            "--ref-format=files"
+        };
+        self.ok(&[
+            "init",
+            "--template=",
+            "--initial-branch=main",
+            "--object-format=sha1",
+            ref_format,
+        ])?;
+        if matches!(fixture, Fixture::Unborn) {
+            return Ok(());
+        }
+
+        fs::write(self.path.join("tracked.txt"), "original\n")?;
+        if matches!(fixture, Fixture::SparseIndex) {
+            for dir in ["in", "out"] {
+                fs::create_dir(self.path.join(dir))?;
+                fs::write(self.path.join(dir).join("file"), "content\n")?;
+            }
+        }
+        self.ok(&["add", "--all"])?;
+        self.commit("initial")?;
+
+        match fixture {
+            Fixture::Clean | Fixture::Unborn | Fixture::Reftable => Ok(()),
+            Fixture::Modified => fs::write(self.path.join("tracked.txt"), "modified\n"),
+            Fixture::Staged => {
+                fs::write(self.path.join("tracked.txt"), "staged\n")?;
+                self.ok(&["add", "tracked.txt"])
+            }
+            Fixture::Untracked => fs::write(self.path.join("untracked.txt"), "untracked\n"),
+            Fixture::Deleted => fs::remove_file(self.path.join("tracked.txt")),
+            Fixture::Renamed => self.ok(&["mv", "tracked.txt", "renamed.txt"]),
+            Fixture::DetachedHead => self.ok(&["checkout", "--detach", "HEAD"]),
+            Fixture::AheadBehind => self.ahead_behind(),
+            Fixture::MergeConflict => self.merge_conflict(),
+            Fixture::SpecialPaths => {
+                for name in ["with space", "with\"quote", "한글"] {
+                    fs::write(self.path.join(name), "special path\n")?;
+                }
+                Ok(())
+            }
+            Fixture::SubmoduleClean | Fixture::SubmoduleModified => {
+                self.submodule(matches!(fixture, Fixture::SubmoduleModified))
+            }
+            Fixture::SparseIndex => {
+                self.ok(&["sparse-checkout", "set", "--cone", "--sparse-index", "in"])
+            }
+        }
+    }
+
+    fn ahead_behind(&self) -> io::Result<()> {
+        self.ok(&[
+            "init",
+            "--bare",
+            "--template=",
+            "--object-format=sha1",
+            "../upstream.git",
+        ])?;
+        self.ok(&["remote", "add", "origin", "../upstream.git"])?;
+        self.commit("upstream change")?;
+        self.ok(&["push", "-u", "origin", "main"])?;
+        self.ok(&["reset", "--hard", "HEAD^"])?;
+        self.commit("local change")
+    }
+
+    fn merge_conflict(&self) -> io::Result<()> {
+        self.ok(&["checkout", "-b", "side"])?;
+        fs::write(self.path.join("tracked.txt"), "side\n")?;
+        self.ok(&["add", "tracked.txt"])?;
+        self.commit("side change")?;
+        self.ok(&["checkout", "main"])?;
+        fs::write(self.path.join("tracked.txt"), "main\n")?;
+        self.ok(&["add", "tracked.txt"])?;
+        self.commit("main change")?;
+        let args = ["merge", "--no-edit", "side"];
+        let output = self.git(&args)?;
+        if output.status.code() == Some(1) && self.path.join(".git/MERGE_HEAD").is_file() {
+            Ok(())
+        } else {
+            Err(command_error(&args, &output))
+        }
+    }
+
+    fn submodule(&self, modified: bool) -> io::Result<()> {
+        let source = self.temp.path().join("module-source");
+        fs::create_dir(&source)?;
+        let init = [
+            "init",
+            "--template=",
+            "--initial-branch=main",
+            "--object-format=sha1",
+        ];
+        require_success(&init, &self.git.run(&source, &init)?)?;
+        fs::write(source.join("tracked.txt"), "module original\n")?;
+        for args in [
+            &["add", "tracked.txt"][..],
+            &["commit", "--no-gpg-sign", "-m", "module initial"],
+        ] {
+            require_success(args, &self.git.run(&source, args)?)?;
+        }
+        self.ok(&[
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "add",
+            "../module-source",
+            "module",
+        ])?;
+        self.commit("add submodule")?;
+        if modified {
+            fs::write(self.path.join("module/tracked.txt"), "module modified\n")?;
+        }
+        Ok(())
+    }
+
+    fn commit(&self, message: &str) -> io::Result<()> {
+        self.ok(&["commit", "--allow-empty", "--no-gpg-sign", "-m", message])
+    }
+
+    fn ok(&self, args: &[&str]) -> io::Result<()> {
+        require_success(args, &self.git(args)?)
+    }
+}
+
+fn require_success(args: &[&str], output: &Output) -> io::Result<()> {
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(command_error(args, output))
+    }
+}
+
+fn command_error(args: &[&str], output: &Output) -> io::Error {
+    io::Error::other(format!(
+        "git {args:?} returned {}\nstdout: {}\nstderr: {}",
+        output.status,
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    ))
+}

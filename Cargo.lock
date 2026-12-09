@@ -359,6 +359,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "spawn-tax"
+version = "0.0.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "strsim"
 version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -386,6 +393,13 @@ dependencies = [
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "testkit"
+version = "0.0.0"
+dependencies = [
+ "tempfile",
 ]
 
 [[package]]
