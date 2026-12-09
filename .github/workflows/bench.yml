@@ -154,6 +154,7 @@ jobs:
           "## windows: process count, 4688 audit vs harness estimate" >> $env:GITHUB_STEP_SUMMARY
           auditpol /set /subcategory:"Process Creation" /success:enable
           auditpol /get /subcategory:"Process Creation"
+          reg add HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System\Audit /v ProcessCreationIncludeCmdLine_Enabled /t REG_DWORD /d 1 /f
           # Prove the audit works before trusting it.
           $t = Get-Date; cmd /c exit 0; Start-Sleep 3
           $probe = @(Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4688; StartTime=$t} -ErrorAction SilentlyContinue)
@@ -186,7 +187,7 @@ jobs:
           $rows = foreach ($w in $windows) {
             # Count only this step's process tree: unrelated runner activity also logs 4688.
             $win = @($events | Where-Object { $_.TimeCreated -ge $w.start -and $_.TimeCreated -le $w.end.AddMilliseconds(50) } |
-              ForEach-Object { [pscustomobject]@{ pid = ConvPid $_.Properties[4].Value; parent = ConvPid $_.Properties[7].Value; image = $_.Properties[5].Value } })
+              ForEach-Object { [pscustomobject]@{ pid = ConvPid $_.Properties[4].Value; parent = ConvPid $_.Properties[7].Value; image = $_.Properties[5].Value; cmd = [string]$_.Properties[8].Value } })
             $tree = @($PID); $in = @()
             do {
               $next = @($win | Where-Object { $_.parent -in $tree -and $_.pid -notin $tree })
@@ -194,6 +195,7 @@ jobs:
             } while ($next.Count)
             $cell = $est | Where-Object { $_.scenario -eq $w.scenario -and $_.variant -eq $w.variant }
             $images = ($in | ForEach-Object { Split-Path $_.image -Leaf } | Group-Object | ForEach-Object { "$($_.Name)x$($_.Count)" }) -join ' '
+            $in | ForEach-Object { "  [$($w.scenario)/$($w.variant)] $($_.pid) <- $($_.parent): $($_.cmd)" } | Write-Host
             "| $($w.scenario) | $($w.variant) | $($in.Count) | $($cell.runs[0].proc_count) | $images |"
           }
           $table = "| Scenario | Variant | 4688 count | harness estimate | images |`n| --- | --- | --- | --- | --- |`n$($rows -join "`n")"
