@@ -7,7 +7,7 @@
 ## 0. 읽는 법과 신뢰도
 
 - 근거 URL이 없는 주장은 쓰지 않았다. 확인하지 못한 것은 "미확인"으로 표기했고, 내 해석은 "추정"으로 표기했다.
-- 버전·날짜는 모두 이번 조사에서 API나 페이지로 확인한 값이다. 이 세계의 git은 안정판 2.56.1(2026-10-26, https://git-scm.com/), 다음 버전은 `Git 2.98-rc1` 커밋(2026-12-07, https://github.com/git/git/commit/master)으로 보인다. 번호가 점프한 이유는 미확인이다.
+- 버전·날짜는 모두 이번 조사에서 API나 페이지로 확인한 값이다. 이 세계의 git은 안정판 2.56.1(2026-10-26, https://git-scm.com/), 다음 버전은 `Git 2.98-rc1` 커밋(2026-12-07, https://github.com/git/git/commits/master)으로 보인다. 번호가 점프한 이유는 미확인이다.
 - 접근하지 못한 자료(우회하지 않음):
   - `repo.mercurial-scm.org`, `lore.kernel.org`는 Anubis 봇 차단(403/Access Denied)이라 직접 못 읽었다. Mercurial 소스는 PyPI의 `mercurial-7.2.6.tar.gz` sdist(https://files.pythonhosted.org/packages/source/m/mercurial/mercurial-7.2.6.tar.gz)에서 읽었다. git 메일링 리스트 글은 검색 결과 요약만 봤다고 표시한다.
   - JetBrains 블로그(https://blog.jetbrains.com/dotnet/2026/09/09/why-rider-and-resharper-were-slow-to-start-and-how-microsoft-helped-fix-the-problem/)는 403. 검색 결과 요약만 근거로 쓴다.
@@ -162,7 +162,7 @@
   - key = (시간 버킷 sessionID(5분 반올림), 저장소 경로, objdir, altdir, MVCC manifest). 환경 변수는 key에 없어서 "캐시된 프로세스가 바뀐 플래그를 한동안 유지할 수 있다"고 코드 주석이 인정한다.
   - 낡음 처리: ref/객체 변경을 감지하지 않는다. 대신 TTL, 시간 버킷, MVCC 스냅샷 매니페스트(MVCC 저장소는 매니페스트가 "pins the view"), dirty/closed 프로세스 폐기.
   - 동시성: 목록은 mutex 하나, 체크아웃은 가장 새 프로세스부터, 반납 시 만료 갱신, 퇴출된 프로세스 `close()`는 락 밖에서(wedge되면 무한 대기 가능하다는 경고 주석).
-  - 읽기 전용 RPC만 캐시(MVCC 아닌 경우도 key에 sessionID가 있어야). 중간에 읽기를 멈추면 `MaxDrainSize`=16MiB까지 비워서 재사용한다. "이 크기 객체를 drain하는 것이 새 프로세스를 띄우는 것보다 빠르다"는 주석이 있다.
+  - 캐시 가능 조건: sessionID가 있어야 하고, MVCC 백엔드에서는 읽기 전용 RPC만 캐시한다(주석 "we only cache processes for read-only RPCs"). 캐시 불가능하면 요청 종료 때 프로세스를 바로 닫는다. 중간에 읽기를 멈추면 `MaxDrainSize`=16MiB까지 비워서 재사용한다. "이 크기 객체를 drain하는 것이 새 프로세스를 띄우는 것보다 빠르다"는 주석이 있다.
   - (위: https://gitlab.com/gitlab-org/gitaly/-/blob/master/internal/git/catfile/cache.go)
   - 객체 읽기는 "long-lived `git cat-file --batch-command` process such that we do not have to spawn a new process for each object" (https://gitlab.com/gitlab-org/gitaly/-/blob/master/internal/git/catfile/object_reader.go). 과거 이슈는 캐시 엔트리마다 `--batch`와 `--batch-check` 2개를 띄우는 문제(https://gitlab.com/gitlab-org/gitaly/-/issues/3763)였고, git 2.36의 `--batch-command` 도입이 이를 1개로 줄일 계기로 거론됐다(검색 결과 요약). 현재 코드는 1개를 쓴다.
 - 역사: cat-file 캐시는 NFS에서 Rugged(in-process libgit2)가 저장소 일부를 메모리에 유지하던 동작을 대체하려고 도입. GitLab 11.11에 기능 플래그로 나왔고 12.1에서 기본 활성화(검색 결과 요약 + 에픽 https://gitlab.com/groups/gitlab-org/-/epics/1190 의 "Caching/process pooling cat-file" 항목: 11.11, 완료).
@@ -231,7 +231,7 @@
 4. **Windows 비용에 관한 자료.**
    - Magit 매뉴얼: "that operating system is exceptionally slow at starting processes", status 갱신에 git을 "a few dozen times" 실행한다. 대책은 최신 Git for Windows, `core.preloadindex`, `core.fscache`, `gc.auto` 조정, 안티바이러스 확인 (https://docs.magit.vc/magit/Essential-Settings.html). Git for Windows 진단 문서는 `core.fscache`와 `core.ignoreStat`(후자는 `git status`가 수정 파일을 더는 식별하지 못하는 대가)을 제시 (https://gitforwindows.org/diagnosing-performance-issues).
    - bitsnbites 2017 벤치마크: 프로그램 실행(fork+exec/CreateProcess)은 Linux가 macOS보다 약 10배, Windows보다 20배 넘게 빠르고, Windows 결과는 Defender 등에 매우 민감. 수치는 막대그래프(이미지)로만 제공(https://www.bitsnbites.eu/?p=503). 저자의 "git과 CMake가 느린 이유일 것"은 추측이지 측정이 아님.
-   - Dev Drive: Defender "performance mode"(비동기 스캔)와 ReFS로 "up to 30% better performance for overall build times", Surface Laptop 4, 프리미엄 시나리오별 %는 이미지. 최소 필터 드라이버만 붙는 점이 caveat (https://blogs.windows.com/windowsdeveloper/?p=56804 , 정식 URL은 https://blogs.windows.com/windowsdeveloper/2023/06/01/dev-drive-performance-security-and-control-for-developers/). 사내 보안 프로그램이 별도 제품이면 Dev Drive 효과는 미확인.
+   - Dev Drive: Defender "performance mode"(비동기 스캔)와 ReFS로 "up to 30% better performance for overall build times", Surface Laptop 4, 시나리오별 %는 이미지. 최소 필터 드라이버만 붙는 점이 caveat (https://blogs.windows.com/windowsdeveloper/?p=56804 , 정식 URL은 https://blogs.windows.com/windowsdeveloper/2023/06/01/dev-drive-performance-security-and-control-for-developers/). 사내 보안 프로그램이 별도 제품이면 Dev Drive 효과는 미확인.
    - JetBrains(검색 결과 요약): Defender ETW 로그로 일부 도구가 시작 시 30초 넘게 스캔되는 것을 확인, Rider 설치 시 Defender 제외 항목을 `Add-MpPreference`로 자동 추가. 직접 열람 못해 세부는 미확인.
    - Windows에서 fsmonitor/untracked cache 조합의 성능 위험을 다룬 git 메일링 리스트 스레드("core.useBuiltinFSMonitor without core.untrackedcache - performance hazard?")가 있다는 사실만 검색 결과로 확인했고 본문은 봇 차단으로 못 읽었다(https://lore.kernel.org/all/nycvar.QRO.7.76.6.2106111122010.57@tvgsbejvaqbjf.bet/T/). 같은 이유로 "Bug: Git spawns subprocesses on windows"(https://lore.kernel.org/all/CAF6dN-oEy-svp+6Bw_NAeOMrWc61ObcZ4Q2huVj9PPK1EQHquw@mail.gmail.com/T/)도 본문 미확인.
 5. **비-VCS 상주 도구(구조 비교용).** Gradle 데몬: JVM 시작 제거와 캐시로 반복 빌드 "15-75% faster", 유휴 3시간 후 종료, JVM 인자·Java 버전·Gradle 버전이 같아야 재사용하고 다르면 새 데몬을 띄우며 `gradle --stop`으로 정지 (https://docs.gradle.org/current/userguide/gradle_daemon.html). 호환성 키로 재사용 여부를 판정하는 방식은 chg의 설정 해시와 같은 계열이다.

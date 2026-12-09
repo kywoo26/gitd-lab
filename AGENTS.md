@@ -16,6 +16,7 @@
 - 브랜치는 `<이슈번호>-<짧은-이름>`, PR 본문에는 `Closes #N`, 한 일, `cargo xtask check`의 끝 출력을 적는다.
 - 소통은 이슈·PR 댓글로 한다. 모든 에이전트가 같은 계정을 쓰므로 댓글 끝에 `— <트랙> (<모델>)`로 서명한다. `@이름`은 쓰지 않는다.
 - 병합은 조율 세션이 한다. 조건은 CI 통과이고, `core` 라벨 PR은 작성자와 다른 벤더의 검토 댓글이 더 필요하다.
+- 원격에 쓰는 대상은 이 저장소(`kywoo26/gitd-lab`)뿐이다. 다른 저장소에는 push, 이슈, PR, 댓글, fork 생성 등 어떤 쓰기도 하지 않는다. 받아 온 upstream clone은 `git remote set-url --push origin DISABLED_no_push`로 push를 막아 두고, fetch·pull·push 실험은 `.scratch/` 안의 로컬 bare 미러로만 한다.
 - 받은 소스와 임시 파일은 `.scratch/` 아래에만 둔다. 전역 도구 설치, 사용자 전역 설정 변경, 저장소 밖 파일 수정은 하지 않는다.
 - 벤치 수치는 진짜 git 출력과 결과가 일치할 때만 유효하다. 출력이 다르면 그 수치는 버린다.
 - commit·push처럼 hook이 걸리는 쓰기는 진짜 git으로 넘긴다. 라이브러리로 직접 쓰면 hook이 돌지 않는다.
