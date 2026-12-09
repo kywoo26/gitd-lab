@@ -188,7 +188,9 @@ jobs:
             $images = ($in | ForEach-Object { Split-Path $_.Properties[5].Value -Leaf } | Group-Object | ForEach-Object { "$($_.Name)x$($_.Count)" }) -join ' '
             "| $($w.scenario) | $($w.variant) | $($in.Count) | $($cell.runs[0].proc_count) | $images |"
           }
-          "| Scenario | Variant | 4688 count | harness estimate | images |`n| --- | --- | --- | --- | --- |`n$($rows -join "`n")" >> $env:GITHUB_STEP_SUMMARY
+          $table = "| Scenario | Variant | 4688 count | harness estimate | images |`n| --- | --- | --- | --- | --- |`n$($rows -join "`n")"
+          $table >> $env:GITHUB_STEP_SUMMARY
+          $table > out/audit.md
 
       - name: Bench with Defender re-enabled (windows)
         if: runner.os == 'Windows'
@@ -212,5 +214,5 @@ jobs:
         if: always()
         with:
           name: results-${{ matrix.os }}
-          path: out/**/results.json
+          path: out/
           if-no-files-found: warn
