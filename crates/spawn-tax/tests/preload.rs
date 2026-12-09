@@ -2,12 +2,13 @@
 
 use std::ffi::OsString;
 use std::fs::{self, OpenOptions};
-use std::io::{self, ErrorKind};
-use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
+use std::io::{self, BufRead as _, BufReader, ErrorKind, Write as _};
+use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _, symlink};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{ChildStdout, Command, Output, Stdio};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::thread;
 use std::time::{Duration, Instant};
 
 struct TempDir(PathBuf);
@@ -34,9 +35,16 @@ impl Drop for TempDir {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+struct CountLine {
+    pid: u32,
+    opens: u64,
+    stats: u64,
+}
+
 struct ParsedLog {
     procs: Vec<(u32, String)>,
-    opens: Vec<(u32, u64)>,
+    counts: Vec<CountLine>,
 }
 
 fn try_shim_path() -> Result<&'static Path, String> {
@@ -85,34 +93,46 @@ fn with_shim<'a>(
     so: &Path,
     proc_ms: &str,
     open_us: &str,
+    stat_us: &str,
     log: &Path,
 ) -> &'a mut Command {
     cmd.env("LD_PRELOAD", so)
         .env("SPAWN_TAX_PROC_MS", proc_ms)
         .env("SPAWN_TAX_OPEN_US", open_us)
+        .env("SPAWN_TAX_STAT_US", stat_us)
         .env("SPAWN_TAX_LOG", log)
 }
 
 fn parse_log(log_path: &Path) -> Result<ParsedLog, String> {
     let text = fs::read_to_string(log_path).map_err(|e| format!("read log: {e}"))?;
-    let (mut procs, mut opens) = (Vec::new(), Vec::new());
+    let (mut procs, mut counts) = (Vec::new(), Vec::new());
     for line in text.lines() {
-        let parts: Vec<&str> = line.splitn(3, ' ').collect();
-        match parts.as_slice() {
-            ["P", pid, exe] if !exe.is_empty() => {
-                procs.push((
-                    pid.parse().map_err(|e| format!("pid: {e}"))?,
-                    (*exe).to_string(),
-                ));
+        if let Some(rest) = line.strip_prefix("P ") {
+            let (pid, exe) = rest
+                .split_once(' ')
+                .ok_or_else(|| format!("malformed P line: {line:?}"))?;
+            if exe.is_empty() {
+                return Err(format!("empty exe in P line: {line:?}"));
             }
-            ["O", pid, count] => opens.push((
+            procs.push((
                 pid.parse().map_err(|e| format!("pid: {e}"))?,
-                count.parse().map_err(|e| format!("count: {e}"))?,
-            )),
-            _ => return Err(format!("unexpected log line: {line:?}")),
+                exe.to_string(),
+            ));
+        } else if let Some(rest) = line.strip_prefix("O ") {
+            let parts: Vec<&str> = rest.split(' ').collect();
+            let [pid, opens, stats] = parts.as_slice() else {
+                return Err(format!("malformed O line: {line:?}"));
+            };
+            counts.push(CountLine {
+                pid: pid.parse().map_err(|e| format!("pid: {e}"))?,
+                opens: opens.parse().map_err(|e| format!("opens: {e}"))?,
+                stats: stats.parse().map_err(|e| format!("stats: {e}"))?,
+            });
+        } else {
+            return Err(format!("unexpected log line: {line:?}"));
         }
     }
-    Ok(ParsedLog { procs, opens })
+    Ok(ParsedLog { procs, counts })
 }
 
 fn run_git(repo: &Path, args: &[&str], preload: Option<(&Path, &Path)>) -> io::Result<Output> {
@@ -124,7 +144,7 @@ fn run_git(repo: &Path, args: &[&str], preload: Option<(&Path, &Path)>) -> io::R
         .env("GIT_PAGER", "cat")
         .env("LC_ALL", "C");
     if let Some((so, log)) = preload {
-        with_shim(&mut cmd, so, "10", "100", log);
+        with_shim(&mut cmd, so, "10", "100", "100", log);
     }
     cmd.output()
 }
@@ -140,7 +160,7 @@ fn true_n_times_logs_and_delays() {
     for _ in 0..N {
         let mut cmd = Command::new("/bin/true");
         assert!(
-            with_shim(&mut cmd, so, "40", "0", &log)
+            with_shim(&mut cmd, so, "40", "0", "0", &log)
                 .status()
                 .expect("true")
                 .success()
@@ -155,9 +175,9 @@ fn true_n_times_logs_and_delays() {
 
     let parsed = parse_log(&log).expect("parse");
     assert_eq!(parsed.procs.len(), N);
-    assert_eq!(parsed.opens.len(), N);
+    assert_eq!(parsed.counts.len(), N);
     let p_pids: Vec<u32> = parsed.procs.iter().map(|(pid, _)| *pid).collect();
-    let o_pids: Vec<u32> = parsed.opens.iter().map(|(pid, _)| *pid).collect();
+    let o_pids: Vec<u32> = parsed.counts.iter().map(|c| c.pid).collect();
     assert_eq!(p_pids, o_pids);
 }
 
@@ -171,7 +191,7 @@ fn shim_log_open_is_not_counted_or_delayed() {
     let mut cmd = Command::new("/bin/true");
     cmd.env("LC_ALL", "C");
     assert!(
-        with_shim(&mut cmd, so, "0", "500000", &log)
+        with_shim(&mut cmd, so, "0", "500000", "500000", &log)
             .status()
             .expect("true")
             .success()
@@ -184,7 +204,14 @@ fn shim_log_open_is_not_counted_or_delayed() {
 
     let parsed = parse_log(&log).expect("parse");
     assert_eq!(parsed.procs.len(), 1);
-    assert_eq!(parsed.opens, vec![(parsed.procs[0].0, 0)]);
+    assert_eq!(
+        parsed.counts,
+        vec![CountLine {
+            pid: parsed.procs[0].0,
+            opens: 0,
+            stats: 0,
+        }]
+    );
 }
 
 #[test]
@@ -238,7 +265,8 @@ fn git_status_matches_without_shim() {
 
         let parsed = parse_log(&log).expect("parse");
         assert_ne!(parsed.procs.len(), 0);
-        assert!(parsed.opens.iter().any(|(_, count)| *count > 0));
+        assert!(parsed.counts.iter().any(|c| c.opens > 0));
+        assert!(parsed.counts.iter().any(|c| c.stats > 0));
     }
 }
 
@@ -262,7 +290,7 @@ fn open_delay_and_count_with_cat() {
         .args(&files)
         .env("LC_ALL", "C")
         .env("SPAWN_TAX_JITTER_PCT", "0");
-    let base_out = with_shim(&mut base_cmd, so, "0", "0", &base_log)
+    let base_out = with_shim(&mut base_cmd, so, "0", "0", "0", &base_log)
         .output()
         .expect("cat base");
     let base_elapsed = t0.elapsed();
@@ -274,7 +302,7 @@ fn open_delay_and_count_with_cat() {
         .args(&files)
         .env("LC_ALL", "C")
         .env("SPAWN_TAX_JITTER_PCT", "0");
-    let delay_out = with_shim(&mut delay_cmd, so, "0", "6000", &delay_log)
+    let delay_out = with_shim(&mut delay_cmd, so, "0", "6000", "0", &delay_log)
         .output()
         .expect("cat delay");
     let delay_elapsed = t1.elapsed();
@@ -291,8 +319,12 @@ fn open_delay_and_count_with_cat() {
 
     let parsed = parse_log(&delay_log).expect("parse");
     assert_eq!(parsed.procs.len(), 1);
-    assert_eq!(parsed.opens.len(), 1);
-    assert!(parsed.opens[0].1 >= M as u64, "opens={:?}", parsed.opens);
+    assert_eq!(parsed.counts.len(), 1);
+    assert!(
+        parsed.counts[0].opens >= M as u64,
+        "counts={:?}",
+        parsed.counts
+    );
 }
 
 #[test]
@@ -319,7 +351,7 @@ fn create_mode_and_errno_preserved() {
     cmd.args(["--exact", "create_mode_and_errno_preserved", "--nocapture"])
         .env("SPAWN_TAX_CHILD_DIR", dir.path());
     assert!(
-        with_shim(&mut cmd, so, "0", "100", &log)
+        with_shim(&mut cmd, so, "0", "100", "0", &log)
             .status()
             .expect("child")
             .success()
@@ -332,5 +364,240 @@ fn create_mode_and_errno_preserved() {
     assert_eq!(mode & 0o777, 0o600);
     let parsed = parse_log(&log).expect("parse");
     assert_eq!(parsed.procs.len(), 1);
-    assert!(parsed.opens.len() == 1 && parsed.opens[0].1 >= 2);
+    assert!(parsed.counts.len() == 1 && parsed.counts[0].opens >= 2);
+}
+
+#[test]
+fn stat_delay_and_count_with_ls() {
+    const M: usize = 30;
+    let dir = TempDir::new("ls-stat").expect("temp dir");
+    let files_dir = dir.path().join("files");
+    fs::create_dir_all(&files_dir).expect("files dir");
+    for i in 0..M {
+        fs::write(files_dir.join(format!("f-{i:02}.txt")), b"x").expect("write");
+    }
+    let so = try_shim_path().expect("shim");
+    let (base_log, delay_log) = (dir.path().join("base.log"), dir.path().join("delay.log"));
+
+    let t0 = Instant::now();
+    let mut base_cmd = Command::new("/bin/ls");
+    base_cmd
+        .arg("-l")
+        .arg(&files_dir)
+        .env("LC_ALL", "C")
+        .env("SPAWN_TAX_JITTER_PCT", "0");
+    let base_out = with_shim(&mut base_cmd, so, "0", "0", "0", &base_log)
+        .output()
+        .expect("ls base");
+    let base_elapsed = t0.elapsed();
+    assert!(base_out.status.success());
+
+    let t1 = Instant::now();
+    let mut delay_cmd = Command::new("/bin/ls");
+    delay_cmd
+        .arg("-l")
+        .arg(&files_dir)
+        .env("LC_ALL", "C")
+        .env("SPAWN_TAX_JITTER_PCT", "0");
+    let delay_out = with_shim(&mut delay_cmd, so, "0", "0", "6000", &delay_log)
+        .output()
+        .expect("ls delay");
+    let delay_elapsed = t1.elapsed();
+    assert!(delay_out.status.success());
+    assert_eq!(delay_out.stdout, base_out.stdout);
+    assert!(
+        delay_elapsed >= Duration::from_millis(170),
+        "{delay_elapsed:?} vs {base_elapsed:?}"
+    );
+    assert!(
+        delay_elapsed >= base_elapsed + Duration::from_millis(80),
+        "{delay_elapsed:?} vs {base_elapsed:?}"
+    );
+
+    let parsed = parse_log(&delay_log).expect("parse");
+    assert_eq!(parsed.procs.len(), 1);
+    assert_eq!(parsed.counts.len(), 1);
+    assert!(
+        parsed.counts[0].stats >= M as u64,
+        "counts={:?}",
+        parsed.counts
+    );
+}
+
+#[test]
+fn stat_delay_and_errno_preserved_in_rust() {
+    const M: usize = 20;
+    if let Some(child_dir) = std::env::var_os("SPAWN_TAX_STAT_CHILD_DIR") {
+        let dir = PathBuf::from(child_dir);
+        for i in 0..M {
+            let meta = fs::metadata(dir.join(format!("f-{i}.txt"))).expect("metadata");
+            assert_eq!(meta.len(), 1);
+        }
+        let link_meta = fs::symlink_metadata(dir.join("link.txt")).expect("symlink_metadata");
+        assert!(link_meta.file_type().is_symlink());
+        let err = fs::metadata(dir.join("missing.txt")).expect_err("missing");
+        assert_eq!(err.kind(), ErrorKind::NotFound);
+        return;
+    }
+
+    let dir = TempDir::new("rust-stat").expect("temp dir");
+    for i in 0..M {
+        fs::write(dir.path().join(format!("f-{i}.txt")), b"x").expect("write");
+    }
+    symlink(dir.path().join("f-0.txt"), dir.path().join("link.txt")).expect("symlink");
+    let log = dir.path().join("child.log");
+    let so = try_shim_path().expect("shim");
+
+    let start = Instant::now();
+    let mut cmd = Command::new(std::env::current_exe().expect("current_exe"));
+    cmd.args([
+        "--exact",
+        "stat_delay_and_errno_preserved_in_rust",
+        "--nocapture",
+    ])
+    .env("SPAWN_TAX_STAT_CHILD_DIR", dir.path())
+    .env("SPAWN_TAX_JITTER_PCT", "0");
+    assert!(
+        with_shim(&mut cmd, so, "0", "0", "6000", &log)
+            .status()
+            .expect("child")
+            .success()
+    );
+    let elapsed = start.elapsed();
+    assert!(elapsed >= Duration::from_millis(110), "{elapsed:?}");
+
+    let parsed = parse_log(&log).expect("parse");
+    assert_eq!(parsed.procs.len(), 1);
+    assert_eq!(parsed.counts.len(), 1);
+    assert!(
+        parsed.counts[0].stats >= (M + 2) as u64,
+        "counts={:?}",
+        parsed.counts
+    );
+}
+
+fn wait_for_stdout_line(reader: &mut BufReader<ChildStdout>, expected: &str) -> Result<(), String> {
+    let mut line = String::new();
+    loop {
+        line.clear();
+        let n = reader
+            .read_line(&mut line)
+            .map_err(|e| format!("read stdout: {e}"))?;
+        if n == 0 {
+            return Err(format!("EOF before receiving {expected:?}"));
+        }
+        if line.trim() == expected {
+            return Ok(());
+        }
+    }
+}
+
+fn poll_log_counts(log: &Path, min_lines: usize) -> Result<ParsedLog, String> {
+    for _ in 0..200 {
+        if let Ok(parsed) = parse_log(log)
+            && parsed.counts.len() >= min_lines
+        {
+            return Ok(parsed);
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    Err(format!(
+        "timed out waiting for {min_lines} O lines in {}",
+        log.display()
+    ))
+}
+
+#[test]
+fn sigusr1_flushes_counts_for_long_lived_process() {
+    const M1: usize = 5;
+    const M2: usize = 7;
+    if let Some(child_dir) = std::env::var_os("SPAWN_TAX_USR1_CHILD_DIR") {
+        let dir = PathBuf::from(child_dir);
+        let mut lines = BufReader::new(io::stdin().lock()).lines();
+
+        for i in 0..M1 {
+            assert_eq!(
+                fs::metadata(dir.join(format!("f-{i}.txt")))
+                    .expect("metadata")
+                    .len(),
+                1
+            );
+        }
+        {
+            let mut out = io::stdout().lock();
+            writeln!(out, "phase1").expect("write phase1");
+            out.flush().expect("flush phase1");
+        }
+        assert!(lines.next().is_some());
+
+        for i in M1..(M1 + M2) {
+            assert_eq!(
+                fs::metadata(dir.join(format!("f-{i}.txt")))
+                    .expect("metadata")
+                    .len(),
+                1
+            );
+        }
+        {
+            let mut out = io::stdout().lock();
+            writeln!(out, "phase2").expect("write phase2");
+            out.flush().expect("flush phase2");
+        }
+        assert!(lines.next().is_some());
+        return;
+    }
+
+    let dir = TempDir::new("sigusr1").expect("temp dir");
+    for i in 0..(M1 + M2) {
+        fs::write(dir.path().join(format!("f-{i}.txt")), b"x").expect("write");
+    }
+    let log = dir.path().join("usr1.log");
+    let so = try_shim_path().expect("shim");
+
+    let mut cmd = Command::new(std::env::current_exe().expect("current_exe"));
+    cmd.args([
+        "--exact",
+        "sigusr1_flushes_counts_for_long_lived_process",
+        "--nocapture",
+    ])
+    .env("SPAWN_TAX_USR1_CHILD_DIR", dir.path())
+    .stdin(Stdio::piped())
+    .stdout(Stdio::piped());
+    let mut child = with_shim(&mut cmd, so, "0", "0", "0", &log)
+        .spawn()
+        .expect("spawn child");
+    let pid = libc::pid_t::try_from(child.id()).expect("pid");
+    let mut child_stdin = child.stdin.take().expect("stdin");
+    let mut child_stdout = BufReader::new(child.stdout.take().expect("stdout"));
+
+    wait_for_stdout_line(&mut child_stdout, "phase1").expect("wait phase1");
+    // SAFETY: pid is a live child PID and SIGUSR1 is a valid signal.
+    assert_eq!(unsafe { libc::kill(pid, libc::SIGUSR1) }, 0);
+    let snap1 = poll_log_counts(&log, 1).expect("poll snap1");
+    assert!(
+        snap1.counts[0].stats >= M1 as u64,
+        "snap1={:?}",
+        snap1.counts
+    );
+
+    writeln!(child_stdin, "go").expect("write go");
+    child_stdin.flush().expect("flush go");
+    wait_for_stdout_line(&mut child_stdout, "phase2").expect("wait phase2");
+    // SAFETY: pid is a live child PID and SIGUSR1 is a valid signal.
+    assert_eq!(unsafe { libc::kill(pid, libc::SIGUSR1) }, 0);
+    let snap2 = poll_log_counts(&log, 2).expect("poll snap2");
+    assert!(
+        snap2.counts[1].stats >= snap2.counts[0].stats + M2 as u64,
+        "snap2={:?}",
+        snap2.counts
+    );
+
+    writeln!(child_stdin, "quit").expect("write quit");
+    child_stdin.flush().expect("flush quit");
+    assert!(child.wait().expect("wait").success());
+
+    let final_log = parse_log(&log).expect("parse final");
+    assert_eq!(final_log.procs.len(), 1);
+    assert_eq!(final_log.counts.len(), 3);
+    assert!(final_log.counts[2].stats >= final_log.counts[1].stats);
 }
