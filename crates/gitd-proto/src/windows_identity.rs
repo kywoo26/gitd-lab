@@ -79,10 +79,6 @@ mod timing {
 
     #[test]
     #[ignore = "one-off connection timing"]
-    #[expect(
-        clippy::unwrap_used,
-        reason = "measurement fails fast on setup or verification errors"
-    )]
     fn identity_cost() {
         let path = format!(r"\\.\pipe\gitd-identity-cost-{}", std::process::id());
         let name = path.as_str().to_fs_name::<GenericFilePath>().unwrap();

@@ -185,18 +185,27 @@ with socket.socket(socket.AF_UNIX) as server:
         .unwrap();
     assert_eq!(ready.trim(), "ready");
 
-    let args = ["status", "--porcelain=v2"];
+    let args = ["rev-parse", "HEAD"];
     let forced = harness.gitc(&args).output().unwrap();
     assert_eq!(forced.status.code(), Some(255), "{forced:?}");
     assert_eq!(forced.stdout, b"");
     assert!(String::from_utf8_lossy(&forced.stderr).contains("peer UID"));
 
-    let git = harness.repo.git(&args).unwrap();
-    let normal = harness
-        .gitc(&args)
-        .env_remove("GITC_FORCE_DAEMON")
-        .output()
-        .unwrap();
+    // Leave the request eligible once the normal daemon route handles rev-parse.
+    let command = |program: &str| {
+        let mut command = harness.repo.command(program);
+        command
+            .env("HOME", harness.socket.parent().unwrap())
+            .env("XDG_CONFIG_HOME", harness.socket.parent().unwrap())
+            .env_remove("GIT_CONFIG_GLOBAL")
+            .env_remove("GIT_CONFIG_SYSTEM")
+            .env("GITC_FORCE_DAEMON", "0")
+            .env("GITD_SOCKET", &harness.socket)
+            .args(args);
+        command
+    };
+    let git = command("git").output().unwrap();
+    let normal = command(env!("CARGO_BIN_EXE_gitc")).output().unwrap();
     assert_git_eq(harness.name, &args, &git, &normal);
     assert!(server.wait().unwrap().success());
 }

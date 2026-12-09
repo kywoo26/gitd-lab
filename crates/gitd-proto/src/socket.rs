@@ -80,6 +80,14 @@ fn peer_uid(conn: &Conn) -> io::Result<Option<u32>> {
 pub fn connect(path: &Path) -> io::Result<Conn> {
     use std::os::windows::fs::OpenOptionsExt as _;
 
+    /// `GENERIC_READ | FILE_WRITE_DATA`: read access includes the rights
+    /// needed to query the pipe. Generic write would let us create instances.
+    const READ_AND_WRITE_DATA: u32 = 0x8000_0002;
+    /// The server may identify this client but not act as it.
+    const SECURITY_IDENTIFICATION: u32 = 0x0001_0000;
+    /// Every pipe instance is taken; the server is about to add one.
+    const ERROR_PIPE_BUSY: i32 = 231;
+
     let prefix = br"\\.\pipe\";
     if !path
         .as_os_str()
@@ -92,14 +100,6 @@ pub fn connect(path: &Path) -> io::Result<Conn> {
             "gitd needs a local named pipe",
         ));
     }
-
-    /// `GENERIC_READ | FILE_WRITE_DATA`: read access includes the rights
-    /// needed to query the pipe. Generic write would let us create instances.
-    const READ_AND_WRITE_DATA: u32 = 0x8000_0002;
-    /// The server may identify this client but not act as it.
-    const SECURITY_IDENTIFICATION: u32 = 0x0001_0000;
-    /// Every pipe instance is taken; the server is about to add one.
-    const ERROR_PIPE_BUSY: i32 = 231;
 
     let mut tries = 0;
     loop {

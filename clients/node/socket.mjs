@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import { lstat } from 'node:fs/promises';
 import { createConnection } from 'node:net';
 import { homedir } from 'node:os';
-import { dirname, isAbsolute, join, normalize } from 'node:path';
+import { isAbsolute, join, normalize } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
 export function socketPath(env) {
@@ -38,9 +38,9 @@ export async function connectSocket({ env, gitd, onLaunch }) {
       if (!attemptedLaunch && gitd && error.code !== 'EBUSY') {
         attemptedLaunch = true;
         const child = spawn(gitd, [], {
-          cwd: process.platform === 'win32' ? dirname(gitd) : '/',
+          cwd: '/',
           env: { ...env, GITD_SOCKET: path },
-          detached: true, stdio: 'ignore', windowsHide: true,
+          detached: true, stdio: 'ignore',
         });
         child.on('error', () => {}); // Another client may still start a daemon.
         onLaunch?.(child);
