@@ -133,9 +133,13 @@ mod tests {
 
     #[test]
     fn a_call_not_answered_in_process_is_handed_back() {
+        let request = Request {
+            cwd: std::env::temp_dir().to_str().unwrap().to_owned(),
+            argv: vec!["--version".to_owned()],
+            env: Some(gitd_proto::env::Env::new()),
+        };
         let mut out = Vec::new();
-        let input = b"{\"v\":1,\"cwd\":\"/\",\"argv\":[\"--version\"],\"env\":{}}\n";
-        stream(&input[..], &mut out, None).unwrap();
+        stream(request.to_line().as_bytes(), &mut out, None).unwrap();
         assert_eq!(out, b"{\"fallback\":true}\n");
     }
 
