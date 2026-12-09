@@ -1,0 +1,25 @@
+name: pipe-latency
+
+on:
+  push:
+    branches: [27-windows-pipe-latency]
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release -p gitc -p gitd
+      - run: cargo build --release -p gitd-proto --example pipe-latency
+      - shell: pwsh
+        run: |
+          $execPath = (git --exec-path).Trim()
+          $real = [IO.Path]::GetFullPath((Join-Path $execPath '..\..\bin\git.exe'))
+          $env:PATH = "$(Split-Path $real);$env:PATH"
+          node bench/node/pipe-latency.mjs

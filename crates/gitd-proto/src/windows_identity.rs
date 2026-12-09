@@ -59,6 +59,8 @@ fn check_integrity(server: u32, client: u32) -> io::Result<()> {
 }
 
 pub(crate) fn verify_server(conn: Conn) -> io::Result<Conn> {
+    use std::io::Write as _;
+    let start = std::time::Instant::now();
     let pipe = DuplexPipeStream::<pipe_mode::Bytes>::try_from(OwnedHandle::from(conn))?;
     // Use the wrapper only to query the handle. It must neither flush nor
     // perform stream I/O on this synchronous handle.
@@ -99,9 +101,12 @@ pub(crate) fn verify_server(conn: Conn) -> io::Result<Conn> {
             "gitd pipe server is not live in the client's logon",
         ));
     }
-    OwnedHandle::try_from(pipe)
+    let verified = OwnedHandle::try_from(pipe)
         .map(Conn::from)
-        .map_err(|_| io::Error::other("cannot recover the verified gitd pipe handle"))
+        .map_err(|_| io::Error::other("cannot recover the verified gitd pipe handle"));
+    let ms = start.elapsed().as_secs_f64() * 1000.0;
+    let _ = writeln!(io::stderr().lock(), "pipe-check {ms:.6}");
+    verified
 }
 
 #[cfg(test)]
