@@ -3,8 +3,8 @@ name: bench
 on:
   workflow_dispatch:
   push:
-    branches: [main, 5-bench-workflow] # TEMP: 5-bench-workflow is removed before merge
-    paths: ["crates/**", "bench/**", ".github/workflows/bench.yml"] # TEMP: workflow path
+    branches: [main]
+    paths: ["crates/**", "bench/**"]
 
 permissions:
   contents: read
