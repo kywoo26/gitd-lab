@@ -24,7 +24,7 @@ export function summarize(rounds, ids) {
   const counts = {};
   const groups = new Map();
   const sessions = [
-    `Sessions: ${rounds.length}. Times in ms. First call includes startup for C1 and C2.`,
+    `Sessions: ${rounds.length}. Times in ms. First call includes daemon or helper startup where used.`,
     '',
     '| Mode | Session median | Session min | Session max | First call median | Later call median |',
     '| --- | ---: | ---: | ---: | ---: | ---: |',

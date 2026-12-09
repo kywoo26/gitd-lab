@@ -13,9 +13,9 @@ export function socketPath(env) {
 }
 
 export async function connectSocket({ env, gitd, onLaunch }) {
-  if (gitd && !isAbsolute(gitd)) throw new Error('GITD_EXE must be an absolute path');
   // node:net provides no way to authenticate a named pipe server.
   if (process.platform === 'win32') return;
+  if (gitd && !isAbsolute(gitd)) throw new Error('GITD_EXE must be an absolute path');
   const path = socketPath(env);
   if (!isAbsolute(path) || normalize(path) !== path) return;
   if (process.platform === 'linux' && Buffer.byteLength(path) > 107) return;

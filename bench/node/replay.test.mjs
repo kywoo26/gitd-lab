@@ -19,9 +19,12 @@ test('rotating replay agrees across spawn, socket and real stdio helper', async 
   const argv = [['status', '--porcelain=v2', '-b'], ['rev-parse', '--verify', 'missing'], ['ls-files']];
   const comparisons = modes(['git']);
   const rounds = await runSessions(comparisons, { argv, cwd, gitd, env, sessions: 3 });
-  assert.deepEqual(rounds.map(runs => runs.map(run => run.id)), [
+  const order = process.platform === 'win32' ? [
+    ['C0', 'C2'], ['C2', 'C0'], ['C0', 'C2'],
+  ] : [
     ['C0', 'C1', 'C2'], ['C1', 'C2', 'C0'], ['C2', 'C0', 'C1'],
-  ]);
+  ];
+  assert.deepEqual(rounds.map(runs => runs.map(run => run.id)), order);
   for (const runs of rounds) {
     const { calls: baseline } = runs.find(run => run.id === 'C0');
     assert.deepEqual(baseline.map(call => call.code), [0, 128, 0]);
@@ -30,10 +33,7 @@ test('rotating replay agrees across spawn, socket and real stdio helper', async 
         assert.deepEqual({ code, stdout, stderr }, {
           code: baseline[i].code, stdout: baseline[i].stdout, stderr: baseline[i].stderr,
         }, `${id}: ${argv[i].join(' ')}`);
-        if (id === 'C1' && process.platform === 'win32') {
-          assert.equal(daemon, false);
-          assert.equal(route, 'fallback');
-        } else if (id !== 'C0') {
+        if (id !== 'C0') {
           assert.equal(daemon, true);
           assert.ok(['native', 'fallback', 'git'].includes(route));
         }
