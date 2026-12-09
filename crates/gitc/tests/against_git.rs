@@ -126,6 +126,114 @@ fn disabled_means_real_git_and_no_daemon() {
     assert!(socket::connect(&harness.socket).is_err());
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn access_denied_does_not_attempt_daemon_startup() {
+    use std::io::ErrorKind::PermissionDenied;
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("gitd.sock");
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o600)).unwrap();
+    let denied = socket::connect(&socket).unwrap_err().kind() == PermissionDenied;
+    let result = denied.then(|| gitd_proto::launch::connect_or_start(&socket));
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    if let Some(result) = result {
+        // This test executable has no sibling gitd. Attempting a spawn
+        // would replace the connection error with a missing binary error.
+        assert_eq!(result.unwrap_err().kind(), PermissionDenied);
+    } else {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "CI must enforce directory permissions"
+        );
+    }
+}
+
+/// Ubuntu CI can start a listener as a separate Unix account.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_socket_of_another_uid_receives_no_request() {
+    use std::io::{BufRead as _, BufReader};
+    use std::os::unix::fs::PermissionsExt as _;
+    use std::process::Stdio;
+
+    let sudo = |command: &str| {
+        let mut sudo = Command::new("sudo");
+        sudo.args(["-n", "-u", "nobody", command]);
+        sudo
+    };
+    if !sudo("true").output().is_ok_and(|out| out.status.success()) {
+        assert!(std::env::var_os("CI").is_none(), "CI needs a second UID");
+        return;
+    }
+
+    let harness = Harness::new("peer-uid");
+    std::fs::set_permissions(
+        harness.socket.parent().unwrap(),
+        std::fs::Permissions::from_mode(0o777),
+    )
+    .unwrap();
+    let script = r#"
+import os, selectors, socket, sys
+with socket.socket(socket.AF_UNIX) as server:
+    server.bind(sys.argv[1])
+    os.chmod(sys.argv[1], 0o777)
+    server.listen()
+    print("ready", flush=True)
+    with selectors.DefaultSelector() as wait:
+        wait.register(server, selectors.EVENT_READ)
+        wait.register(sys.stdin, selectors.EVENT_READ)
+        while events := wait.select(15):
+            for key, _ in events:
+                if key.fileobj is sys.stdin:
+                    sys.exit(0)
+                client, _ = server.accept()
+                with client:
+                    client.settimeout(15)
+                    if client.recv(1):
+                        client.sendall(b'{"exit":23,"route":"git"}\n')
+                        sys.exit("gitc sent bytes to a listener owned by another UID")
+    sys.exit("timed out waiting for gitc")
+"#;
+    let mut server = sudo("python3")
+        .args(["-c", script])
+        .arg(&harness.socket)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut ready = String::new();
+    BufReader::new(server.stdout.take().unwrap())
+        .read_line(&mut ready)
+        .unwrap();
+    assert_eq!(ready.trim(), "ready");
+
+    let args = ["rev-parse", "HEAD"];
+    let forced = harness.gitc(&args).output().unwrap();
+    assert_eq!(forced.status.code(), Some(255), "{forced:?}");
+    assert_eq!(forced.stdout, b"");
+    assert!(String::from_utf8_lossy(&forced.stderr).contains("peer UID"));
+
+    // Leave the request eligible once the normal daemon route handles rev-parse.
+    let command = |program: &str| {
+        let mut command = harness.repo.command(program);
+        command
+            .env("HOME", harness.socket.parent().unwrap())
+            .env("XDG_CONFIG_HOME", harness.socket.parent().unwrap())
+            .env_remove("GIT_CONFIG_GLOBAL")
+            .env_remove("GIT_CONFIG_SYSTEM")
+            .env("GITC_FORCE_DAEMON", "0")
+            .env("GITD_SOCKET", &harness.socket)
+            .args(args);
+        command
+    };
+    let git = command("git").output().unwrap();
+    let normal = command(env!("CARGO_BIN_EXE_gitc")).output().unwrap();
+    assert_git_eq(harness.name, &args, &git, &normal);
+    assert!(server.wait().unwrap().success());
+}
+
 /// A stand-in daemon answers each connection with `response` and hangs up.
 /// Returns git's result for `git log`, `gitc`'s, and how many requests the
 /// stand-in received.
