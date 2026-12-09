@@ -48,10 +48,11 @@ struct Scenario {
     restore: Vec<Vec<String>>,
 }
 
-#[derive(Clone, Copy, Serialize)]
+#[derive(Serialize)]
 struct Sample {
     seconds: f64,
-    processes: u32,
+    proc_count: u32,
+    proc_count_source: &'static str,
     matches_a0: bool,
 }
 
@@ -60,6 +61,7 @@ struct Cell<'a> {
     variant: &'a str,
     scenario: &'a str,
     mismatch: bool,
+    first_ms: f64,
     runs: Vec<Sample>,
 }
 
@@ -68,6 +70,16 @@ struct Bench<'a> {
     config: PathBuf,
     log: PathBuf,
     git: &'a [String],
+}
+
+impl Args {
+    fn proc_count_source(&self) -> &'static str {
+        if self.preload.is_some() {
+            "shim_exec"
+        } else {
+            "trace2_estimate"
+        }
+    }
 }
 
 impl Bench<'_> {
@@ -90,7 +102,6 @@ impl Bench<'_> {
             .args(args)
             .current_dir(&self.args.repo)
             .env("GIT_CONFIG_GLOBAL", &self.config)
-            .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("GIT_PAGER", "cat")
             .env("GIT_OPTIONAL_LOCKS", "0")
             .env_remove("GIT_TRACE2_EVENT");
@@ -146,7 +157,8 @@ impl Bench<'_> {
                 output,
                 Sample {
                     seconds,
-                    processes: processes.try_into()?,
+                    proc_count: processes.try_into()?,
+                    proc_count_source: self.args.proc_count_source(),
                     matches_a0: true,
                 },
             ))
@@ -163,26 +175,38 @@ fn median(mut values: Vec<f64>) -> f64 {
 }
 
 fn report(args: &Args, cells: &[Cell<'_>]) -> Result<()> {
-    let columns = args.variants.join(" | ");
+    let source = args.proc_count_source();
+    let columns = args.variants.join(&format!(" ({source}) | "));
     let dividers = " --- |".repeat(args.variants.len());
-    let mut summary = format!("| Scenario | {columns} |\n| --- |{dividers}\n");
+    let mut summary = format!("| Scenario | {columns} ({source}) |\n| --- |{dividers}\n");
     for row in cells.chunks(args.variants.len()) {
         write!(summary, "| {} |", row[0].scenario)?;
         for cell in row {
+            let processes = median(
+                cell.runs
+                    .iter()
+                    .map(|run| f64::from(run.proc_count))
+                    .collect(),
+            );
             if cell.mismatch {
-                write!(summary, " mismatch |")?;
+                write!(summary, " mismatch / {processes} proc |")?;
             } else {
                 let ms = median(cell.runs.iter().map(|run| run.seconds * 1000.0).collect());
-                let processes = median(
-                    cell.runs
-                        .iter()
-                        .map(|run| f64::from(run.processes))
-                        .collect(),
-                );
-                write!(summary, " {ms:.3} ms / {processes} proc |")?;
+                write!(
+                    summary,
+                    " {ms:.3} ms / {processes} proc (first_ms {:.3}) |",
+                    cell.first_ms
+                )?;
             }
         }
         summary.push('\n');
+    }
+    summary.push_str("\n| Variant | Matches | Mismatches |\n| --- | --- | --- |\n");
+    for variant in &args.variants {
+        let relevant = cells.iter().filter(|cell| cell.variant == variant);
+        let mismatches = relevant.clone().filter(|cell| cell.mismatch).count();
+        let matches = relevant.count() - mismatches;
+        writeln!(summary, "| {variant} | {matches} | {mismatches} |")?;
     }
     fs::write(args.out.join("summary.md"), summary)?;
     serde_json::to_writer_pretty(fs::File::create(args.out.join("results.json"))?, cells)?;
@@ -199,12 +223,19 @@ fn run(mut args: Args) -> Result<()> {
     let variants: Variants = toml::from_str(&fs::read_to_string("bench/variants.toml")?)?;
     let scenarios: Scenarios = toml::from_str(&fs::read_to_string("bench/scenarios.toml")?)?;
     let git = variants.get("a0").ok_or("missing a0 variant")?;
-    let selected = args
-        .variants
+    let mut names: Vec<_> = args.variants.iter().map(String::as_str).collect();
+    let baseline = names
+        .iter()
+        .position(|name| *name == "a0")
+        .unwrap_or(names.len());
+    if baseline == names.len() {
+        names.push("a0");
+    }
+    let selected = names
         .iter()
         .map(|name| {
             variants
-                .get(name)
+                .get(*name)
                 .ok_or_else(|| format!("unknown variant {name:?}"))
         })
         .collect::<std::result::Result<Vec<_>, _>>()?;
@@ -221,32 +252,39 @@ fn run(mut args: Args) -> Result<()> {
 
     let mut cells = Vec::new();
     for scenario in &scenarios.scenario {
-        let mut row: Vec<_> = args
-            .variants
+        let mut row: Vec<_> = names
             .iter()
             .map(|variant| Cell {
                 variant,
                 scenario: &scenario.name,
                 mismatch: false,
+                first_ms: 0.0,
                 runs: Vec::new(),
             })
             .collect();
-        for _ in 0..args.runs.get() {
-            let (reference, baseline) = bench.measure(git, scenario)?;
-            for (cell, prefix) in row.iter_mut().zip(&selected) {
-                let sample = if cell.variant == "a0" {
-                    baseline
-                } else {
-                    let (output, mut sample) = bench.measure(prefix, scenario)?;
-                    sample.matches_a0 =
-                        output.status == reference.status && output.stdout == reference.stdout;
-                    sample
-                };
+        for round in 0..args.runs.get() {
+            let start = (baseline + round % row.len()) % row.len();
+            let order = (start..row.len()).chain(0..start);
+            let (outputs, samples): (Vec<_>, Vec<_>) = order
+                .clone()
+                .map(|index| bench.measure(selected[index], scenario))
+                .collect::<Result<Vec<_>>>()?
+                .into_iter()
+                .unzip();
+            let reference = &outputs[(baseline + row.len() - start) % row.len()];
+            for (index, (output, mut sample)) in order.zip(outputs.iter().zip(samples)) {
+                sample.matches_a0 = output.status == reference.status
+                    && output.stdout == reference.stdout
+                    && output.stderr == reference.stderr;
+                let cell = &mut row[index];
                 cell.mismatch |= !sample.matches_a0;
+                if round == 0 {
+                    cell.first_ms = sample.seconds * 1000.0;
+                }
                 cell.runs.push(sample);
             }
         }
-        cells.extend(row);
+        cells.extend(row.into_iter().take(args.variants.len()));
     }
     report(&args, &cells)
 }

@@ -20,7 +20,6 @@ fn reports_matching_and_mismatching_variants() {
             .args(args)
             .current_dir(&repo)
             .env("GIT_CONFIG_GLOBAL", &config)
-            .env("GIT_CONFIG_NOSYSTEM", "1")
             .output()
             .unwrap();
         assert!(output.status.success(), "{output:?}");
@@ -46,16 +45,30 @@ fn reports_matching_and_mismatching_variants() {
         bench.join("scenarios.toml"),
     )
     .unwrap();
+    let mut scenarios = fs::read_to_string(bench.join("scenarios.toml")).unwrap();
+    scenarios.push_str("\n[[scenario]]\nname = 'probe'\nargs = ['probe']\n");
+    fs::write(bench.join("scenarios.toml"), scenarios).unwrap();
     fs::write(
         bench.join("variants.toml"),
-        "a0 = ['git']\nsame = ['gitc']\ndifferent = ['gitc', '--version']\n",
+        "
+a0 = ['git', '-c', 'alias.probe=!echo a0 >> order']
+same = ['gitc', '-c', 'alias.probe=!echo same >> order']
+different = ['gitc', '--version']
+stderr = ['gitc', '-c', 'alias.probe=!echo stderr >> order; echo different >&2']
+",
     )
     .unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_gitd-bench"))
         .current_dir(temp.path())
         .env_remove("GITD_BENCH_GIT")
         .env("GITD_BENCH_GITC", "git")
-        .args(["--variants", "a0,same,different", "--runs", "2", "--repo"])
+        .args([
+            "--variants",
+            "a0,same,different,stderr",
+            "--runs",
+            "2",
+            "--repo",
+        ])
         .arg(&repo)
         .arg("--out")
         .arg(&out)
@@ -65,26 +78,32 @@ fn reports_matching_and_mismatching_variants() {
 
     let cells: Vec<Value> =
         serde_json::from_slice(&fs::read(out.join("results.json")).unwrap()).unwrap();
-    assert_eq!(cells.len(), 15);
+    assert_eq!(cells.len(), 24);
+    let order = fs::read_to_string(repo.join("order")).unwrap();
+    assert_eq!(
+        order.lines().collect::<Vec<_>>(),
+        ["a0", "same", "stderr", "same", "stderr", "a0"]
+    );
     for cell in cells {
-        let mismatch = cell["variant"] == "different";
+        let mismatch = cell["variant"] == "different"
+            || (cell["variant"] == "stderr" && cell["scenario"] == "probe");
         assert_eq!(cell["mismatch"], mismatch);
         let runs = cell["runs"].as_array().unwrap();
         assert_eq!(runs.len(), 2);
+        let first_ms = cell["first_ms"].as_f64().unwrap();
+        assert!((first_ms - runs[0]["seconds"].as_f64().unwrap() * 1000.0).abs() < 1e-9);
         for run in runs {
             assert_eq!(run["matches_a0"], !mismatch);
             assert!(run["seconds"].as_f64().unwrap() > 0.0);
-            assert!(run["processes"].as_u64().unwrap() >= 1);
+            assert_eq!(run["proc_count_source"], "trace2_estimate");
+            assert!(run["proc_count"].as_u64().unwrap() >= 1);
         }
     }
     let summary = fs::read_to_string(out.join("summary.md")).unwrap();
-    assert!(summary.starts_with("| Scenario | a0 | same | different |"));
-    assert_eq!(
-        summary
-            .lines()
-            .filter(|line| line.ends_with("| mismatch |"))
-            .count(),
-        5
-    );
-    assert_eq!(summary.matches("ms /").count(), 10);
+    assert!(summary.starts_with("| Scenario | a0 (trace2_estimate) | same (trace2_estimate) |"));
+    assert_eq!(summary.matches(" mismatch /").count(), 7);
+    assert_eq!(summary.matches("first_ms").count(), 17);
+    assert!(summary.contains("| same | 6 | 0 |"));
+    assert!(summary.contains("| different | 0 | 6 |"));
+    assert!(summary.contains("| stderr | 5 | 1 |"));
 }
