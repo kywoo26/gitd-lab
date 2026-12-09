@@ -1,36 +1,48 @@
-//! Repository checks. `cargo xtask check` is what CI runs.
+//! Repository checks. `cargo xtask check` is what CI runs; `cargo xtask quick`
+//! skips integration tests for feedback while editing.
 
 use std::ffi::OsString;
 use std::io::{self, Write as _};
 use std::process::{Command, ExitCode};
 
-const USAGE: &str = "usage: cargo xtask check";
+const USAGE: &str = "usage: cargo xtask <check|quick>";
 
-/// The steps of `cargo xtask check`, in the order they run.
-const CHECK_STEPS: &[(&str, &[&str])] = &[
-    ("fmt", &["fmt", "--all", "--check"]),
-    (
+type Step = (&'static str, &'static [&'static str]);
+
+const FMT: Step = ("fmt", &["fmt", "--all", "--check"]);
+const CLIPPY: Step = (
+    "clippy",
+    &[
         "clippy",
-        &[
-            "clippy",
-            "--workspace",
-            "--all-targets",
-            "--locked",
-            "--",
-            "-D",
-            "warnings",
-        ],
+        "--workspace",
+        "--all-targets",
+        "--locked",
+        "--",
+        "-D",
+        "warnings",
+    ],
+);
+
+/// Everything, including integration tests that run real git.
+const CHECK_STEPS: &[Step] = &[FMT, CLIPPY, ("test", &["test", "--workspace", "--locked"])];
+
+/// Unit tests only: no temp repositories, no child processes.
+const QUICK_STEPS: &[Step] = &[
+    FMT,
+    CLIPPY,
+    (
+        "unit-test",
+        &["test", "--workspace", "--locked", "--lib", "--bins"],
     ),
-    ("test", &["test", "--workspace", "--locked"]),
 ];
 
 fn cargo() -> OsString {
     std::env::var_os("CARGO").unwrap_or_else(|| OsString::from("cargo"))
 }
 
-fn check() -> io::Result<ExitCode> {
+fn run_steps(label: &str, steps: &[Step]) -> io::Result<ExitCode> {
     let mut err = io::stderr().lock();
-    for (name, args) in CHECK_STEPS {
+    for (name, args) in steps {
         writeln!(err, "xtask: {name}")?;
         let status = Command::new(cargo()).args(*args).status()?;
         if !status.success() {
@@ -38,14 +50,15 @@ fn check() -> io::Result<ExitCode> {
             return Ok(ExitCode::FAILURE);
         }
     }
-    writeln!(err, "xtask: check ok")?;
+    writeln!(err, "xtask: {label} ok")?;
     Ok(ExitCode::SUCCESS)
 }
 
 fn run() -> io::Result<ExitCode> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     match args.as_slice() {
-        [command] if command == "check" => check(),
+        [command] if command == "check" => run_steps("check", CHECK_STEPS),
+        [command] if command == "quick" => run_steps("quick", QUICK_STEPS),
         _ => Err(io::Error::other(USAGE)),
     }
 }
@@ -62,11 +75,21 @@ fn main() -> ExitCode {
 
 #[cfg(test)]
 mod tests {
-    use super::CHECK_STEPS;
+    use super::{CHECK_STEPS, QUICK_STEPS};
+
+    fn names(steps: &[super::Step]) -> Vec<&'static str> {
+        steps.iter().map(|(name, _)| *name).collect()
+    }
 
     #[test]
-    fn check_runs_fmt_then_clippy_then_test() {
-        let names: Vec<_> = CHECK_STEPS.iter().map(|(name, _)| *name).collect();
-        assert_eq!(names, ["fmt", "clippy", "test"]);
+    fn check_runs_fmt_then_clippy_then_all_tests() {
+        assert_eq!(names(CHECK_STEPS), ["fmt", "clippy", "test"]);
+    }
+
+    #[test]
+    fn quick_skips_integration_tests() {
+        assert_eq!(names(QUICK_STEPS), ["fmt", "clippy", "unit-test"]);
+        let (_, args) = QUICK_STEPS[2];
+        assert!(args.contains(&"--lib") && args.contains(&"--bins"));
     }
 }
