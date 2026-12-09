@@ -10,10 +10,12 @@ const lines = [
   '| Condition | Mode | Session | First call | Later call | Spawn | Daemon git | Native | Fallback | Mismatch |',
   '| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |',
 ];
+let unverified = false;
 for (const name of (await readdir(dir)).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))) {
   let results;
   try { results = JSON.parse(await readFile(resolve(dir, name, 'results.json'), 'utf8')); } catch { continue; }
   for (const { id } of results.modes) {
+    if (id === 'C1u') unverified = true;
     const runs = results.rounds.flat().filter(run => run.id === id);
     const c = results.counts[id];
     lines.push(`| ${name} | ${id} | ${fmt(median(runs.map(run => run.ms).filter(Number.isFinite)))} | ` +
@@ -21,5 +23,8 @@ for (const name of (await readdir(dir)).sort((a, b) => a.localeCompare(b, 'en', 
       `${fmt(median(runs.flatMap(run => run.calls.slice(1).map(call => call.ms)).filter(Number.isFinite)))} | ` +
       `${c.spawn} | ${c.git} | ${c.native} | ${c.fallback} | ${c.mismatches} |`);
   }
+}
+if (unverified) {
+  lines.push('', 'C1u: shared daemon over a named pipe **without server identity check, bench only**. C1 is excluded on Windows (Node cannot verify the pipe server).');
 }
 process.stdout.write(lines.join('\n') + '\n');

@@ -217,7 +217,7 @@ jobs:
           "### windows: default state`ngit $(git --version), node $(node --version)`n" >> $env:GITHUB_STEP_SUMMARY
           node bench/node/replay.mjs --repo .scratch/cargo --calls bench/node/calls-agent-loop.json `
             --gitd "$PWD\target\release\gitd.exe" --git $env:GITD_BENCH_GIT --git $env:GITD_BENCH_GITW `
-            --sessions 5 --out out/default
+            --sessions 5 --allow-unverified-pipe --out out/default
           if ($LASTEXITCODE) { "::warning::timings discarded (mismatch or failed call)" }
           Get-Content out/default/summary.md >> $env:GITHUB_STEP_SUMMARY
 
@@ -241,7 +241,7 @@ jobs:
           $node = Start-Process node -NoNewWindow -Wait -PassThru -ArgumentList @('bench/node/replay.mjs',
             '--repo', '.scratch/cargo', '--calls', 'bench/node/calls-agent-loop.json',
             '--gitd', (& $q "$PWD\target\release\gitd.exe"), '--git', (& $q $env:GITD_BENCH_GIT),
-            '--git', (& $q $env:GITD_BENCH_GITW), '--sessions', '1', '--out', '.scratch/audit-run')
+            '--git', (& $q $env:GITD_BENCH_GITW), '--sessions', '1', '--allow-unverified-pipe', '--out', '.scratch/audit-run')
           Start-Sleep 3
           $all = @(Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4688; StartTime=$t} | ForEach-Object {
             [pscustomobject]@{ pid = ConvPid $_.Properties[4].Value; parent = ConvPid $_.Properties[7].Value
@@ -258,16 +258,16 @@ jobs:
           # Node's direct children tell the modes apart: real git (C0), wrapper (C0w), gitd (C1) or gitd --stdio (C2).
           $mode = @{}
           foreach ($c in $all | Where-Object { $_.parent -eq $root }) {
-            $id = if ($c.image -like '*\gitd.exe') { if ($c.cmd -match '--stdio') { 'C2' } else { 'C1' } }
+            $id = if ($c.image -like '*\gitd.exe') { if ($c.cmd -match '--stdio') { 'C2' } else { 'C1u' } }
               elseif ($c.image -ieq $env:GITD_BENCH_GIT) { 'C0' } else { 'C0w' }
             $mode[$id] = @($mode[$id]) + @(Tree $c) | Where-Object { $_ }
           }
-          $rows = foreach ($id in 'C0', 'C0w', 'C1', 'C2') {
+          $rows = foreach ($id in 'C0', 'C0w', 'C1u', 'C2') {
             $procs = @($mode[$id])
             $images = ($procs | ForEach-Object { Split-Path $_.image -Leaf } | Group-Object | ForEach-Object { "$($_.Name)x$($_.Count)" }) -join ' '
             "| $id | $($procs.Count) | $images |"
           }
-          $table = "Processes created below the Node process (96 calls). The daemon and helper start count once per session.`n`n| Mode | 4688 count | images |`n| --- | ---: | --- |`n$($rows -join "`n")"
+          $table = "Processes created below the Node process (96 calls). C1u is the pipe daemon without server identity check, bench only. The daemon and helper start count once per session.`n`n| Mode | 4688 count | images |`n| --- | ---: | --- |`n$($rows -join "`n")"
           $table >> $env:GITHUB_STEP_SUMMARY
           $table > out/audit-processes.md
           $table | Write-Host
@@ -286,7 +286,7 @@ jobs:
           "### windows: Defender re-enabled`n" >> $env:GITHUB_STEP_SUMMARY
           node bench/node/replay.mjs --repo .scratch/cargo --calls bench/node/calls-agent-loop.json `
             --gitd "$PWD\target\release\gitd.exe" --git $env:GITD_BENCH_GIT --git $env:GITD_BENCH_GITW `
-            --sessions 5 --out out/defender-on
+            --sessions 5 --allow-unverified-pipe --out out/defender-on
           if ($LASTEXITCODE) { "::warning::timings discarded (mismatch or failed call)" }
           Get-Content out/defender-on/summary.md >> $env:GITHUB_STEP_SUMMARY
       - uses: actions/upload-artifact@v7
