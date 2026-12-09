@@ -25,6 +25,9 @@ export function summarize(rounds, ids) {
   const groups = new Map();
   const sessions = [
     `Sessions: ${rounds.length}. Times in ms. First call includes daemon or helper startup where used.`,
+    ...(process.platform === 'win32' ? [
+      'C1 제외: Node가 파이프 서버 신원을 확인할 수 없음(`docs/PROTOCOL.md` 서버 신원 확인).',
+    ] : []),
     '',
     '| Mode | Session median | Session min | Session max | First call median | Later call median |',
     '| --- | ---: | ---: | ---: | ---: | ---: |',
@@ -34,7 +37,8 @@ export function summarize(rounds, ids) {
     const totals = selected.map(run => run.ms);
     const first = selected.map(run => run.calls[0].ms);
     const later = selected.flatMap(run => run.calls.slice(1).map(call => call.ms));
-    sessions.push(`| ${id} | ${[median(totals), Math.min(...totals), Math.max(...totals),
+    const label = id === 'C1u' ? 'C1u: 서버 신원 미확인, 벤치 전용' : id;
+    sessions.push(`| ${label} | ${[median(totals), Math.min(...totals), Math.max(...totals),
       median(first), median(later)].map(time).join(' | ')} |`);
     counts[id] = { spawn: 0, native: 0, fallback: 0, git: 0, mismatches: 0, bypasses: 0 };
     for (const call of selected.flatMap(run => run.calls)) {

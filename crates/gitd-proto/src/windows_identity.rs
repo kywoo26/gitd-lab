@@ -5,19 +5,21 @@ use std::os::windows::io::OwnedHandle;
 
 use interprocess::os::windows::named_pipe::{DuplexPipeStream, pipe_mode};
 use winsafe::co::{PROCESS, TOKEN, TOKEN_INFORMATION_CLASS, WAIT};
-use winsafe::{ConvertSidToStringSid, GetSystemTimePreciseAsFileTime, HPROCESS, TokenInfo};
+use winsafe::{
+    ConvertSidToStringSid, GetSystemTimePreciseAsFileTime, HACCESSTOKEN, HPROCESS, TokenInfo,
+};
 
 use crate::socket::Conn;
 
 /// The SID of the logon that started this process, for the listener's DACL.
 pub fn current_logon_sid() -> io::Result<String> {
-    logon_sid(&HPROCESS::GetCurrentProcess())
-}
-
-fn logon_sid(process: &HPROCESS) -> io::Result<String> {
-    let token = process
+    let token = HPROCESS::GetCurrentProcess()
         .OpenProcessToken(TOKEN::QUERY)
         .map_err(io::Error::other)?;
+    logon_sid(&token)
+}
+
+fn logon_sid(token: &HACCESSTOKEN) -> io::Result<String> {
     let info = token
         .GetTokenInformation(TOKEN_INFORMATION_CLASS::LogonSid)
         .map_err(io::Error::other)?;
@@ -30,6 +32,30 @@ fn logon_sid(process: &HPROCESS) -> io::Result<String> {
     };
     let sid = sid.ok_or_else(|| io::Error::other("the process has no logon SID"))?;
     ConvertSidToStringSid(sid).map_err(io::Error::other)
+}
+
+fn integrity_level(token: &HACCESSTOKEN) -> io::Result<u32> {
+    let info = token
+        .GetTokenInformation(TOKEN_INFORMATION_CLASS::IntegrityLevel)
+        .map_err(io::Error::other)?;
+    let rid = match &info {
+        TokenInfo::IntegrityLevel(label) => {
+            label.Label.Sid().and_then(|sid| sid.SubAuthority().last())
+        }
+        _ => None,
+    };
+    rid.map(winsafe::co::RID::raw)
+        .ok_or_else(|| io::Error::other("the process token has no integrity RID"))
+}
+
+fn check_integrity(server: u32, client: u32) -> io::Result<()> {
+    if server < client {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "gitd pipe server has lower integrity than the client",
+        ));
+    }
+    Ok(())
 }
 
 pub(crate) fn verify_server(conn: Conn) -> io::Result<Conn> {
@@ -52,7 +78,17 @@ pub(crate) fn verify_server(conn: Conn) -> io::Result<Conn> {
             "the gitd server PID changed identity during lookup",
         ));
     }
-    if logon_sid(&process)? != current_logon_sid()?
+    let server_token = process
+        .OpenProcessToken(TOKEN::QUERY)
+        .map_err(io::Error::other)?;
+    let client_token = HPROCESS::GetCurrentProcess()
+        .OpenProcessToken(TOKEN::QUERY)
+        .map_err(io::Error::other)?;
+    check_integrity(
+        integrity_level(&server_token)?,
+        integrity_level(&client_token)?,
+    )?;
+    if logon_sid(&server_token)? != logon_sid(&client_token)?
         || process
             .WaitForSingleObject(Some(0))
             .map_err(io::Error::other)?
@@ -66,4 +102,19 @@ pub(crate) fn verify_server(conn: Conn) -> io::Result<Conn> {
     OwnedHandle::try_from(pipe)
         .map(Conn::from)
         .map_err(|_| io::Error::other("cannot recover the verified gitd pipe handle"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_lower_integrity_only() {
+        assert_eq!(
+            check_integrity(0x1000, 0x2000).unwrap_err().kind(),
+            io::ErrorKind::PermissionDenied
+        );
+        assert!(check_integrity(0x2000, 0x2000).is_ok());
+        assert!(check_integrity(0x3000, 0x2000).is_ok());
+    }
 }

@@ -15,7 +15,7 @@ const START_TIMEOUT: Duration = Duration::from_secs(10);
 pub fn connect_or_start(path: &Path) -> io::Result<Conn> {
     match socket::connect(path) {
         Ok(conn) => return socket::verify_server(conn),
-        Err(error) if error.kind() == io::ErrorKind::InvalidInput => return Err(error),
+        Err(error) if cannot_retry(&error) => return Err(error),
         Err(_) => {}
     }
     spawn_daemon()?;
@@ -23,10 +23,17 @@ pub fn connect_or_start(path: &Path) -> io::Result<Conn> {
     loop {
         match socket::connect(path) {
             Ok(conn) => return socket::verify_server(conn),
-            Err(error) if Instant::now() >= deadline => return Err(error),
+            Err(error) if cannot_retry(&error) || Instant::now() >= deadline => return Err(error),
             Err(_) => std::thread::sleep(Duration::from_millis(5)),
         }
     }
+}
+
+fn cannot_retry(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::InvalidInput | io::ErrorKind::PermissionDenied
+    )
 }
 
 /// `gitd` is installed next to the client.

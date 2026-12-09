@@ -39,13 +39,13 @@
 클라이언트는 새 연결마다 첫 요청을 쓰기 전에 서버 신원을 확인한다. 확인에 실패하면 요청을 한 바이트도 보내지 않고 연결을 닫고 진짜 git을 실행한다. `GITC_FORCE_DAEMON=1`이면 git을 실행하지 않고 실패한다. 이미 연결한 상대의 신원 확인이 실패한 경우 데몬을 새로 띄우거나 같은 경로에 다시 연결하지 않는다.
 
 - **Unix의 `gitc`.** 연결된 소켓의 커널 자격 증명에서 상대 UID를 읽어 클라이언트의 유효 UID와 비교한다. Linux에서는 `SO_PEERCRED`를 쓴다.
-- **Windows의 `gitc`.** 열린 파이프에서 서버 PID를 읽고 프로세스 핸들을 열어 토큰의 로그온 SID가 클라이언트와 같은지 확인한다. 조회 시작 전에 생성된 프로세스가 확인 시점에도 살아 있어야 한다.
+- **Windows의 `gitc`.** 열린 파이프에서 서버 PID를 읽고 프로세스 핸들을 열어 토큰의 로그온 SID가 클라이언트와 같은지 확인한다. 조회 시작 전에 생성된 프로세스가 확인 시점에도 살아 있어야 한다. 서버 토큰의 무결성 수준이 호출자보다 낮거나 조회에 실패하면 거부한다.
 - **Unix의 Node.** `node:net`으로 상대 UID를 읽을 수 없어 연결 직전에 절대 경로 전체를 검사한다. 심볼릭 링크를 거부하고, 소켓과 바로 위 디렉터리는 유효 UID 소유여야 한다. 상위 디렉터리는 유효 UID 또는 root 소유여야 하며 어느 디렉터리에도 그룹·다른 사용자 쓰기를 허용하지 않는다. root 소유 상위 디렉터리의 sticky bit는 신뢰하는 소유자의 다음 경로 구성 요소를 보호하므로 예외로 허용한다(예: `/tmp`). 소켓 파일 종류와 그룹·다른 사용자 쓰기 권한도 확인한다.
 - **Windows의 Node.** `node:net`에서 서버 PID나 토큰을 확인할 수 없어 공유 파이프에는 연결하지 않고 진짜 git을 실행한다. 앱이 직접 여는 stdio helper나 사용자 정의 전송을 쓸 때는 앱이 연결 상대를 선택하고 신뢰할 책임을 진다.
 
 ### 데몬 기동
 
-연결에 실패하면 필요한 경우 데몬을 **한 번** 띄우고 짧은 간격으로 다시 연결한다. Node의 Unix 경로는 첫 연결 시도부터 기동과 재시도에 최대 10초를 쓴다. `gitc`는 기동 후 재시도에 10초를 쓰고, Windows의 파이프 busy 재시도는 개별 연결 시도 안에서 처리한다.
+연결에 실패하면 필요한 경우 데몬을 **한 번** 띄우고 짧은 간격으로 다시 연결한다. `gitc`는 접근 거부를 받으면 기동하거나 재시도하지 않는다. Node의 Unix 경로는 첫 연결 시도부터 기동과 재시도에 최대 10초를 쓴다. `gitc`는 기동 후 재시도에 10초를 쓰고, Windows의 파이프 busy 재시도는 개별 연결 시도 안에서 처리한다.
 
 - `gitd`는 인자 없이 실행한다. `gitc`는 자기 exe 옆에서 찾는다. Node는 `createClient({ gitd })`의 절대 경로나 `GITD_EXE`의 절대 경로를 쓴다. 둘 다 없으면 기동 없이 기존 데몬에 연결을 시도한다. `GITD_SOCKET`과 `GITD_IDLE_MS`는 환경으로 물려준다.
 - 데몬은 호출자의 stdin, stdout, stderr를 물려받으면 안 된다. 물려받으면 호출자의 출력을 읽는 쪽이 EOF를 받지 못한다. Windows에서는 상속 가능한 핸들 전체가 넘어가지 않게 핸들 상속을 끄고 띄운다. 호출자의 터미널과 작업 디렉터리에도 묶이지 않게 한다.
@@ -172,7 +172,7 @@ UTF-8 JSON 객체 한 줄이고 LF(`\n`)로 끝난다. LF를 포함한 줄 전�
 버전 1이 보장하지 않는 것이다. 클라이언트를 만들 때 알고 있어야 한다.
 
 - **Unix 신원 확인의 범위.** UID는 계정만 확인한다. 같은 UID의 프로세스나 소켓 핸들을 넘겨받은 프로세스, 데몬 실행 파일의 경로와 서명까지는 구별하지 못한다. Node의 경로 검사는 다른 UID가 소켓 경로를 선점하거나 교체하는 것을 막는 간접 방어다. 열린 연결을 가진 프로세스의 UID는 확인하지 못한다.
-- **Windows 신원 확인의 범위.** [interprocess](https://docs.rs/interprocess/latest/x86_64-pc-windows-msvc/interprocess/os/windows/named_pipe/struct.PipeStream.html)가 연결 핸들의 서버 PID 조회를, [winsafe](https://docs.rs/winsafe/latest/winsafe/struct.HPROCESS.html)가 프로세스와 토큰 조회를 안전한 Rust API로 제공한다. 파이프 소유자 SID를 연결 핸들에서 읽는 [`GetSecurityInfo`](https://learn.microsoft.com/en-us/windows/win32/api/aclapi/nf-aclapi-getsecurityinfo)는 이 버전의 래퍼가 제공하지 않는다. PID 조회 전에 이미 번호가 재사용된 경우와 서버 핸들이 다른 프로세스로 넘어간 경우는 토큰 조회만으로 구별하지 못한다. 같은 로그온의 실행 파일, 서명, 승격 수준은 확인하지 않는다. 다른 로그온의 서버에 대한 클라이언트의 거부는 자동 시험에 없다.
+- **Windows 신원 확인의 범위.** [interprocess](https://docs.rs/interprocess/latest/x86_64-pc-windows-msvc/interprocess/os/windows/named_pipe/struct.PipeStream.html)가 연결 핸들의 서버 PID 조회를, [winsafe](https://docs.rs/winsafe/latest/winsafe/struct.HPROCESS.html)가 프로세스와 토큰 조회를 안전한 Rust API로 제공한다. 파이프 소유자 SID를 연결 핸들에서 읽는 [`GetSecurityInfo`](https://learn.microsoft.com/en-us/windows/win32/api/aclapi/nf-aclapi-getsecurityinfo)는 이 버전의 래퍼가 제공하지 않는다. 서버 PID는 [파이프에 기록된 프로세스 번호](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-getnamedpipeserverprocessid)다. [클라이언트 PID에 관한 기존 위조 보고](https://projectzero.google/2019/09/windows-exploitation-tricks-spoofing.html)가 서버 PID에도 적용되는지는 확인되지 않았다. PID 조회 전에 이미 번호가 재사용된 경우와 서버 핸들이 다른 프로세스로 넘어간 경우는 토큰 조회만으로 구별하지 못한다. 무결성 비교는 낮은 수준의 서버만 거부한다. 같은 로그온의 실행 파일, 서명, 토큰 승격 여부는 확인하지 않는다. 낮은 무결성 프로세스가 같은 이름으로 바인드하는 시나리오는 자동 시험에 없다. 다른 로그온의 서버에 대한 클라이언트의 거부는 자동 시험에 없다.
 - **Windows 접근 목록의 범위.** 로그온 세션 SID에 주는 권한에는 파이프 인스턴스를 만드는 권한이 들어 있다. 데몬 자신이 두 번째 연결부터 이 권한이 필요하고, 같은 세션의 프로세스와 SID로 구별되지 않기 때문이다. 같은 로그온 세션의 프로세스끼리는 서로 막지 못한다. 로그온 SID가 없는 토큰(서비스 계정 일부)에서는 데몬이 뜨지 않는다. 다른 로그온에서의 접속이 실제로 거부되는지는 자동 시험에 없다.
 - **데몬이 대신 실행하는 git은 데몬의 환경으로 돈다**(`route`가 `"git"`인 응답). 이 경로는 직접 처리가 들어오면 fallback으로 바뀐다.
 - **유휴 종료 순간에 도착한 요청은 5절의 실패가 된다.**

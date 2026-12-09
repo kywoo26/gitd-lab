@@ -126,6 +126,30 @@ fn disabled_means_real_git_and_no_daemon() {
     assert!(socket::connect(&harness.socket).is_err());
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn access_denied_does_not_attempt_daemon_startup() {
+    use std::io::ErrorKind::PermissionDenied;
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("gitd.sock");
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o600)).unwrap();
+    let denied = socket::connect(&socket).unwrap_err().kind() == PermissionDenied;
+    let result = denied.then(|| gitd_proto::launch::connect_or_start(&socket));
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    if let Some(result) = result {
+        // This test executable has no sibling gitd. Attempting a spawn
+        // would replace the connection error with a missing binary error.
+        assert_eq!(result.unwrap_err().kind(), PermissionDenied);
+    } else {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "CI must enforce directory permissions"
+        );
+    }
+}
+
 /// Ubuntu CI can start a listener as a separate Unix account.
 #[cfg(target_os = "linux")]
 #[test]
