@@ -169,6 +169,7 @@ jobs:
           $env:GIT_PAGER = 'cat'; $env:GIT_OPTIONAL_LOCKS = '0'
           $names = Select-String -Path bench/scenarios.toml -Pattern '^name = "(.*)"' | ForEach-Object { $_.Matches[0].Groups[1].Value }
           $argLines = Select-String -Path bench/scenarios.toml -Pattern '^args = (\[.*\])$' | ForEach-Object { $_.Matches[0].Groups[1].Value }
+          function ConvPid($v) { if ($v -is [string]) { [Convert]::ToInt64($v, 16) } else { [int64]$v } }
           $windows = @()
           Push-Location .scratch/cargo
           for ($i = 0; $i -lt $names.Count; $i++) {
@@ -183,9 +184,16 @@ jobs:
           Start-Sleep 3
           $events = Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4688; StartTime=$windows[0].start.AddSeconds(-1)}
           $rows = foreach ($w in $windows) {
-            $in = @($events | Where-Object { $_.TimeCreated -ge $w.start -and $_.TimeCreated -le $w.end.AddMilliseconds(50) })
+            # Count only this step's process tree: unrelated runner activity also logs 4688.
+            $win = @($events | Where-Object { $_.TimeCreated -ge $w.start -and $_.TimeCreated -le $w.end.AddMilliseconds(50) } |
+              ForEach-Object { [pscustomobject]@{ pid = ConvPid $_.Properties[4].Value; parent = ConvPid $_.Properties[7].Value; image = $_.Properties[5].Value } })
+            $tree = @($PID); $in = @()
+            do {
+              $next = @($win | Where-Object { $_.parent -in $tree -and $_.pid -notin $tree })
+              $tree += $next.pid; $in += $next
+            } while ($next.Count)
             $cell = $est | Where-Object { $_.scenario -eq $w.scenario -and $_.variant -eq $w.variant }
-            $images = ($in | ForEach-Object { Split-Path $_.Properties[5].Value -Leaf } | Group-Object | ForEach-Object { "$($_.Name)x$($_.Count)" }) -join ' '
+            $images = ($in | ForEach-Object { Split-Path $_.image -Leaf } | Group-Object | ForEach-Object { "$($_.Name)x$($_.Count)" }) -join ' '
             "| $($w.scenario) | $($w.variant) | $($in.Count) | $($cell.runs[0].proc_count) | $images |"
           }
           $table = "| Scenario | Variant | 4688 count | harness estimate | images |`n| --- | --- | --- | --- | --- |`n$($rows -join "`n")"
