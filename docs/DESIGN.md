@@ -43,8 +43,10 @@ Node, pwsh, zsh가 의존성 없이 말할 수 있게 단순하게 둔다.
 
 ### 캐시와 무효화
 
-- 저장소 경로마다 gix `ThreadSafeRepository`를 캐시하고 요청마다 스레드 로컬 핸들을 얻는다.
-- index, packed-refs, loose ref는 gix가 요청 때 파일 시각을 보고 다시 읽는다.
+원칙은 "내용으로 주소가 정해지는 것만 캐시하고, 바뀔 수 있는 상태는 요청마다 다시 읽는다"이다. Windows에서는 파일 시각에 기댄 캐시를 믿기 어렵다는 것이 선례의 공통 결론이다([R1](research/R1-prior-art.md)).
+
+- 캐시하는 것: 저장소 경로별 gix `ThreadSafeRepository`(열린 객체 저장소와 pack 매핑). 요청마다 스레드 로컬 핸들을 얻는다.
+- 요청마다 다시 읽는 것: index, HEAD, ref. 설정 파일은 시각이 바뀌면 저장소를 다시 연다.
 - 진짜 git으로 넘긴 명령이 끝나면 그 저장소의 캐시를 버린다.
 - 저장소를 일정 시간 안 쓰면 핸들을 닫는다. Windows에서 mmap된 pack이 `git gc`의 삭제를 막지 않게 하기 위해서다.
 
