@@ -7,10 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-gitd = { path = "../gitd" }
-
-[target.'cfg(windows)'.dependencies]
-winsafe = { version = "0.0.29", features = ["kernel"] }
+gitd-proto = { path = "../gitd-proto" }
 
 [dev-dependencies]
 tempfile = "3.27.0"

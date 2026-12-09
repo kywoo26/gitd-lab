@@ -153,17 +153,16 @@ dependencies = [
 name = "gitc"
 version = "0.0.0"
 dependencies = [
- "gitd",
+ "gitd-proto",
  "tempfile",
- "winsafe",
 ]
 
 [[package]]
 name = "gitd"
 version = "0.0.0"
 dependencies = [
+ "gitd-proto",
  "interprocess",
- "serde_json",
  "tempfile",
  "widestring",
 ]
@@ -177,6 +176,14 @@ dependencies = [
  "serde_json",
  "tempfile",
  "toml",
+]
+
+[[package]]
+name = "gitd-proto"
+version = "0.0.0"
+dependencies = [
+ "serde_json",
+ "winsafe",
 ]
 
 [[package]]
