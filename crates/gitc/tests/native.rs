@@ -104,11 +104,11 @@ impl Harness {
     fn new(fixture: Fixture) -> Self {
         let name = format!("{fixture:?}");
         let socket_dir = tempfile::tempdir().unwrap();
+        // Tests run at once and may use the same fixture, so the pipe name
+        // takes the unique name of this harness's directory.
         let socket = if cfg!(windows) {
-            PathBuf::from(format!(
-                r"\\.\pipe\gitc-native-{}-{name}",
-                std::process::id()
-            ))
+            let unique = socket_dir.path().file_name().unwrap().to_str().unwrap();
+            PathBuf::from(format!(r"\\.\pipe\gitc-native-{unique}"))
         } else {
             socket_dir.path().join("gitd.sock")
         };
