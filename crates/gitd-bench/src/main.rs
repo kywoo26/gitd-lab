@@ -87,6 +87,7 @@ impl Bench<'_> {
         let (program, flags) = prefix.split_first().ok_or("empty variant command")?;
         let override_path = match program.as_str() {
             "git" => env::var_os("GITD_BENCH_GIT"),
+            "gitw" => env::var_os("GITD_BENCH_GITW"),
             "gitc" => env::var_os("GITD_BENCH_GITC"),
             _ => None,
         };

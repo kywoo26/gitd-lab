@@ -1,0 +1,227 @@
+name: bench
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["crates/**", "bench/**"]
+
+permissions:
+  contents: read
+
+env:
+  # rust-lang/cargo master on 2026-12-09.
+  TARGET_REPO_SHA: 63f1979ed782bd3b910ea8c9488db8ff1d472b59
+
+jobs:
+  bench:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check out the target repository (read-only)
+        uses: actions/checkout@v7
+        with:
+          repository: rust-lang/cargo
+          ref: ${{ env.TARGET_REPO_SHA }}
+          path: .scratch/cargo
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Block pushes to the target clone
+        shell: bash
+        run: git -C .scratch/cargo remote set-url --push origin DISABLED_no_push
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --workspace
+
+      # ---------------------------------------------------------------- ubuntu
+      - name: Bench with injected delay (ubuntu)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          variants=a0
+          if [ -f crates/gitc/Cargo.toml ]; then
+            variants=a0,b
+            export GITD_BENCH_GITC="$PWD/target/release/gitc"
+          fi
+          {
+            echo "## ubuntu"
+            git --version
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ -f crates/spawn-tax/Cargo.toml ]; then
+            for delay in 0 100 300 1000; do
+              out="out/delay-${delay}ms"
+              target/release/gitd-bench --repo .scratch/cargo --out "$out" --variants "$variants" \
+                --preload target/release/libspawn_tax.so --proc-tax-ms "$delay"
+              printf '\n### proc delay %s ms\n\n' "$delay" >> "$GITHUB_STEP_SUMMARY"
+              cat "$out/summary.md" >> "$GITHUB_STEP_SUMMARY"
+            done
+          else
+            target/release/gitd-bench --repo .scratch/cargo --out out/plain --variants "$variants"
+            printf '\n### no delay shim yet (crates/spawn-tax missing)\n\n' >> "$GITHUB_STEP_SUMMARY"
+            cat out/plain/summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # --------------------------------------------------------------- windows
+      - name: Locate git, compare wrapper and real exe (windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $wrapper = (Get-Command git.exe).Source
+          $execPath = (git --exec-path).Trim()
+          $real = [IO.Path]::GetFullPath((Join-Path $execPath '..\..\bin\git.exe'))
+          "where git:"; where.exe git
+          "wrapper = $wrapper"; "exec-path = $execPath"; "real = $real"
+          if (-not (Test-Path $real)) { throw "real git.exe not found at $real" }
+          "GITD_BENCH_GIT=$real" >> $env:GITHUB_ENV
+          "GITD_BENCH_GITW=$wrapper" >> $env:GITHUB_ENV
+          if (Test-Path crates/gitc/Cargo.toml) {
+            "GITD_BENCH_GITC=$PWD\target\release\gitc.exe" >> $env:GITHUB_ENV
+          }
+          $same = $true
+          foreach ($exe in $wrapper, $real) {
+            "== $exe"; & $exe version
+          }
+          $a = & $wrapper config --list --show-origin
+          $b = & $real config --list --show-origin
+          $diff = Compare-Object $a $b
+          if ($diff) { $same = $false; "config differs:"; $diff | Out-String }
+          $v1 = & $wrapper version; $v2 = & $real version
+          @"
+          ## windows: git paths
+          - wrapper: ``$wrapper``
+          - real: ``$real``
+          - ``git version`` same: $($v1 -eq $v2) (``$v1`` / ``$v2``)
+          - effective config same: $same
+          "@ -replace '(?m)^ +', '' >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Probe protection state (windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          function Probe($title) {
+            Write-Host "::group::$title"
+            $st = Get-MpComputerStatus
+            Write-Host ($st | Format-List * | Out-String -Width 200)
+            $pref = Get-MpPreference
+            Write-Host "ExclusionPath: $($pref.ExclusionPath -join ', ')"
+            Write-Host "DisableRealtimeMonitoring: $($pref.DisableRealtimeMonitoring)"
+            Write-Host (fltmc filters | Out-String)
+            Write-Host "::endgroup::"
+            "- $title : RealTimeProtectionEnabled=$($st.RealTimeProtectionEnabled), AMRunningMode=$($st.AMRunningMode), IsTamperProtected=$($st.IsTamperProtected), ExclusionPath=``$($pref.ExclusionPath -join ',')``"
+          }
+          "where git:"; where.exe git; git --exec-path
+          $ex = @()
+          "## windows: protection state" >> $env:GITHUB_STEP_SUMMARY
+          Probe 'default' >> $env:GITHUB_STEP_SUMMARY
+          try {
+            $ex = @((Get-MpPreference).ExclusionPath)
+            Set-MpPreference -DisableRealtimeMonitoring $false -ErrorAction Stop
+            if ($ex) { Remove-MpPreference -ExclusionPath $ex -ErrorAction Stop }
+          } catch { "re-enable failed: $_" }
+          Start-Sleep 5
+          Probe 'after re-enable attempt' >> $env:GITHUB_STEP_SUMMARY
+          $on = (Get-MpComputerStatus).RealTimeProtectionEnabled -and -not (Get-MpPreference).ExclusionPath
+          "DEFENDER_ON=$on" >> $env:GITHUB_ENV
+          "- Defender re-enabled with exclusions removed: **$on**" >> $env:GITHUB_STEP_SUMMARY
+          # Put the runner back to its image state for the baseline run.
+          Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction SilentlyContinue
+          if ($ex) { Add-MpPreference -ExclusionPath $ex -ErrorAction SilentlyContinue }
+          Start-Sleep 3
+          "restored: RealTimeProtectionEnabled=$((Get-MpComputerStatus).RealTimeProtectionEnabled)"
+
+      - name: Bench, runner default state (windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $variants = 'a0,a0w'
+          if (Test-Path crates/gitc/Cargo.toml) { $variants += ',b' }
+          target/release/gitd-bench --repo .scratch/cargo --out out/default --variants $variants
+          if ($LASTEXITCODE) { throw "gitd-bench exit $LASTEXITCODE" }
+          "## windows: default state (a0 = real exe, a0w = cmd\git.exe wrapper)`n" >> $env:GITHUB_STEP_SUMMARY
+          Get-Content out/default/summary.md >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Process count audit, event 4688 (windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          "## windows: process count, 4688 audit vs harness estimate" >> $env:GITHUB_STEP_SUMMARY
+          auditpol /set /subcategory:"Process Creation" /success:enable
+          auditpol /get /subcategory:"Process Creation"
+          reg add HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System\Audit /v ProcessCreationIncludeCmdLine_Enabled /t REG_DWORD /d 1 /f
+          # Prove the audit works before trusting it.
+          $t = Get-Date; cmd /c exit 0; Start-Sleep 3
+          $probe = @(Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4688; StartTime=$t} -ErrorAction SilentlyContinue)
+          "probe events: $($probe.Count)"
+          if ($probe.Count -eq 0) {
+            "Not possible: no 4688 events after enabling audit (see step log). **proc count not cross-checked**" >> $env:GITHUB_STEP_SUMMARY
+            return
+          }
+          $exes = [ordered]@{ a0 = $env:GITD_BENCH_GIT; a0w = $env:GITD_BENCH_GITW }
+          if ($env:GITD_BENCH_GITC) { $exes.b = $env:GITD_BENCH_GITC }
+          $est = Get-Content out/default/results.json -Raw | ConvertFrom-Json
+          $env:GIT_CONFIG_GLOBAL = (New-Item -Force "$env:RUNNER_TEMP\empty.gitconfig").FullName
+          $env:GIT_PAGER = 'cat'; $env:GIT_OPTIONAL_LOCKS = '0'
+          $names = Select-String -Path bench/scenarios.toml -Pattern '^name = "(.*)"' | ForEach-Object { $_.Matches[0].Groups[1].Value }
+          $argLines = Select-String -Path bench/scenarios.toml -Pattern '^args = (\[.*\])$' | ForEach-Object { $_.Matches[0].Groups[1].Value }
+          function ConvPid($v) { if ($v -is [string]) { [Convert]::ToInt64($v, 16) } else { [int64]$v } }
+          $runs = @()
+          $out = "$env:RUNNER_TEMP\audit-stdout.txt"
+          Push-Location .scratch/cargo
+          for ($i = 0; $i -lt $names.Count; $i++) {
+            $gitArgs = $argLines[$i] | ConvertFrom-Json
+            foreach ($v in $exes.Keys) {
+              $p = Start-Process $exes[$v] -ArgumentList $gitArgs -NoNewWindow -Wait -PassThru -RedirectStandardOutput $out
+              $runs += [pscustomobject]@{ scenario = $names[$i]; variant = $v; root = [int64]$p.Id }
+            }
+          }
+          Pop-Location
+          Start-Sleep 3
+          $events = Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4688; StartTime=$t}
+          $all = @($events | ForEach-Object { [pscustomobject]@{ pid = ConvPid $_.Properties[4].Value; parent = ConvPid $_.Properties[7].Value; image = $_.Properties[5].Value; cmd = [string]$_.Properties[8].Value } })
+          $rows = foreach ($w in $runs) {
+            # The root is the process we started; count it and everything below it by creator PID.
+            $tree = @($w.root); $in = @($all | Where-Object { $_.pid -eq $w.root })
+            do {
+              $next = @($all | Where-Object { $_.parent -in $tree -and $_.pid -notin $tree })
+              $tree += $next.pid; $in += $next
+            } while ($next.Count)
+            $cell = $est | Where-Object { $_.scenario -eq $w.scenario -and $_.variant -eq $w.variant }
+            $images = ($in | ForEach-Object { Split-Path $_.image -Leaf } | Group-Object | ForEach-Object { "$($_.Name)x$($_.Count)" }) -join ' '
+            $in | ForEach-Object { "  [$($w.scenario)/$($w.variant)] $($_.pid) <- $($_.parent): $($_.cmd)" } | Write-Host
+            "| $($w.scenario) | $($w.variant) | $($in.Count) | $($cell.runs[0].proc_count) | $images |"
+          }
+          $table = "| Scenario | Variant | 4688 count | harness estimate | images |`n| --- | --- | --- | --- | --- |`n$($rows -join "`n")"
+          $table >> $env:GITHUB_STEP_SUMMARY
+          $table > out/audit.md
+
+      - name: Bench with Defender re-enabled (windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          if ($env:DEFENDER_ON -ne 'True') {
+            "## windows: Defender-on condition`nSkipped: Defender could not be re-enabled with exclusions removed." >> $env:GITHUB_STEP_SUMMARY
+            return
+          }
+          Set-MpPreference -DisableRealtimeMonitoring $false
+          $ex = 'C:\', 'D:\'
+          Remove-MpPreference -ExclusionPath $ex -ErrorAction SilentlyContinue
+          $variants = 'a0,a0w'
+          if (Test-Path crates/gitc/Cargo.toml) { $variants += ',b' }
+          target/release/gitd-bench --repo .scratch/cargo --out out/defender-on --variants $variants
+          "## windows: Defender re-enabled`n" >> $env:GITHUB_STEP_SUMMARY
+          Get-Content out/defender-on/summary.md >> $env:GITHUB_STEP_SUMMARY
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: results-${{ matrix.os }}
+          path: out/
+          if-no-files-found: warn
