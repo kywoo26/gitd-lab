@@ -65,6 +65,9 @@ impl Drop for InFlight<'_> {
 
 /// Exits the process once the daemon has been idle for `limit`. The lock is
 /// held across the exit, so a request cannot begin in between.
+///
+/// The socket file is this daemon's to remove: it still holds the lifetime
+/// lock (see `listener`), which only the exit releases.
 pub(crate) fn exit_when_idle(activity: &Activity, limit: Duration, socket: &Path) {
     loop {
         let wait = {

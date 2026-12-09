@@ -3,7 +3,7 @@
 use std::io::{self, BufRead, Write};
 
 use crate::frame::{self, Frame, Route, Stream};
-use crate::request::Request;
+use crate::request::{MAX_REQUEST_BYTES, Request};
 
 /// How a request ended.
 #[derive(Debug, PartialEq, Eq)]
@@ -12,8 +12,8 @@ pub enum Outcome {
     Exit { code: i32, route: Route },
     /// The daemon ran nothing and sent nothing. The caller runs git itself.
     Fallback,
-    /// As `Fallback`, but because the daemon rejected the request. Holds the
-    /// error frame's code.
+    /// As `Fallback`, but because the daemon rejected the request, or would
+    /// have: a request over the size limit is not sent. Holds the error code.
     Refused(String),
 }
 
@@ -29,7 +29,12 @@ pub fn exchange(
     stdout: &mut impl Write,
     stderr: &mut impl Write,
 ) -> io::Result<Outcome> {
-    to_daemon.write_all(request.to_line().as_bytes())?;
+    let line = request.to_line();
+    // The daemon would refuse it, so nothing is sent.
+    if line.len() > MAX_REQUEST_BYTES {
+        return Ok(Outcome::Refused(frame::ERROR_BAD_REQUEST.to_owned()));
+    }
+    to_daemon.write_all(line.as_bytes())?;
     to_daemon.flush()?;
     let mut had_output = false;
     loop {
@@ -115,9 +120,25 @@ mod tests {
         let (outcome, _, stdout, _) = play(b"{\"stream\":\"stdout\",\"len\":3}\none");
         assert_eq!(outcome.unwrap_err().kind(), io::ErrorKind::UnexpectedEof);
         assert_eq!(stdout, "one", "what arrived is still passed on");
-        let (outcome, ..) = play(b"");
-        assert_eq!(outcome.unwrap_err().kind(), io::ErrorKind::UnexpectedEof);
+        // An exit frame counts only with its LF.
+        for cut in [&b""[..], b"{\"exit\":0,\"route\":\"git\"}"] {
+            let (outcome, ..) = play(cut);
+            assert_eq!(outcome.unwrap_err().kind(), io::ErrorKind::UnexpectedEof);
+        }
         let (outcome, ..) = play(b"{\"stream\":\"stdout\",\"len\":1}\nx{\"fallback\":true}\n");
         assert_eq!(outcome.unwrap_err().kind(), io::ErrorKind::InvalidData);
+    }
+
+    #[test]
+    fn a_request_over_the_limit_is_not_sent() {
+        let request = Request {
+            cwd: "/repo".to_owned(),
+            argv: vec!["x".repeat(MAX_REQUEST_BYTES)],
+        };
+        let (mut sent, mut out, mut err) = (Vec::new(), Vec::new(), Vec::new());
+        let mut from_daemon = &b"{\"exit\":0,\"route\":\"git\"}\n"[..];
+        let outcome = exchange(&mut sent, &mut from_daemon, &request, &mut out, &mut err);
+        assert_eq!(outcome.unwrap(), Outcome::Refused("bad-request".to_owned()));
+        assert_eq!(sent, Vec::<u8>::new());
     }
 }

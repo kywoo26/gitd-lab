@@ -19,7 +19,8 @@ use interprocess::local_socket::traits::ListenerExt as _;
 /// Serves until idle. Returns at once if another daemon already owns the socket.
 pub fn run() -> io::Result<()> {
     let path = gitd_proto::socket::path()?;
-    let Some(listener) = listener::open(&path)? else {
+    // `bound` lives as long as the process: it holds the daemon's turn.
+    let Some(bound) = listener::open(&path)? else {
         return Ok(());
     };
     let activity = Arc::new(idle::Activity::new());
@@ -27,7 +28,7 @@ pub fn run() -> io::Result<()> {
         let activity = Arc::clone(&activity);
         thread::spawn(move || idle::exit_when_idle(&activity, idle::limit(), &path));
     }
-    for client in listener.incoming() {
+    for client in bound.listener.incoming() {
         match client {
             Ok(client) => {
                 let activity = Arc::clone(&activity);

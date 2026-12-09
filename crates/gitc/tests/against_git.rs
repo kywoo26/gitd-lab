@@ -161,15 +161,24 @@ fn gitc_against(name: &'static str, response: &[u8]) -> (Output, Output, usize) 
 }
 
 /// The command may have run, so `gitc` must neither repeat the request nor
-/// run git itself.
+/// run git itself. An exit frame without its newline is as cut as any other.
 #[cfg(unix)]
 #[test]
 fn a_cut_connection_fails_without_a_second_try() {
-    let cut = b"{\"stream\":\"stdout\",\"len\":8}\npartial\n";
-    let (_, gitc, requests) = gitc_against("cut", cut);
-    assert_eq!(gitc.status.code(), Some(255));
-    assert_eq!(gitc.stdout, b"partial\n");
-    assert_eq!(requests, 1);
+    let cases: [(&str, &[u8], &[u8]); 2] = [
+        (
+            "cut",
+            b"{\"stream\":\"stdout\",\"len\":8}\npartial\n",
+            b"partial\n",
+        ),
+        ("no-lf", b"{\"exit\":0,\"route\":\"git\"}", b""),
+    ];
+    for (name, response, stdout) in cases {
+        let (_, gitc, requests) = gitc_against(name, response);
+        assert_eq!(gitc.status.code(), Some(255), "{name}");
+        assert_eq!(gitc.stdout, stdout, "{name}");
+        assert_eq!(requests, 1, "{name}");
+    }
 }
 
 /// A daemon of another protocol version refuses before it runs anything, so

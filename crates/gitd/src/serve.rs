@@ -1,33 +1,26 @@
 //! One client connection: read requests, answer each.
 
-use std::io::{self, BufRead as _, BufReader, Read};
+use std::io::{self, BufReader, Read};
 use std::process::{Command, ExitStatus, Stdio};
 use std::sync::{Mutex, PoisonError};
 use std::thread;
 
 use gitd_proto::frame::{self, Route, Stream};
-use gitd_proto::request::{Request, RequestError};
+use gitd_proto::request::{self, Request, RequestError};
 
 use crate::idle::Activity;
 
 type Client = interprocess::local_socket::Stream;
 
-const MAX_REQUEST_BYTES: u64 = 1 << 20;
-
-/// Answers requests on one connection until the client closes it.
+/// Answers requests on one connection until the client closes it. A request
+/// that ends without its newline is not run: the client was cut off.
 pub(crate) fn connection(client: &Client, activity: &Activity) -> io::Result<()> {
     let mut reader = BufReader::new(client);
-    let mut line = Vec::new();
-    loop {
-        line.clear();
-        let mut limited = (&mut reader).take(MAX_REQUEST_BYTES);
-        if limited.read_until(b'\n', &mut line)? == 0 {
-            return Ok(());
-        }
+    while let Some(request) = request::read(&mut reader)? {
         let _in_flight = activity.begin();
         let mut out = client;
         // After an error the input may be out of step, so the connection ends.
-        match Request::parse(&line) {
+        match request {
             Ok(request) => run_git(&request, client)?,
             Err(RequestError::UnsupportedVersion) => {
                 let message = format!("this gitd speaks protocol version {}", gitd_proto::VERSION);
@@ -38,6 +31,7 @@ pub(crate) fn connection(client: &Client, activity: &Activity) -> io::Result<()>
             }
         }
     }
+    Ok(())
 }
 
 /// Runs the real git and streams its output back as frames. git's stdin is

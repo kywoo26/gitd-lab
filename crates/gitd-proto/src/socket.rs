@@ -54,6 +54,10 @@ pub fn connect(path: &Path) -> io::Result<Conn> {
 pub fn connect(path: &Path) -> io::Result<Conn> {
     use std::os::windows::fs::OpenOptionsExt as _;
 
+    /// `FILE_READ_DATA | FILE_WRITE_DATA | SYNCHRONIZE`: what an exchange
+    /// needs. Generic write access would add the right to create instances
+    /// of the pipe, which is the server's business.
+    const READ_AND_WRITE_DATA: u32 = 0x0010_0003;
     /// The server may identify this client but not act as it.
     const SECURITY_IDENTIFICATION: u32 = 0x0001_0000;
     /// Every pipe instance is taken; the server is about to add one.
@@ -62,8 +66,7 @@ pub fn connect(path: &Path) -> io::Result<Conn> {
     let mut tries = 0;
     loop {
         let opened = std::fs::OpenOptions::new()
-            .read(true)
-            .write(true)
+            .access_mode(READ_AND_WRITE_DATA)
             .security_qos_flags(SECURITY_IDENTIFICATION)
             .open(path);
         match opened {

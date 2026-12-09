@@ -1,8 +1,15 @@
 //! The request line a client sends.
 
+use std::io::{self, BufRead};
+use std::path::Path;
+
 use serde_json::{Value, json};
 
 use crate::VERSION;
+use crate::line::{self, Line};
+
+/// The longest request line, LF included.
+pub const MAX_REQUEST_BYTES: usize = 1 << 20;
 
 /// One git invocation: the directory to run in and the arguments after `git`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,6 +56,10 @@ impl Request {
                 strings.collect::<Option<Vec<_>>>()
             });
         match (cwd, argv) {
+            // A relative path would be resolved against the daemon's directory.
+            (Some(cwd), Some(_)) if !Path::new(cwd).is_absolute() => {
+                Err(malformed("cwd must be an absolute path"))
+            }
             (Some(cwd), Some(argv)) => Ok(Self {
                 cwd: cwd.to_owned(),
                 argv,
@@ -60,16 +71,47 @@ impl Request {
     }
 }
 
+/// Reads the next request from a connection. `None` is the client closing
+/// the connection between requests.
+///
+/// A line that ends without its LF is an error and is never parsed: the
+/// client may have been cut off in the middle of it.
+pub fn read(input: &mut impl BufRead) -> io::Result<Option<Result<Request, RequestError>>> {
+    Ok(match line::read(input, MAX_REQUEST_BYTES)? {
+        Line::End => None,
+        Line::Whole(line) => Some(Request::parse(&line)),
+        Line::TooLong => {
+            let why = format!("request line is longer than {MAX_REQUEST_BYTES} bytes");
+            Some(Err(RequestError::Malformed(why)))
+        }
+        Line::Cut => {
+            let why = "the request line ended without a newline";
+            return Err(io::Error::new(io::ErrorKind::UnexpectedEof, why));
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// An absolute path on the platform the tests run on.
+    const CWD: &str = if cfg!(windows) {
+        "C:\\repo \"x\""
+    } else {
+        "/repo \"x\""
+    };
+
+    fn request(argv: &[&str]) -> Request {
+        Request {
+            cwd: CWD.to_owned(),
+            argv: argv.iter().map(|&arg| arg.to_owned()).collect(),
+        }
+    }
+
     #[test]
     fn request_survives_the_wire() {
-        let request = Request {
-            cwd: "C:\\repo \"x\"".to_owned(),
-            argv: vec!["log".to_owned(), "--format=%s\n".to_owned()],
-        };
+        let request = request(&["log", "--format=%s\n"]);
         let line = request.to_line();
         assert_eq!(line.matches('\n').count(), 1, "a request is one line");
         assert!(line.contains("\"v\":1"), "{line}");
@@ -82,12 +124,50 @@ mod tests {
         // Fields of a later version must not matter.
         assert_eq!(Request::parse(br#"{"v":2,"dir":"/"}"#), unsupported);
         assert_eq!(Request::parse(br#"{"cwd":"/","argv":[]}"#), unsupported);
-        for line in [&b"not json"[..], b"[1]", br#"{"v":1,"cwd":"/","argv":[1]}"#] {
+        let malformed: [&[u8]; 4] = [
+            b"not json",
+            b"[1]",
+            br#"{"v":1,"cwd":"/","argv":[1]}"#,
+            br#"{"v":1,"cwd":"relative/dir","argv":[]}"#,
+        ];
+        for line in malformed {
             let parsed = Request::parse(line);
             assert!(
                 matches!(parsed, Err(RequestError::Malformed(_))),
                 "{parsed:?}"
             );
         }
+    }
+
+    #[test]
+    fn reading_requires_the_newline_and_respects_the_limit() {
+        let line = request(&["status"]).to_line();
+        let mut two = [line.as_bytes(), line.as_bytes()].concat();
+        let mut input = two.as_slice();
+        assert_eq!(read(&mut input).unwrap(), Some(Ok(request(&["status"]))));
+        assert_eq!(read(&mut input).unwrap(), Some(Ok(request(&["status"]))));
+        assert_eq!(read(&mut input).unwrap(), None);
+
+        // The same bytes without the final LF are a cut-off request.
+        two.pop();
+        let mut input = two.as_slice();
+        assert!(read(&mut input).unwrap().is_some());
+        assert_eq!(
+            read(&mut input).unwrap_err().kind(),
+            io::ErrorKind::UnexpectedEof
+        );
+
+        // A line of exactly the limit is accepted; one byte more is not.
+        let padding = MAX_REQUEST_BYTES - request(&[""]).to_line().len();
+        let longest = request(&["x".repeat(padding).as_str()]);
+        assert_eq!(longest.to_line().len(), MAX_REQUEST_BYTES);
+        let mut input = longest.to_line().into_bytes();
+        assert_eq!(read(&mut input.as_slice()).unwrap(), Some(Ok(longest)));
+        input.insert(0, b' ');
+        let refused = read(&mut input.as_slice()).unwrap();
+        assert!(
+            matches!(refused, Some(Err(RequestError::Malformed(_)))),
+            "{refused:?}"
+        );
     }
 }
