@@ -267,7 +267,10 @@ jobs:
             $images = ($procs | ForEach-Object { Split-Path $_.image -Leaf } | Group-Object | ForEach-Object { "$($_.Name)x$($_.Count)" }) -join ' '
             "| $id | $($procs.Count) | $images |"
           }
-          "Processes created below the Node process (96 calls). The daemon and helper start count once per session.`n`n| Mode | 4688 count | images |`n| --- | ---: | --- |`n$($rows -join "`n")" >> $env:GITHUB_STEP_SUMMARY
+          $table = "Processes created below the Node process (96 calls). The daemon and helper start count once per session.`n`n| Mode | 4688 count | images |`n| --- | ---: | --- |`n$($rows -join "`n")"
+          $table >> $env:GITHUB_STEP_SUMMARY
+          $table > out/audit-processes.md
+          $table | Write-Host
 
       - name: Node replay, Defender re-enabled
         shell: pwsh
