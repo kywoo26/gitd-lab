@@ -42,6 +42,7 @@
 
 같은 실수를 두 번 하거나 검토가 같은 실수를 두 번 짚으면, 그 고침을 여기에 한 줄로 더한다.
 
+- `gh api`에 `-f`나 `-F`를 붙이면 기본이 POST가 된다. 조회할 때는 반드시 `-X GET`을 쓴다. 다른 저장소에 대고 `-X GET` 없이 `-f`를 쓰면 이슈 생성 같은 쓰기 요청이 나간다(2026-12-10에 실제로 나갔고 GitHub이 거부했다).
 - `CARGO_HOME`·`RUSTUP_HOME`을 바꾸지 않는다. 바꾸면 mise shim이 Rust 초기화를 다시 돌린다.
 - 새 crate는 `crates/<이름>/`에 만든다. 루트 `Cargo.toml`의 `members`는 glob이라 고칠 필요가 없다.
 - `Cargo.lock`이 main과 충돌하면 main을 병합한 뒤 `cargo check --workspace`로 다시 만든다.
