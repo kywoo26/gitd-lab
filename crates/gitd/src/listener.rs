@@ -128,7 +128,8 @@ fn options_for(name: Name<'_>) -> io::Result<ListenerOptions<'_>> {
     use interprocess::os::windows::local_socket::ListenerOptionsExt as _;
     use interprocess::os::windows::security_descriptor::SecurityDescriptor;
 
-    let sddl = widestring::U16CString::from_str(pipe_sddl(&logon_sid()?));
+    let sid = gitd_proto::windows_identity::current_logon_sid()?;
+    let sddl = widestring::U16CString::from_str(pipe_sddl(&sid));
     let descriptor = SecurityDescriptor::deserialize(&sddl.map_err(io::Error::other)?)?;
     Ok(ListenerOptions::new()
         .name(name)
@@ -146,29 +147,6 @@ fn options_for(name: Name<'_>) -> io::Result<ListenerOptions<'_>> {
 #[cfg(any(windows, test))]
 fn pipe_sddl(logon_sid: &str) -> String {
     format!("D:P(A;;FRFW;;;{logon_sid})(A;;RC;;;OW)")
-}
-
-/// The SID of the logon session this process runs in, `S-1-5-5-x-y`.
-#[cfg(windows)]
-fn logon_sid() -> io::Result<String> {
-    use winsafe::co::{TOKEN, TOKEN_INFORMATION_CLASS};
-    use winsafe::{ConvertSidToStringSid, HPROCESS, TokenInfo};
-
-    let token = HPROCESS::GetCurrentProcess().OpenProcessToken(TOKEN::QUERY);
-    let token = token.map_err(io::Error::other)?;
-    let info = token.GetTokenInformation(TOKEN_INFORMATION_CLASS::LogonSid);
-    let sid = match info.map_err(io::Error::other)? {
-        TokenInfo::LogonSid(groups) => {
-            let sid = groups
-                .Groups()
-                .first()
-                .and_then(winsafe::SID_AND_ATTRIBUTES::Sid);
-            sid.map(|sid| ConvertSidToStringSid(sid))
-        }
-        _ => None,
-    };
-    let sid = sid.ok_or_else(|| io::Error::other("this process has no logon SID"))?;
-    sid.map_err(io::Error::other)
 }
 
 #[cfg(test)]

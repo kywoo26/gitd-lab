@@ -1,8 +1,9 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { lstat } from 'node:fs/promises';
 import { createConnection } from 'node:net';
 import { homedir } from 'node:os';
-import { dirname, isAbsolute, join } from 'node:path';
+import { isAbsolute, join, normalize } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
 export function socketPath(env) {
@@ -12,27 +13,34 @@ export function socketPath(env) {
 }
 
 export async function connectSocket({ env, gitd, onLaunch }) {
+  // node:net provides no way to authenticate a named pipe server.
+  if (process.platform === 'win32') return;
   if (gitd && !isAbsolute(gitd)) throw new Error('GITD_EXE must be an absolute path');
   const path = socketPath(env);
+  if (!isAbsolute(path) || normalize(path) !== path) return;
   if (process.platform === 'linux' && Buffer.byteLength(path) > 107) return;
   const budget = AbortSignal.timeout(10_000);
   let attemptedLaunch = false;
   while (!budget.aborted) {
-    const socket = createConnection(path);
-    socket.on('error', () => {}); // The connect waiter or response reader receives the error.
+    let socket;
     try {
+      if (!await ownedSocket(path)) return;
+      if (budget.aborted) return;
+      socket = createConnection(path);
+      socket.on('error', () => {}); // The connect waiter or response reader receives the error.
       await once(socket, 'connect', { signal: budget });
       return { readable: socket, writable: socket, close: () => socket.destroy() };
     } catch (error) {
-      socket.unref();
-      socket.destroy();
+      socket?.unref();
+      socket?.destroy();
+      if (!socket && error.code !== 'ENOENT') break;
       if (budget.aborted) break;
       if (!attemptedLaunch && gitd && error.code !== 'EBUSY') {
         attemptedLaunch = true;
         const child = spawn(gitd, [], {
-          cwd: process.platform === 'win32' ? dirname(gitd) : '/',
+          cwd: '/',
           env: { ...env, GITD_SOCKET: path },
-          detached: true, stdio: 'ignore', windowsHide: true,
+          detached: true, stdio: 'ignore',
         });
         child.on('error', () => {}); // Another client may still start a daemon.
         onLaunch?.(child);
@@ -43,4 +51,23 @@ export async function connectSocket({ env, gitd, onLaunch }) {
       await delay(10, undefined, { signal: budget }).catch(() => {});
     }
   }
+}
+
+// Walk top-down so an untrusted user cannot replace a checked component.
+// A root-owned sticky ancestor (such as /tmp) protects its owned children.
+async function ownedSocket(path) {
+  const uid = process.geteuid();
+  const components = path.slice(1).split('/');
+  const endpoint = components.pop();
+  let dir = '/';
+  for (let i = 0; i <= components.length; i++) {
+    const stat = await lstat(dir);
+    const parent = i === components.length;
+    if (!stat.isDirectory() || (stat.uid !== uid && (parent || stat.uid !== 0))) return false;
+    const stickyAncestor = !parent && stat.uid === 0 && (stat.mode & 0o1000) !== 0;
+    if ((stat.mode & 0o022) !== 0 && !stickyAncestor) return false;
+    if (!parent) dir = join(dir, components[i]);
+  }
+  const stat = await lstat(join(dir, endpoint));
+  return stat.isSocket() && stat.uid === uid && (stat.mode & 0o022) === 0;
 }

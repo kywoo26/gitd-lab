@@ -1,21 +1,26 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { chmod, lstat, mkdir, mkdtemp, rm, symlink } from 'node:fs/promises';
+import { createServer } from 'node:net';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
 import { createClient, runGit } from './gitd-client.mjs';
+import { connectSocket } from './socket.mjs';
 
-test('real daemon on Unix socket or named pipe, and unavailable daemon', async t => {
+test('real daemon on a protected Unix socket, and unavailable daemon', {
+  skip: process.platform === 'win32',
+}, async t => {
   await mkdir('.scratch', { recursive: true });
   const endpoint = await mkdtemp(resolve('.scratch/t-'));
   const cwd = resolve(endpoint, 'repo');
   await mkdir(cwd);
   const env = { ...process.env, GITD_IDLE_MS: '1000', GIT_OPTIONAL_LOCKS: '0',
-    GITD_SOCKET: process.platform === 'win32' ? `\\\\.\\pipe\\gitd-test-${process.pid}` : resolve(endpoint, 's') };
+    GITD_SOCKET: resolve(endpoint, 's') };
   for (const key of Object.keys(env)) if (/^git/i.test(key) && ![
     'GITD_SOCKET', 'GITD_IDLE_MS', 'GIT_OPTIONAL_LOCKS',
   ].includes(key)) delete env[key];
-  const gitd = resolve('target/debug', process.platform === 'win32' ? 'gitd.exe' : 'gitd');
+  const gitd = resolve('target/debug/gitd');
   const absent = createClient({ env, gitd: '' });
   const client = createClient({ env, gitd });
   t.after(async () => {
@@ -35,6 +40,67 @@ test('real daemon on Unix socket or named pipe, and unavailable daemon', async t
     assert.ok(['git', 'native', 'fallback'].includes(route));
     assert.deepEqual(output, { stdout: expected.stdout, stderr: expected.stderr, code: expected.code });
   }
+});
+
+test('an unverified endpoint receives no connection and git runs locally', async t => {
+  await mkdir('.scratch', { recursive: true });
+  const dir = await mkdtemp(resolve('.scratch/t-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const parent = resolve(dir, 'owned');
+  await mkdir(parent, { mode: 0o700 });
+  const path = process.platform === 'win32'
+    ? `\\\\.\\pipe\\gitd-unverified-${process.pid}` : resolve(parent, 's');
+  let connections = 0;
+  const server = createServer(socket => {
+    connections++;
+    socket.end('{"exit":23,"route":"git"}\n');
+  }).listen(path);
+  await once(server, 'listening');
+  t.after(() => new Promise(ok => server.close(ok)));
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^git/i.test(key)));
+  const expected = await runGit(['version'], { env });
+  async function rejects(endpoint, gitd = '') {
+    let launches = 0;
+    const client = createClient({ env: { ...env, GITD_SOCKET: endpoint }, gitd,
+      connect: options => connectSocket({ ...options, onLaunch: () => launches++ }) });
+    try {
+      assert.deepEqual(await client.run(['version']), { ...expected, route: 'fallback', daemon: false });
+      assert.equal(connections, 0);
+      assert.equal(launches, 0);
+    } finally {
+      client.close();
+    }
+  }
+  if (process.platform === 'win32') {
+    await rejects(path);
+    return;
+  }
+  await chmod(path, 0o600);
+  await t.test('writable ancestor', async () => {
+    await chmod(dir, 0o777);
+    try {
+      await rejects(path);
+    } finally {
+      await chmod(dir, 0o700);
+    }
+  });
+  await t.test('symlink directory component', async () => {
+    const link = resolve(dir, 'link');
+    await symlink(parent, link);
+    await rejects(resolve(link, 's'));
+  });
+  await t.test('socket owned by another UID', { skip: process.platform !== 'linux' }, async t => {
+    const changed = spawnSync('sudo', ['-n', 'chown', '--no-dereference', 'nobody', path]);
+    if (changed.status !== 0) {
+      assert.ok(!process.env.CI, changed.stderr?.toString() || changed.error?.message);
+      t.skip('changing the fixture socket owner requires passwordless sudo');
+      return;
+    }
+    assert.notEqual((await lstat(path)).uid, process.geteuid());
+    // A connect would hit EACCES and try to launch a daemon if the owner
+    // check were missing. The preflight must reject the path immediately.
+    await rejects(path, resolve('target/debug/gitd'));
+  });
 });
 
 function fake(wire, keep = false) {

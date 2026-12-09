@@ -9,21 +9,31 @@ use crate::socket::{self, Conn};
 /// How long a freshly started daemon gets to open its socket.
 const START_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Connects to the daemon at `path`. If nothing answers, starts the daemon
-/// once and waits for it. No request has been sent when this fails, so the
-/// caller is free to run git itself.
+/// Connects to the daemon at `path` and checks its identity. If nothing
+/// answers, starts the daemon once and waits for it. No request has been sent
+/// when this fails, so the caller is free to run git itself.
 pub fn connect_or_start(path: &Path) -> io::Result<Conn> {
-    if let Ok(conn) = socket::connect(path) {
-        return Ok(conn);
+    match socket::connect(path) {
+        Ok(conn) => return socket::verify_server(conn),
+        Err(error) if cannot_retry(&error) => return Err(error),
+        Err(_) => {}
     }
     spawn_daemon()?;
     let deadline = Instant::now() + START_TIMEOUT;
     loop {
         match socket::connect(path) {
-            Err(_) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(5)),
-            result => return result,
+            Ok(conn) => return socket::verify_server(conn),
+            Err(error) if cannot_retry(&error) || Instant::now() >= deadline => return Err(error),
+            Err(_) => std::thread::sleep(Duration::from_millis(5)),
         }
     }
+}
+
+fn cannot_retry(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::InvalidInput | io::ErrorKind::PermissionDenied
+    )
 }
 
 /// `gitd` is installed next to the client.
