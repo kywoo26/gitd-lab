@@ -6,7 +6,8 @@
 
 ## Commands
 
-- 전체 검사: `cargo xtask check` (fmt 검사, `clippy -D warnings`, `cargo test`. 정상이면 `xtask: check ok`로 끝난다)
+- 편집 중 검사: `cargo xtask quick` (fmt 검사, `clippy -D warnings`, 단위 시험만. 수 초 안에 끝난다)
+- 전체 검사: `cargo xtask check` (위에 더해 진짜 git을 돌리는 통합 시험까지. 정상이면 `xtask: check ok`로 끝난다)
 - 서식 수정: `cargo fmt --all`
 - 시험 하나만: `cargo test -p <crate> <시험_이름>`
 
@@ -22,6 +23,14 @@
 - 받은 소스와 임시 파일은 `.scratch/` 아래에만 둔다. 전역 도구 설치, 사용자 전역 설정 변경, 저장소 밖 파일 수정은 하지 않는다.
 - 벤치 수치는 진짜 git 출력과 결과가 일치할 때만 유효하다. 출력이 다르면 그 수치는 버린다.
 - commit·push처럼 hook이 걸리는 쓰기는 진짜 git으로 넘긴다. 라이브러리로 직접 쓰면 hook이 돌지 않는다.
+
+## Structure
+
+- crate 경계가 계약이다. 무엇이 어디에 속하는지는 `docs/DESIGN.md`의 "crate" 절을 따른다. 전송 규약의 원본은 `docs/PROTOCOL.md` 하나이고, Rust·Node·셸 구현이 모두 이 문서를 따른다. 규약을 바꾸면 같은 PR에서 문서와 버전을 고친다.
+- 파일 하나는 한 가지 책임만 진다. `main.rs`는 인자 해석과 연결만 하고 로직은 lib의 모듈에 둔다. 300줄을 넘기 시작하면 모듈로 나눈다.
+- 직접 처리하는 git 명령은 명령마다 모듈 하나(`native/status.rs` 식)로 두고, 모듈은 "인자 판정 → 저장소 조건 확인 → 출력 생성"의 같은 모양을 따른다. 새 명령을 더할 때 기존 모듈을 고치지 않아도 되게 한다.
+- 순수 로직(프레임 읽기·쓰기, 인자 판정, 출력 포맷)은 파일 옆 단위 시험으로 덮는다. 진짜 git과의 대조는 `crates/testkit`의 fixture와 대조 함수를 써서 `tests/`에 표 형태로 둔다. 경우를 더할 때는 표에 한 줄을 더한다.
+- 남의 코드를 고치는 정리는 그 PR의 목적일 때만 한다. 구조가 걸림돌이면 이슈에 적고 refactor PR을 따로 낸다.
 
 ## Lints
 

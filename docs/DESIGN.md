@@ -102,13 +102,19 @@ Node, pwsh, zsh가 의존성 없이 말할 수 있게 단순하게 둔다.
 
 ## crate
 
-| crate | 내용 |
-|---|---|
-| `crates/gitd` | 프로토콜, 라우터, 데몬 (lib + bin) |
-| `crates/gitc` | 얇은 클라이언트 exe |
-| `crates/spawn-tax` | 지연 주입 `LD_PRELOAD` 라이브러리 (Linux 전용, `unsafe` 허용) |
-| `crates/gitd-bench` | 벤치 하니스 |
-| `clients/` | Node, pwsh, zsh 클라이언트 |
+경계는 "누가 무엇에 의존해도 되는가"로 정한다. 클라이언트 exe는 시작 비용이 곧 성능이라 gix 같은 무거운 의존성을 끌어오면 안 된다.
+
+| crate | 내용 | 의존 |
+|---|---|---|
+| `crates/gitd-proto` | 전송 규약: 요청·프레임 타입, 읽기·쓰기, 소켓 이름, "직접 처리 후보인가" 판정, 연결과 데몬 기동. 규약의 원본은 [`PROTOCOL.md`](PROTOCOL.md) | 작게 유지. gix 금지 |
+| `crates/gitd` | 데몬. 연결 처리와 수명, 그리고 명령마다 모듈 하나인 `native/` (gix) | `gitd-proto`, gix |
+| `crates/gitc` | 얇은 클라이언트 exe | `gitd-proto`만 |
+| `crates/testkit` | 시험용: 임시 저장소 fixture, 깨끗한 환경으로 진짜 git 실행, 출력 대조 | dev 전용 |
+| `crates/gitd-bench` | 벤치 하니스 | `gitd-proto` |
+| `crates/spawn-tax` | 지연 주입 `LD_PRELOAD` 라이브러리 (Linux 전용, `unsafe` 허용) | 독립 |
+| `clients/` | Node, pwsh, zsh 클라이언트. `PROTOCOL.md`만 보고 구현 | — |
+
+시험은 세 층이다. 단위 시험(순수 로직, `cargo xtask quick`), 진짜 git과의 대조 시험(`testkit`, `cargo xtask check`), 벤치(별도 워크플로). 느린 것이 빠른 것을 막지 않게 층을 섞지 않는다.
 
 ## 하지 않는 것
 
