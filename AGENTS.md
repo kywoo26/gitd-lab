@@ -30,6 +30,10 @@
 
 같은 실수를 두 번 하거나 검토가 같은 실수를 두 번 짚으면, 그 고침을 여기에 한 줄로 더한다.
 
+- `CARGO_HOME`·`RUSTUP_HOME`을 바꾸지 않는다. 바꾸면 mise shim이 Rust 초기화를 다시 돌린다.
+- 새 crate는 `crates/<이름>/`에 만든다. 루트 `Cargo.toml`의 `members`는 glob이라 고칠 필요가 없다.
+- `Cargo.lock`이 main과 충돌하면 main을 병합한 뒤 `cargo check --workspace`로 다시 만든다.
+
 ## Verifying your work
 
 끝났다고 보고하기 전에 `cargo xtask check`를 돌리고 출력 끝부분을 PR에 붙인다. CI는 같은 명령을 ubuntu와 windows에서 돌린다.
