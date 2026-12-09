@@ -30,4 +30,4 @@ jobs:
         with:
           node-version: 'lts/*'
       - run: cargo build -p gitd
-      - run: node --test clients/node/client.test.mjs
+      - run: node --test clients/node/client.test.mjs bench/node/replay.test.mjs

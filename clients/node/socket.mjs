@@ -11,7 +11,7 @@ export function socketPath(env) {
     : join(env.XDG_RUNTIME_DIR || join(env.HOME ?? homedir(), '.cache', 'gitd'), 'gitd.sock'));
 }
 
-export async function connectSocket({ env, gitd }) {
+export async function connectSocket({ env, gitd, onLaunch }) {
   if (gitd && !isAbsolute(gitd)) throw new Error('GITD_EXE must be an absolute path');
   const path = socketPath(env);
   if (process.platform === 'linux' && Buffer.byteLength(path) > 107) return;
@@ -35,6 +35,7 @@ export async function connectSocket({ env, gitd }) {
           detached: true, stdio: 'ignore', windowsHide: true,
         });
         child.on('error', () => {}); // Another client may still start a daemon.
+        onLaunch?.(child);
         child.unref();
       } else if (!attemptedLaunch && error.code !== 'EBUSY') {
         break;
