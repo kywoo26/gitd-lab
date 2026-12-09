@@ -126,6 +126,81 @@ fn disabled_means_real_git_and_no_daemon() {
     assert!(socket::connect(&harness.socket).is_err());
 }
 
+/// Ubuntu CI can start a listener as a separate Unix account.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_socket_of_another_uid_receives_no_request() {
+    use std::io::{BufRead as _, BufReader};
+    use std::os::unix::fs::PermissionsExt as _;
+    use std::process::Stdio;
+
+    let sudo = |command: &str| {
+        let mut sudo = Command::new("sudo");
+        sudo.args(["-n", "-u", "nobody", command]);
+        sudo
+    };
+    if !sudo("true").output().is_ok_and(|out| out.status.success()) {
+        assert!(std::env::var_os("CI").is_none(), "CI needs a second UID");
+        return;
+    }
+
+    let harness = Harness::new("peer-uid");
+    std::fs::set_permissions(
+        harness.socket.parent().unwrap(),
+        std::fs::Permissions::from_mode(0o777),
+    )
+    .unwrap();
+    let script = r#"
+import os, selectors, socket, sys
+with socket.socket(socket.AF_UNIX) as server:
+    server.bind(sys.argv[1])
+    os.chmod(sys.argv[1], 0o777)
+    server.listen()
+    print("ready", flush=True)
+    with selectors.DefaultSelector() as wait:
+        wait.register(server, selectors.EVENT_READ)
+        wait.register(sys.stdin, selectors.EVENT_READ)
+        while events := wait.select(15):
+            for key, _ in events:
+                if key.fileobj is sys.stdin:
+                    sys.exit(0)
+                client, _ = server.accept()
+                with client:
+                    client.settimeout(15)
+                    if client.recv(1):
+                        client.sendall(b'{"exit":23,"route":"git"}\n')
+                        sys.exit("gitc sent bytes to a listener owned by another UID")
+    sys.exit("timed out waiting for gitc")
+"#;
+    let mut server = sudo("python3")
+        .args(["-c", script])
+        .arg(&harness.socket)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut ready = String::new();
+    BufReader::new(server.stdout.take().unwrap())
+        .read_line(&mut ready)
+        .unwrap();
+    assert_eq!(ready.trim(), "ready");
+
+    let args = ["status", "--porcelain=v2"];
+    let forced = harness.gitc(&args).output().unwrap();
+    assert_eq!(forced.status.code(), Some(255), "{forced:?}");
+    assert_eq!(forced.stdout, b"");
+    assert!(String::from_utf8_lossy(&forced.stderr).contains("peer UID"));
+
+    let git = harness.repo.git(&args).unwrap();
+    let normal = harness
+        .gitc(&args)
+        .env_remove("GITC_FORCE_DAEMON")
+        .output()
+        .unwrap();
+    assert_git_eq(harness.name, &args, &git, &normal);
+    assert!(server.wait().unwrap().success());
+}
+
 /// A stand-in daemon answers each connection with `response` and hangs up.
 /// Returns git's result for `git log`, `gitc`'s, and how many requests the
 /// stand-in received.

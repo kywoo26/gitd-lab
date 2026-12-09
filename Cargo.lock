@@ -167,7 +167,6 @@ dependencies = [
  "rustix",
  "tempfile",
  "widestring",
- "winsafe",
 ]
 
 [[package]]
@@ -185,6 +184,8 @@ dependencies = [
 name = "gitd-proto"
 version = "0.0.0"
 dependencies = [
+ "interprocess",
+ "rustix",
  "serde_json",
  "winsafe",
 ]

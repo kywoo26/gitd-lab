@@ -1,21 +1,25 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { once } from 'node:events';
+import { chmod, mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { createServer } from 'node:net';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
 import { createClient, runGit } from './gitd-client.mjs';
 
-test('real daemon on Unix socket or named pipe, and unavailable daemon', async t => {
+test('real daemon on a protected Unix socket, and unavailable daemon', {
+  skip: process.platform === 'win32',
+}, async t => {
   await mkdir('.scratch', { recursive: true });
   const endpoint = await mkdtemp(resolve('.scratch/t-'));
   const cwd = resolve(endpoint, 'repo');
   await mkdir(cwd);
   const env = { ...process.env, GITD_IDLE_MS: '1000', GIT_OPTIONAL_LOCKS: '0',
-    GITD_SOCKET: process.platform === 'win32' ? `\\\\.\\pipe\\gitd-test-${process.pid}` : resolve(endpoint, 's') };
+    GITD_SOCKET: resolve(endpoint, 's') };
   for (const key of Object.keys(env)) if (/^git/i.test(key) && ![
     'GITD_SOCKET', 'GITD_IDLE_MS', 'GIT_OPTIONAL_LOCKS',
   ].includes(key)) delete env[key];
-  const gitd = resolve('target/debug', process.platform === 'win32' ? 'gitd.exe' : 'gitd');
+  const gitd = resolve('target/debug/gitd');
   const absent = createClient({ env, gitd: '' });
   const client = createClient({ env, gitd });
   t.after(async () => {
@@ -35,6 +39,35 @@ test('real daemon on Unix socket or named pipe, and unavailable daemon', async t
     assert.ok(['git', 'native', 'fallback'].includes(route));
     assert.deepEqual(output, { stdout: expected.stdout, stderr: expected.stderr, code: expected.code });
   }
+});
+
+test('an unverified endpoint receives no connection and git runs locally', async t => {
+  await mkdir('.scratch', { recursive: true });
+  const dir = await mkdtemp(resolve('.scratch/t-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const parent = resolve(dir, 'owned');
+  await mkdir(parent, { mode: 0o700 });
+  const path = process.platform === 'win32'
+    ? `\\\\.\\pipe\\gitd-unverified-${process.pid}` : resolve(parent, 's');
+  let connections = 0;
+  const server = createServer(socket => {
+    connections++;
+    socket.end('{"exit":23,"route":"git"}\n');
+  }).listen(path);
+  await once(server, 'listening');
+  t.after(() => new Promise(ok => server.close(ok)));
+  if (process.platform !== 'win32') {
+    await chmod(path, 0o600);
+    // Even a protected immediate parent can be moved if an ancestor is writable.
+    await chmod(dir, 0o777);
+  }
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^git/i.test(key)));
+  env.GITD_SOCKET = path;
+  const client = createClient({ env, gitd: '' });
+  t.after(client.close);
+  const expected = await runGit(['version'], { env });
+  assert.deepEqual(await client.run(['version']), { ...expected, route: 'fallback', daemon: false });
+  assert.equal(connections, 0);
 });
 
 function fake(wire, keep = false) {

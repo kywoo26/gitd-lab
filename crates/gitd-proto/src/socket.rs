@@ -1,7 +1,4 @@
 //! Where the daemon listens and how a client connects.
-//!
-//! Connecting uses only the standard library, as a check that any language
-//! can reach the daemon without dependencies.
 
 use std::ffi::OsString;
 use std::io;
@@ -44,20 +41,61 @@ fn resolve(env: impl Fn(&str) -> Option<OsString>) -> io::Result<PathBuf> {
     Ok(PathBuf::from(home).join(".cache/gitd/gitd.sock"))
 }
 
+/// Opens a socket for a readiness probe. Clients use `launch::connect_or_start`.
 #[cfg(unix)]
 pub fn connect(path: &Path) -> io::Result<Conn> {
     Conn::connect(path)
 }
 
-/// Opens the pipe like a file, which is what Node and pwsh do as well.
+/// Checks kernel credentials on the connection itself, before writing.
+#[cfg(unix)]
+pub(crate) fn verify_server(conn: Conn) -> io::Result<Conn> {
+    let uid = rustix::process::geteuid().as_raw();
+    if peer_uid(&conn)? != Some(uid) {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "gitd socket peer UID does not match the client",
+        ));
+    }
+    Ok(conn)
+}
+
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn peer_uid(conn: &Conn) -> io::Result<Option<u32>> {
+    let peer = rustix::net::sockopt::socket_peercred(conn)?;
+    Ok(Some(peer.uid.as_raw()))
+}
+
+#[cfg(all(unix, not(any(target_os = "linux", target_os = "android"))))]
+fn peer_uid(conn: &Conn) -> io::Result<Option<u32>> {
+    use interprocess::local_socket::{Stream, traits::Stream as _};
+    use interprocess::os::unix::uds_local_socket::Stream as UnixSocket;
+
+    let stream = Stream::from(UnixSocket::from(conn.try_clone()?));
+    Ok(stream.peer_creds()?.euid())
+}
+
+/// Opens a pipe for a readiness probe. Clients use `launch::connect_or_start`.
 #[cfg(windows)]
 pub fn connect(path: &Path) -> io::Result<Conn> {
     use std::os::windows::fs::OpenOptionsExt as _;
 
-    /// `FILE_READ_DATA | FILE_WRITE_DATA | SYNCHRONIZE`: what an exchange
-    /// needs. Generic write access would add the right to create instances
-    /// of the pipe, which is the server's business.
-    const READ_AND_WRITE_DATA: u32 = 0x0010_0003;
+    let prefix = br"\\.\pipe\";
+    if !path
+        .as_os_str()
+        .as_encoded_bytes()
+        .get(..prefix.len())
+        .is_some_and(|part| part.eq_ignore_ascii_case(prefix))
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "gitd needs a local named pipe",
+        ));
+    }
+
+    /// `GENERIC_READ | FILE_WRITE_DATA`: read access includes the rights
+    /// needed to query the pipe. Generic write would let us create instances.
+    const READ_AND_WRITE_DATA: u32 = 0x8000_0002;
     /// The server may identify this client but not act as it.
     const SECURITY_IDENTIFICATION: u32 = 0x0001_0000;
     /// Every pipe instance is taken; the server is about to add one.
@@ -78,6 +116,9 @@ pub fn connect(path: &Path) -> io::Result<Conn> {
         }
     }
 }
+
+#[cfg(windows)]
+pub(crate) use crate::windows_identity::verify_server;
 
 #[cfg(test)]
 mod tests {
