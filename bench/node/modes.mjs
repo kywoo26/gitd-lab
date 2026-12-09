@@ -3,13 +3,18 @@ import { resolve } from 'node:path';
 import { createClient, runGit } from '../../clients/node/gitd-client.mjs';
 import { connectSocket } from '../../clients/node/socket.mjs';
 import { connectStdio } from '../../clients/node/stdio.mjs';
+import { connectUnverifiedPipe } from './unverified-pipe.mjs';
 
-export function modes(gits) {
+export function modes(gits, { allowUnverifiedPipe = false } = {}) {
   return [
     ...gits.map((git, i) => ({
       id: i === 0 ? 'C0' : i === 1 ? 'C0w' : `C0w${i}`, git,
     })),
-    { id: 'C1', git: gits[0], connect: connectSocket },
+    ...(process.platform !== 'win32' ? [
+      { id: 'C1', git: gits[0], connect: connectSocket },
+    ] : allowUnverifiedPipe ? [
+      { id: 'C1u', git: gits[0], connect: connectUnverifiedPipe },
+    ] : []),
     { id: 'C2', git: gits[0], connect: connectStdio },
   ];
 }
@@ -28,17 +33,17 @@ export async function withMode({ git, connect }, { gitd, env }, replay) {
     if (socket) {
       await mkdir('.scratch', { recursive: true });
       endpoint = await mkdtemp(resolve('.scratch/n-'));
-      env = { ...env, GITD_IDLE_MS: '10000',
-        GITD_SOCKET: process.platform === 'win32'
-          ? `\\\\.\\pipe\\gitd-replay-${process.pid}-${endpoint.slice(-6)}` : resolve(endpoint, 's') };
+      env = { ...env, GITD_IDLE_MS: '10000', GITD_SOCKET: resolve(endpoint, 's') };
     }
-    client = createClient({ env, gitd, git, connect: options => connect({ ...options, onLaunch }) });
+    const unsafeBenchUnverifiedPipe = connect === connectUnverifiedPipe;
+    client = createClient({ env, gitd, git,
+      connect: options => connect({ ...options, onLaunch, unsafeBenchUnverifiedPipe }) });
     return await replay((args, cwd) => client.run(args, { cwd }));
   } finally {
     client?.close();
     for (const { child, closed } of children) {
       child.ref();
-      if (socket) child.kill();
+      if (connect !== connectStdio) child.kill();
       await closed;
     }
     if (endpoint) await rm(endpoint, { recursive: true, force: true });

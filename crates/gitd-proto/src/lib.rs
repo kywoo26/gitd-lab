@@ -14,6 +14,8 @@ mod line;
 pub mod policy;
 pub mod request;
 pub mod socket;
+#[cfg(windows)]
+pub mod windows_identity;
 
 /// The protocol version this crate speaks.
 pub const VERSION: u64 = 1;
