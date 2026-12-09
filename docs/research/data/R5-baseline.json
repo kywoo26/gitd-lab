@@ -1,0 +1,2179 @@
+{
+  "git_version": "git version 2.56.0",
+  "platform": "Linux 6.18.58.1-microsoft-standard-WSL2 x86_64",
+  "repos": {
+    "rust": {
+      "head": "dc658f12508b07c607491bf9f8c9e63f441c6832",
+      "path": "INSTALL.md",
+      "path_lines": 310,
+      "measurements": [
+        {
+          "command": "status",
+          "argv": [
+            [
+              "status"
+            ]
+          ],
+          "runs_seconds": [
+            0.13835209602257237,
+            0.13369872595649213,
+            0.12851424200925976,
+            0.12852108699735254,
+            0.13090595899848267
+          ],
+          "median_seconds": 0.13090595899848267,
+          "min_seconds": 0.12851424200925976,
+          "max_seconds": 0.13835209602257237,
+          "child_start_count": 0,
+          "child_commands": [],
+          "reason": null
+        },
+        {
+          "command": "status (파일 1개 수정)",
+          "argv": [
+            [
+              "status"
+            ]
+          ],
+          "runs_seconds": [
+            0.13693442702060565,
+            0.05288506398210302,
+            0.05415500502567738,
+            0.06300507200649008,
+            0.05775873200036585
+          ],
+          "median_seconds": 0.05775873200036585,
+          "min_seconds": 0.05288506398210302,
+          "max_seconds": 0.13693442702060565,
+          "child_start_count": 0,
+          "child_commands": [],
+          "reason": null
+        },
+        {
+          "command": "diff (파일 1개 수정)",
+          "argv": [
+            [
+              "diff"
+            ]
+          ],
+          "runs_seconds": [
+            0.01119845500215888,
+            0.014523463032674044,
+            0.011919586977455765,
+            0.009639316995162517,
+            0.011613855022005737
+          ],
+          "median_seconds": 0.011613855022005737,
+          "min_seconds": 0.009639316995162517,
+          "max_seconds": 0.014523463032674044,
+          "child_start_count": 0,
+          "child_commands": [],
+          "reason": null
+        },
+        {
+          "command": "log -n 20 --oneline",
+          "argv": [
+            [
+              "log",
+              "-n",
+              "20",
+              "--oneline"
+            ]
+          ],
+          "runs_seconds": [
+            0.0017715760041028261,
+            0.0015348249580711126,
+            0.0015270120347850025,
+            0.0014444440021179616,
+            0.0014552000211551785
+          ],
+          "median_seconds": 0.0015270120347850025,
+          "min_seconds": 0.0014444440021179616,
+          "max_seconds": 0.0017715760041028261,
+          "child_start_count": 0,
+          "child_commands": [],
+          "reason": null
+        },
+        {
+          "command": "log -n 200 --stat",
+          "argv": [
+            [
+              "log",
+              "-n",
+              "200",
+              "--stat"
+            ]
+          ],
+          "runs_seconds": [
+            0.17983098200056702,
+            0.1919169399770908,
+            0.1875753439962864,
+            0.1884201579960063,
+            0.18684677098644897
+          ],
+          "median_seconds": 0.1875753439962864,
+          "min_seconds": 0.17983098200056702,
+          "max_seconds": 0.1919169399770908,
+          "child_start_count": 0,
+          "child_commands": [],
+          "reason": null
+        },
+        {
+          "command": "log -n 20 -- INSTALL.md",
+          "argv": [
+            [
+              "log",
+              "-n",
+              "20",
+              "--",
+              "INSTALL.md"
+            ]
+          ],
+          "runs_seconds": [
+            0.36507140297908336,
+            0.3404273290070705,
+            0.3634157929918729,
+            0.3499434490222484,
+            0.34062042797449976
+          ],
+          "median_seconds": 0.3499434490222484,
+          "min_seconds": 0.3404273290070705,
+          "max_seconds": 0.36507140297908336,
+          "child_start_count": 0,
+          "child_commands": [],
+          "reason": null
+        },
+        {
+          "command": "diff HEAD~50 --stat",
+          "argv": [
+            [
+              "diff",
+              "HEAD~50",
+              "--stat"
+            ]
+          ],
+          "runs_seconds": [
+            0.7163280240492895,
+            0.7058122060261667,
+            0.7103029760182835,
+            0.7238404990057461,
+            0.7461577999638394
+          ],
+          "median_seconds": 0.7163280240492895,
+          "min_seconds": 0.7058122060261667,
+          "max_seconds": 0.7461577999638394,
+          "child_start_count": 0,
+          "child_commands": [],
+          "reason": null
+        },
+        {
+          "command": "show HEAD",
+          "argv": [
+            [
+              "show",
+              "HEAD"
+            ]
+          ],
+          "runs_seconds": [
+            0.005443556001409888,
+            0.005170262011233717,
+            0.005061562987975776,
+            0.004996258998289704,
+            0.005141216970514506
+          ],
+          "median_seconds": 0.005141216970514506,
+          "min_seconds": 0.004996258998289704,
+          "max_seconds": 0.005443556001409888,
+          "child_start_count": 0,
+          "child_commands": [],
+          "reason": null
+        },
+        {
+          "command": "rev-parse HEAD",
+          "argv": [
+            [
+              "rev-parse",
+              "HEAD"
+            ]
+          ],
+          "runs_seconds": [
+            0.0006926630157977343,
+            0.000632670009508729,
+            0.0006906010094098747,
+            0.0006344520370475948,
+            0.0007743320311419666
+          ],
+          "median_seconds": 0.0006906010094098747,
+          "min_seconds": 0.000632670009508729,
+          "max_seconds": 0.0007743320311419666,
+          "child_start_count": 0,
+          "child_commands": [],
+          "reason": null
+        },
+        {
+          "command": "blame -- INSTALL.md",
+          "argv": [
+            [
+              "blame",
+              "--",
+              "INSTALL.md"
+            ]
+          ],
+          "runs_seconds": [
+            0.07784375996561721,
+            0.07590850704582408,
+            0.07424880104372278,
+            0.0731558429542929,
+            0.07305964099941775
+          ],
+          "median_seconds": 0.07424880104372278,
+          "min_seconds": 0.07305964099941775,
+          "max_seconds": 0.07784375996561721,
+          "child_start_count": 0,
+          "child_commands": [],
+          "reason": null
+        },
+        {
+          "command": "branch -a",
+          "argv": [
+            [
+              "branch",
+              "-a"
+            ]
+          ],
+          "runs_seconds": [
+            0.0009791449992917478,
+            0.0009108750382438302,
+            0.000840349995996803,
+            0.0007791580283083022,
+            0.0007854760042391717
+          ],
+          "median_seconds": 0.000840349995996803,
+          "min_seconds": 0.0007791580283083022,
+          "max_seconds": 0.0009791449992917478,
+          "child_start_count": 0,
+          "child_commands": [],
+          "reason": null
+        },
+        {
+          "command": "switch --detach 왕복",
+          "argv": [
+            [
+              "switch",
+              "--detach",
+              "90857fcbb78b400353b5804aa3758692264f6ee0"
+            ],
+            [
+              "switch",
+              "--detach",
+              "dc658f12508b07c607491bf9f8c9e63f441c6832"
+            ]
+          ],
+          "runs_seconds": [
+            0.11196089000441134,
+            0.11846991203492507,
+            0.11079477198654786,
+            0.11280863598221913,
+            0.11201461899327114
+          ],
+          "median_seconds": 0.11201461899327114,
+          "min_seconds": 0.11079477198654786,
+          "max_seconds": 0.11846991203492507,
+          "child_start_count": 0,
+          "child_commands": [],
+          "reason": null
+        },
+        {
+          "command": "add + commit (hook 없음)",
+          "argv": [
+            [
+              "add",
+              "--",
+              "README.md"
+            ],
+            [
+              "commit",
+              "-m",
+              "R5 local change"
+            ]
+          ],
+          "runs_seconds": [
+            2.421858321991749,
+            2.3997450879542157,
+            2.406595387030393,
+            2.3904391819960438,
+            2.428542468987871
+          ],
+          "median_seconds": 2.406595387030393,
+          "min_seconds": 2.3904391819960438,
+          "max_seconds": 2.428542468987871,
+          "child_start_count": 2,
+          "child_commands": [
+            [
+              "git",
+              "maintenance",
+              "run",
+              "--auto",
+              "--no-quiet"
+            ],
+            [
+              "git",
+              "commit-graph",
+              "write",
+              "--split",
+              "--reachable"
+            ]
+          ],
+          "reason": null
+        },
+        {
+          "command": "add + commit (pre-commit hook)",
+          "argv": [
+            [
+              "add",
+              "--",
+              "README.md"
+            ],
+            [
+              "commit",
+              "-m",
+              "R5 local change"
+            ]
+          ],
+          "runs_seconds": [
+            2.381346520036459,
+            2.4102757680229843,
+            2.410736995982006,
+            2.4239855330088176,
+            2.3677942960057408
+          ],
+          "median_seconds": 2.4102757680229843,
+          "min_seconds": 2.3677942960057408,
+          "max_seconds": 2.4239855330088176,
+          "child_start_count": 3,
+          "child_commands": [
+            [
+              "pre-commit"
+            ],
+            [
+              "git",
+              "maintenance",
+              "run",
+              "--auto",
+              "--no-quiet"
+            ],
+            [
+              "git",
+              "commit-graph",
+              "write",
+              "--split",
+              "--reachable"
+            ]
+          ],
+          "reason": null
+        },
+        {
+          "command": "stash + stash pop",
+          "argv": [
+            [
+              "stash"
+            ],
+            [
+              "stash",
+              "pop"
+            ]
+          ],
+          "runs_seconds": [
+            0.3414784240303561,
+            0.3359148069866933,
+            0.3420084230019711,
+            0.34003528801258653,
+            0.33324353001080453
+          ],
+          "median_seconds": 0.34003528801258653,
+          "min_seconds": 0.33324353001080453,
+          "max_seconds": 0.3420084230019711,
+          "child_start_count": 3,
+          "child_commands": [
+            [
+              "git",
+              "update-index",
+              "--ignore-skip-worktree-entries",
+              "-z",
+              "--add"
+            ],
+            [
+              "git",
+              "reset",
+              "--hard",
+              "-q",
+              "--no-recurse-submodules"
+            ],
+            [
+              "git",
+              "status"
+            ]
+          ],
+          "reason": null
+        },
+        {
+          "command": "fetch (변경 없음)",
+          "argv": [
+            [
+              "fetch"
+            ]
+          ],
+          "runs_seconds": [
+            2.336130425974261,
+            2.3567686319584027,
+            2.35673796501942,
+            2.3403625180362724,
+            2.3479046759894118
+          ],
+          "median_seconds": 2.3479046759894118,
+          "min_seconds": 2.336130425974261,
+          "max_seconds": 2.3567686319584027,
+          "child_start_count": 4,
+          "child_commands": [
+            [
+              "git-upload-pack '/home/kyw/github/git-daemon/.scratch/r5/work/r5-wio9_d7x/rust/upstream.git'"
+            ],
+            [
+              "git",
+              "rev-list",
+              "--objects",
+              "--stdin",
+              "--not"
+            ],
+            [
+              "git",
+              "maintenance",
+              "run",
+              "--auto",
+              "--no-quiet"
+            ],
+            [
+              "git",
+              "commit-graph",
+              "write",
+              "--split",
+              "--reachable"
+            ]
+          ],
+          "reason": null
+        },
+        {
+          "command": "fetch (커밋 1개)",
+          "argv": [
+            [
+              "fetch"
+            ]
+          ],
+          "runs_seconds": [
+            2.35038794396678,
+            2.384183282032609,
+            2.4483889829716645,
+            2.415062977990601,
+            2.398185890982859
+          ],
+          "median_seconds": 2.398185890982859,
+          "min_seconds": 2.35038794396678,
+          "max_seconds": 2.4483889829716645,
+          "child_start_count": 6,
+          "child_commands": [
+            [
+              "git-upload-pack '/home/kyw/github/git-daemon/.scratch/r5/work/r5-wio9_d7x/rust/upstream.git'"
+            ],
+            [
+              "git",
+              "pack-objects",
+              "--revs",
+              "--stdout",
+              "--thin"
+            ],
+            [
+              "git",
+              "unpack-objects",
+              "-q",
+              "--pack_header=2,3"
+            ],
+            [
+              "git",
+              "rev-list",
+              "--objects",
+              "--stdin",
+              "--not"
+            ],
+            [
+              "git",
+              "maintenance",
+              "run",
+              "--auto",
+              "--no-quiet"
+            ],
+            [
+              "git",
+              "commit-graph",
+              "write",
+              "--split",
+              "--reachable"
+            ]
+          ],
+          "reason": null
+        },
+        {
+          "command": "pull (커밋 1개, fast-forward)",
+          "argv": [
+            [
+              "pull"
+            ]
+          ],
+          "runs_seconds": [
+            2.4356729289866053,
+            2.5672892009606585,
+            2.8737627180526033,
+            2.780108842998743,
+            2.422041650977917
+          ],
+          "median_seconds": 2.5672892009606585,
+          "min_seconds": 2.422041650977917,
+          "max_seconds": 2.8737627180526033,
+          "child_start_count": 9,
+          "child_commands": [
+            [
+              "git",
+              "fetch",
+              "--update-head-ok"
+            ],
+            [
+              "git-upload-pack '/home/kyw/github/git-daemon/.scratch/r5/work/r5-wio9_d7x/rust/upstream.git'"
+            ],
+            [
+              "git",
+              "pack-objects",
+              "--revs",
+              "--stdout",
+              "--thin"
+            ],
+            [
+              "git",
+              "unpack-objects",
+              "-q",
+              "--pack_header=2,3"
+            ],
+            [
+              "git",
+              "rev-list",
+              "--objects",
+              "--stdin",
+              "--not"
+            ],
+            [
+              "git",
+              "maintenance",
+              "run",
+              "--auto",
+              "--no-quiet"
+            ],
+            [
+              "git",
+              "commit-graph",
+              "write",
+              "--split",
+              "--reachable"
+            ],
+            [
+              "git",
+              "merge",
+              "--ff-only",
+              "FETCH_HEAD"
+            ],
+            [
+              "git",
+              "maintenance",
+              "run",
+              "--auto",
+              "--no-quiet"
+            ]
+          ],
+          "reason": null
+        },
+        {
+          "command": "submodule status",
+          "argv": [
+            [
+              "submodule",
+              "status"
+            ]
+          ],
+          "runs_seconds": [
+            0.21010609599761665,
+            0.2014555250061676,
+            0.1993721240432933,
+            0.19833741802722216,
+            0.20162398304091766
+          ],
+          "median_seconds": 0.2014555250061676,
+          "min_seconds": 0.19833741802722216,
+          "max_seconds": 0.21010609599761665,
+          "child_start_count": 41,
+          "child_commands": [
+            [
+              "git-submodule",
+              "status"
+            ],
+            [
+              "git",
+              "describe",
+              "d902726a1dcdc1e1c66f73d1162181b5423c645b"
+            ],
+            [
+              "git",
+              "describe",
+              "--tags",
+              "d902726a1dcdc1e1c66f73d1162181b5423c645b"
+            ],
+            [
+              "git",
+              "describe",
+              "--contains",
+              "d902726a1dcdc1e1c66f73d1162181b5423c645b"
+            ],
+            [
+              "git",
+              "describe",
+              "--all",
+              "--always",
+              "d902726a1dcdc1e1c66f73d1162181b5423c645b"
+            ],
+            [
+              "git",
+              "describe",
+              "c976903459e37407cfa6964530ea3469957b3549"
+            ],
+            [
+              "git",
+              "describe",
+              "--tags",
+              "c976903459e37407cfa6964530ea3469957b3549"
+            ],
+            [
+              "git",
+              "describe",
+              "--contains",
+              "c976903459e37407cfa6964530ea3469957b3549"
+            ],
+            [
+              "git",
+              "describe",
+              "--all",
+              "--always",
+              "c976903459e37407cfa6964530ea3469957b3549"
+            ],
+            [
+              "git",
+              "describe",
+              "ab8544aeed7b792984366aa122ac19bd47ad9a2f"
+            ],
+            [
+              "git",
+              "describe",
+              "--tags",
+              "ab8544aeed7b792984366aa122ac19bd47ad9a2f"
+            ],
+            [
+              "git",
+              "describe",
+              "--contains",
+              "ab8544aeed7b792984366aa122ac19bd47ad9a2f"
+            ],
+            [
+              "git",
+              "describe",
+              "--all",
+              "--always",
+              "ab8544aeed7b792984366aa122ac19bd47ad9a2f"
+            ],
+            [
+              "git",
+              "describe",
+              "637b4a0244e16ec391a60184ae0c86b550ffc24b"
+            ],
+            [
+              "git",
+              "describe",
+              "--tags",
+              "637b4a0244e16ec391a60184ae0c86b550ffc24b"
+            ],
+            [
+              "git",
+              "describe",
+              "--contains",
+              "637b4a0244e16ec391a60184ae0c86b550ffc24b"
+            ],
+            [
+              "git",
+              "describe",
+              "--all",
+              "--always",
+              "637b4a0244e16ec391a60184ae0c86b550ffc24b"
+            ],
+            [
+              "git",
+              "describe",
+              "b0bb569883a3e65ab19d4f1adf1b8dbc1629d0a6"
+            ],
+            [
+              "git",
+              "describe",
+              "--tags",
+              "b0bb569883a3e65ab19d4f1adf1b8dbc1629d0a6"
+            ],
+            [
+              "git",
+              "describe",
+              "--contains",
+              "b0bb569883a3e65ab19d4f1adf1b8dbc1629d0a6"
+            ],
+            [
+              "git",
+              "describe",
+              "--all",
+              "--always",
+              "b0bb569883a3e65ab19d4f1adf1b8dbc1629d0a6"
+            ],
+            [
+              "git",
+              "describe",
+              "8ae7bb4e14595acba232a957446c440066bafeb3"
+            ],
+            [
+              "git",
+              "describe",
+              "--tags",
+              "8ae7bb4e14595acba232a957446c440066bafeb3"
+            ],
+            [
+              "git",
+              "describe",
+              "--contains",
+              "8ae7bb4e14595acba232a957446c440066bafeb3"
+            ],
+            [
+              "git",
+              "describe",
+              "--all",
+              "--always",
+              "8ae7bb4e14595acba232a957446c440066bafeb3"
+            ],
+            [
+              "git",
+              "describe",
+              "dcc14f912bf8790792a2df082eddc82ab2539229"
+            ],
+            [
+              "git",
+              "describe",
+              "--tags",
+              "dcc14f912bf8790792a2df082eddc82ab2539229"
+            ],
+            [
+              "git",
+              "describe",
+              "--contains",
+              "dcc14f912bf8790792a2df082eddc82ab2539229"
+            ],
+            [
+              "git",
+              "describe",
+              "--all",
+              "--always",
+              "dcc14f912bf8790792a2df082eddc82ab2539229"
+            ],
+            [
+              "git",
+              "describe",
+              "17f7fa48a1bc3040f13acd3dcc62f335db328c70"
+            ],
+            [
+              "git",
+              "describe",
+              "--tags",
+              "17f7fa48a1bc3040f13acd3dcc62f335db328c70"
+            ],
+            [
+              "git",
+              "describe",
+              "--contains",
+              "17f7fa48a1bc3040f13acd3dcc62f335db328c70"
+            ],
+            [
+              "git",
+              "describe",
+              "--all",
+              "--always",
+              "17f7fa48a1bc3040f13acd3dcc62f335db328c70"
+            ],
+            [
+              "git",
+              "describe",
+              "14c7d7c674ddddb926dca0de8cb8ed416e45e061"
+            ],
+            [
+              "git",
+              "describe",
+              "--tags",
+              "14c7d7c674ddddb926dca0de8cb8ed416e45e061"
+            ],
+            [
+              "git",
+              "describe",
+              "--contains",
+              "14c7d7c674ddddb926dca0de8cb8ed416e45e061"
+            ],
+            [
+              "git",
+              "describe",
+              "--all",
+              "--always",
+              "14c7d7c674ddddb926dca0de8cb8ed416e45e061"
+            ],
+            [
+              "git",
+              "describe",
+              "050927ee81dc11a9e599fa2524ff0eef16daf51a"
+            ],
+            [
+              "git",
+              "describe",
+              "--tags",
+              "050927ee81dc11a9e599fa2524ff0eef16daf51a"
+            ],
+            [
+              "git",
+              "describe",
+              "--contains",
+              "050927ee81dc11a9e599fa2524ff0eef16daf51a"
+            ],
+            [
+              "git",
+              "describe",
+              "--all",
+              "--always",
+              "050927ee81dc11a9e599fa2524ff0eef16daf51a"
+            ]
+          ],
+          "reason": null
+        },
+        {
+          "command": "submodule update --init (이미 받은 상태)",
+          "argv": [
+            [
+              "-c",
+              "protocol.allow=never",
+              "-c",
+              "core.hooksPath=/home/kyw/github/git-daemon/.scratch/r5/work/r5-wio9_d7x/rust/hooks",
+              "submodule",
+              "update",
+              "--init",
+              "--no-fetch",
+              "--",
+              "library/backtrace",
+              "src/doc/book",
+              "src/doc/edition-guide",
+              "src/doc/embedded-book",
+              "src/doc/nomicon",
+              "src/doc/reference",
+              "src/doc/rust-by-example",
+              "src/tools/cargo",
+              "src/tools/rustc-perf",
+              "src/tpde"
+            ]
+          ],
+          "runs_seconds": [
+            0.021244193019811064,
+            0.021259077999275178,
+            0.020811642985790968,
+            0.022445517999585718,
+            0.02191473200218752
+          ],
+          "median_seconds": 0.021259077999275178,
+          "min_seconds": 0.020811642985790968,
+          "max_seconds": 0.022445517999585718,
+          "child_start_count": 1,
+          "child_commands": [
+            [
+              "git-submodule",
+              "update",
+              "--init",
+              "--no-fetch",
+              "--"
+            ]
+          ],
+          "reason": null
+        }
+      ]
+    },
+    "git": {
+      "head": "dbf0ae4b031f87a2770f0f1c1d9c7db24354236f",
+      "path": "Documentation/git-am.adoc",
+      "path_lines": 316,
+      "measurements": [
+        {
+          "command": "status",
+          "argv": [
+            [
+              "status"
+            ]
+          ],
+          "runs_seconds": [
+            0.11216876999242231,
+            0.11230460600927472,
+            0.11182289000134915,
+            0.11238599399803206,
+            0.10936468897853047
+          ],
+          "median_seconds": 0.11216876999242231,
+          "min_seconds": 0.10936468897853047,
+          "max_seconds": 0.11238599399803206,
+          "child_start_count": 0,
+          "child_commands": [],
+          "reason": null
+        },
+        {
+          "command": "status (파일 1개 수정)",
+          "argv": [
+            [
+              "status"
+            ]
+          ],
+          "runs_seconds": [
+            0.11197875899961218,
+            0.004956012009643018,
+            0.004496513982303441,
+            0.004881237982772291,
+            0.0047420019982382655
+          ],
+          "median_seconds": 0.004881237982772291,
+          "min_seconds": 0.004496513982303441,
+          "max_seconds": 0.11197875899961218,
+          "child_start_count": 0,
+          "child_commands": [],
+          "reason": null
+        },
+        {
+          "command": "diff (파일 1개 수정)",
+          "argv": [
+            [
+              "diff"
+            ]
+          ],
+          "runs_seconds": [
+            0.0024801490362733603,
+            0.0017731799744069576,
+            0.0017941200057975948,
+            0.0017674709670245647,
+            0.001961019996087998
+          ],
+          "median_seconds": 0.0017941200057975948,
+          "min_seconds": 0.0017674709670245647,
+          "max_seconds": 0.0024801490362733603,
+          "child_start_count": 0,
+          "child_commands": [],
+          "reason": null
+        },
+        {
+          "command": "log -n 20 --oneline",
+          "argv": [
+            [
+              "log",
+              "-n",
+              "20",
+              "--oneline"
+            ]
+          ],
+          "runs_seconds": [
+            0.0013492159778252244,
+            0.0012502350145950913,
+            0.001253455993719399,
+            0.0011820230283774436,
+            0.001198837999254465
+          ],
+          "median_seconds": 0.0012502350145950913,
+          "min_seconds": 0.0011820230283774436,
+          "max_seconds": 0.0013492159778252244,
+          "child_start_count": 0,
+          "child_commands": [],
+          "reason": null
+        },
+        {
+          "command": "log -n 200 --stat",
+          "argv": [
+            [
+              "log",
+              "-n",
+              "200",
+              "--stat"
+            ]
+          ],
+          "runs_seconds": [
+            0.058129273005761206,
+            0.05871155596105382,
+            0.058334139990620315,
+            0.06012313801329583,
+            0.05801027099369094
+          ],
+          "median_seconds": 0.058334139990620315,
+          "min_seconds": 0.05801027099369094,
+          "max_seconds": 0.06012313801329583,
+          "child_start_count": 0,
+          "child_commands": [],
+          "reason": null
+        },
+        {
+          "command": "log -n 20 -- Documentation/git-am.adoc",
+          "argv": [
+            [
+              "log",
+              "-n",
+              "20",
+              "--",
+              "Documentation/git-am.adoc"
+            ]
+          ],
+          "runs_seconds": [
+            0.35122528800275177,
+            0.32658526295563206,
+            0.33676666603423655,
+            0.3386266920133494,
+            0.34244999499060214
+          ],
+          "median_seconds": 0.3386266920133494,
+          "min_seconds": 0.32658526295563206,
+          "max_seconds": 0.35122528800275177,
+          "child_start_count": 0,
+          "child_commands": [],
+          "reason": null
+        },
+        {
+          "command": "diff HEAD~50 --stat",
+          "argv": [
+            [
+              "diff",
+              "HEAD~50",
+              "--stat"
+            ]
+          ],
+          "runs_seconds": [
+            0.02494263695552945,
+            0.02477247698698193,
+            0.024846388027071953,
+            0.024683781957719475,
+            0.024771302996668965
+          ],
+          "median_seconds": 0.02477247698698193,
+          "min_seconds": 0.024683781957719475,
+          "max_seconds": 0.02494263695552945,
+          "child_start_count": 0,
+          "child_commands": [],
+          "reason": null
+        },
+        {
+          "command": "show HEAD",
+          "argv": [
+            [
+              "show",
+              "HEAD"
+            ]
+          ],
+          "runs_seconds": [
+            0.0020334520377218723,
+            0.0019237190135754645,
+            0.0018490919610485435,
+            0.0019117050105705857,
+            0.0018748610164038837
+          ],
+          "median_seconds": 0.0019117050105705857,
+          "min_seconds": 0.0018490919610485435,
+          "max_seconds": 0.0020334520377218723,
+          "child_start_count": 0,
+          "child_commands": [],
+          "reason": null
+        },
+        {
+          "command": "rev-parse HEAD",
+          "argv": [
+            [
+              "rev-parse",
+              "HEAD"
+            ]
+          ],
+          "runs_seconds": [
+            0.0006476910202763975,
+            0.0006253120373003185,
+            0.0006040749722160399,
+            0.0006436459952965379,
+            0.0006239420035853982
+          ],
+          "median_seconds": 0.0006253120373003185,
+          "min_seconds": 0.0006040749722160399,
+          "max_seconds": 0.0006476910202763975,
+          "child_start_count": 0,
+          "child_commands": [],
+          "reason": null
+        },
+        {
+          "command": "blame -- Documentation/git-am.adoc",
+          "argv": [
+            [
+              "blame",
+              "--",
+              "Documentation/git-am.adoc"
+            ]
+          ],
+          "runs_seconds": [
+            0.32787206897046417,
+            0.33008573699044064,
+            0.3368752970127389,
+            0.3274756289902143,
+            0.33537503599654883
+          ],
+          "median_seconds": 0.33008573699044064,
+          "min_seconds": 0.3274756289902143,
+          "max_seconds": 0.3368752970127389,
+          "child_start_count": 0,
+          "child_commands": [],
+          "reason": null
+        },
+        {
+          "command": "branch -a",
+          "argv": [
+            [
+              "branch",
+              "-a"
+            ]
+          ],
+          "runs_seconds": [
+            0.0009780619875527918,
+            0.0008812829619273543,
+            0.0008285269723273814,
+            0.0008820659713819623,
+            0.0008138869889080524
+          ],
+          "median_seconds": 0.0008812829619273543,
+          "min_seconds": 0.0008138869889080524,
+          "max_seconds": 0.0009780619875527918,
+          "child_start_count": 0,
+          "child_commands": [],
+          "reason": null
+        },
+        {
+          "command": "switch --detach 왕복",
+          "argv": [
+            [
+              "switch",
+              "--detach",
+              "7615231f5cee18193f9a240e2c83d84ee715b45b"
+            ],
+            [
+              "switch",
+              "--detach",
+              "dbf0ae4b031f87a2770f0f1c1d9c7db24354236f"
+            ]
+          ],
+          "runs_seconds": [
+            0.02138422802090645,
+            0.02103503403486684,
+            0.02222500299103558,
+            0.020778551988769323,
+            0.021500379021745175
+          ],
+          "median_seconds": 0.02138422802090645,
+          "min_seconds": 0.020778551988769323,
+          "max_seconds": 0.02222500299103558,
+          "child_start_count": 0,
+          "child_commands": [],
+          "reason": null
+        },
+        {
+          "command": "add + commit (hook 없음)",
+          "argv": [
+            [
+              "add",
+              "--",
+              "README.md"
+            ],
+            [
+              "commit",
+              "-m",
+              "R5 local change"
+            ]
+          ],
+          "runs_seconds": [
+            0.5851738799829036,
+            0.5854725979734212,
+            0.5742048969841562,
+            0.5605537410010584,
+            0.5688608639757149
+          ],
+          "median_seconds": 0.5742048969841562,
+          "min_seconds": 0.5605537410010584,
+          "max_seconds": 0.5854725979734212,
+          "child_start_count": 2,
+          "child_commands": [
+            [
+              "git",
+              "maintenance",
+              "run",
+              "--auto",
+              "--no-quiet"
+            ],
+            [
+              "git",
+              "commit-graph",
+              "write",
+              "--split",
+              "--reachable"
+            ]
+          ],
+          "reason": null
+        },
+        {
+          "command": "add + commit (pre-commit hook)",
+          "argv": [
+            [
+              "add",
+              "--",
+              "README.md"
+            ],
+            [
+              "commit",
+              "-m",
+              "R5 local change"
+            ]
+          ],
+          "runs_seconds": [
+            0.5847344970097765,
+            0.5733598279766738,
+            0.5819651359925047,
+            0.566380107018631,
+            0.5449714550049976
+          ],
+          "median_seconds": 0.5733598279766738,
+          "min_seconds": 0.5449714550049976,
+          "max_seconds": 0.5847344970097765,
+          "child_start_count": 3,
+          "child_commands": [
+            [
+              "pre-commit"
+            ],
+            [
+              "git",
+              "maintenance",
+              "run",
+              "--auto",
+              "--no-quiet"
+            ],
+            [
+              "git",
+              "commit-graph",
+              "write",
+              "--split",
+              "--reachable"
+            ]
+          ],
+          "reason": null
+        },
+        {
+          "command": "stash + stash pop",
+          "argv": [
+            [
+              "stash"
+            ],
+            [
+              "stash",
+              "pop"
+            ]
+          ],
+          "runs_seconds": [
+            0.04159875103505328,
+            0.04456802300410345,
+            0.04661306197522208,
+            0.04004728700965643,
+            0.04531993099953979
+          ],
+          "median_seconds": 0.04456802300410345,
+          "min_seconds": 0.04004728700965643,
+          "max_seconds": 0.04661306197522208,
+          "child_start_count": 3,
+          "child_commands": [
+            [
+              "git",
+              "update-index",
+              "--ignore-skip-worktree-entries",
+              "-z",
+              "--add"
+            ],
+            [
+              "git",
+              "reset",
+              "--hard",
+              "-q",
+              "--no-recurse-submodules"
+            ],
+            [
+              "git",
+              "status"
+            ]
+          ],
+          "reason": null
+        },
+        {
+          "command": "fetch (변경 없음)",
+          "argv": [
+            [
+              "fetch"
+            ]
+          ],
+          "runs_seconds": [
+            0.5829469420132227,
+            0.5892855770071037,
+            0.5867196320323274,
+            0.5822414809954353,
+            0.5712167560122907
+          ],
+          "median_seconds": 0.5829469420132227,
+          "min_seconds": 0.5712167560122907,
+          "max_seconds": 0.5892855770071037,
+          "child_start_count": 4,
+          "child_commands": [
+            [
+              "git-upload-pack '/home/kyw/github/git-daemon/.scratch/r5/work/r5-wio9_d7x/git/upstream.git'"
+            ],
+            [
+              "git",
+              "rev-list",
+              "--objects",
+              "--stdin",
+              "--not"
+            ],
+            [
+              "git",
+              "maintenance",
+              "run",
+              "--auto",
+              "--no-quiet"
+            ],
+            [
+              "git",
+              "commit-graph",
+              "write",
+              "--split",
+              "--reachable"
+            ]
+          ],
+          "reason": null
+        },
+        {
+          "command": "fetch (커밋 1개)",
+          "argv": [
+            [
+              "fetch"
+            ]
+          ],
+          "runs_seconds": [
+            0.6061148570152,
+            0.5484406370087527,
+            0.5419260310009122,
+            0.5478547150269151,
+            0.5467374119907618
+          ],
+          "median_seconds": 0.5478547150269151,
+          "min_seconds": 0.5419260310009122,
+          "max_seconds": 0.6061148570152,
+          "child_start_count": 6,
+          "child_commands": [
+            [
+              "git-upload-pack '/home/kyw/github/git-daemon/.scratch/r5/work/r5-wio9_d7x/git/upstream.git'"
+            ],
+            [
+              "git",
+              "pack-objects",
+              "--revs",
+              "--stdout",
+              "--thin"
+            ],
+            [
+              "git",
+              "unpack-objects",
+              "-q",
+              "--pack_header=2,3"
+            ],
+            [
+              "git",
+              "rev-list",
+              "--objects",
+              "--stdin",
+              "--not"
+            ],
+            [
+              "git",
+              "maintenance",
+              "run",
+              "--auto",
+              "--no-quiet"
+            ],
+            [
+              "git",
+              "commit-graph",
+              "write",
+              "--split",
+              "--reachable"
+            ]
+          ],
+          "reason": null
+        },
+        {
+          "command": "pull (커밋 1개, fast-forward)",
+          "argv": [
+            [
+              "pull"
+            ]
+          ],
+          "runs_seconds": [
+            0.5471983249881305,
+            0.5483736880123615,
+            0.5544440330122598,
+            0.54796938697109,
+            0.5466100330231711
+          ],
+          "median_seconds": 0.54796938697109,
+          "min_seconds": 0.5466100330231711,
+          "max_seconds": 0.5544440330122598,
+          "child_start_count": 9,
+          "child_commands": [
+            [
+              "git",
+              "fetch",
+              "--update-head-ok"
+            ],
+            [
+              "git-upload-pack '/home/kyw/github/git-daemon/.scratch/r5/work/r5-wio9_d7x/git/upstream.git'"
+            ],
+            [
+              "git",
+              "pack-objects",
+              "--revs",
+              "--stdout",
+              "--thin"
+            ],
+            [
+              "git",
+              "unpack-objects",
+              "-q",
+              "--pack_header=2,3"
+            ],
+            [
+              "git",
+              "rev-list",
+              "--objects",
+              "--stdin",
+              "--not"
+            ],
+            [
+              "git",
+              "maintenance",
+              "run",
+              "--auto",
+              "--no-quiet"
+            ],
+            [
+              "git",
+              "commit-graph",
+              "write",
+              "--split",
+              "--reachable"
+            ],
+            [
+              "git",
+              "merge",
+              "--ff-only",
+              "FETCH_HEAD"
+            ],
+            [
+              "git",
+              "maintenance",
+              "run",
+              "--auto",
+              "--no-quiet"
+            ]
+          ],
+          "reason": null
+        },
+        {
+          "command": "submodule status",
+          "argv": [
+            [
+              "submodule",
+              "status"
+            ]
+          ],
+          "runs_seconds": [
+            0.012676719983574003,
+            0.012117618985939771,
+            0.01269703102298081,
+            0.011916928982827812,
+            0.01282547099981457
+          ],
+          "median_seconds": 0.012676719983574003,
+          "min_seconds": 0.011916928982827812,
+          "max_seconds": 0.01282547099981457,
+          "child_start_count": 1,
+          "child_commands": [
+            [
+              "git-submodule",
+              "status"
+            ]
+          ],
+          "reason": null
+        },
+        {
+          "command": "submodule update --init (이미 받은 상태)",
+          "argv": [
+            [
+              "-c",
+              "protocol.allow=never",
+              "-c",
+              "core.hooksPath=/home/kyw/github/git-daemon/.scratch/r5/work/r5-wio9_d7x/git/hooks",
+              "submodule",
+              "update",
+              "--init",
+              "--no-fetch",
+              "--",
+              "sha1collisiondetection"
+            ]
+          ],
+          "runs_seconds": [
+            0.012840977986343205,
+            0.012024185038171709,
+            0.012442877981811762,
+            0.012230104999616742,
+            0.01237723499070853
+          ],
+          "median_seconds": 0.01237723499070853,
+          "min_seconds": 0.012024185038171709,
+          "max_seconds": 0.012840977986343205,
+          "child_start_count": 1,
+          "child_commands": [
+            [
+              "git-submodule",
+              "update",
+              "--init",
+              "--no-fetch",
+              "--"
+            ]
+          ],
+          "reason": null
+        }
+      ]
+    },
+    "cargo": {
+      "head": "d3fb0863100f26c643d2cc19b3ad8db84c66a7e8",
+      "path": "doc/book/src/faq.md",
+      "path_lines": 309,
+      "measurements": [
+        {
+          "command": "status",
+          "argv": [
+            [
+              "status"
+            ]
+          ],
+          "runs_seconds": [
+            0.04794675501761958,
+            0.0461327470256947,
+            0.04618912498699501,
+            0.046184485021512955,
+            0.008777401002589613
+          ],
+          "median_seconds": 0.046184485021512955,
+          "min_seconds": 0.008777401002589613,
+          "max_seconds": 0.04794675501761958,
+          "child_start_count": 0,
+          "child_commands": [],
+          "reason": null
+        },
+        {
+          "command": "status (파일 1개 수정)",
+          "argv": [
+            [
+              "status"
+            ]
+          ],
+          "runs_seconds": [
+            0.008273478015325963,
+            0.007826781016774476,
+            0.00789481500396505,
+            0.00770533102331683,
+            0.00895519502228126
+          ],
+          "median_seconds": 0.00789481500396505,
+          "min_seconds": 0.00770533102331683,
+          "max_seconds": 0.00895519502228126,
+          "child_start_count": 0,
+          "child_commands": [],
+          "reason": null
+        },
+        {
+          "command": "diff (파일 1개 수정)",
+          "argv": [
+            [
+              "diff"
+            ]
+          ],
+          "runs_seconds": [
+            0.0021380700054578483,
+            0.001940086018294096,
+            0.001826580031774938,
+            0.0018885129829868674,
+            0.0018222550279460847
+          ],
+          "median_seconds": 0.0018885129829868674,
+          "min_seconds": 0.0018222550279460847,
+          "max_seconds": 0.0021380700054578483,
+          "child_start_count": 0,
+          "child_commands": [],
+          "reason": null
+        },
+        {
+          "command": "log -n 20 --oneline",
+          "argv": [
+            [
+              "log",
+              "-n",
+              "20",
+              "--oneline"
+            ]
+          ],
+          "runs_seconds": [
+            0.0011294480063952506,
+            0.001060203998349607,
+            0.0010408490197733045,
+            0.0010326960473321378,
+            0.001001887023448944
+          ],
+          "median_seconds": 0.0010408490197733045,
+          "min_seconds": 0.001001887023448944,
+          "max_seconds": 0.0011294480063952506,
+          "child_start_count": 0,
+          "child_commands": [],
+          "reason": null
+        },
+        {
+          "command": "log -n 200 --stat",
+          "argv": [
+            [
+              "log",
+              "-n",
+              "200",
+              "--stat"
+            ]
+          ],
+          "runs_seconds": [
+            0.0845424669678323,
+            0.08431278896750882,
+            0.08295572403585538,
+            0.08391536702401936,
+            0.08339014300145209
+          ],
+          "median_seconds": 0.08391536702401936,
+          "min_seconds": 0.08295572403585538,
+          "max_seconds": 0.0845424669678323,
+          "child_start_count": 0,
+          "child_commands": [],
+          "reason": null
+        },
+        {
+          "command": "log -n 20 -- doc/book/src/faq.md",
+          "argv": [
+            [
+              "log",
+              "-n",
+              "20",
+              "--",
+              "doc/book/src/faq.md"
+            ]
+          ],
+          "runs_seconds": [
+            0.07286820898298174,
+            0.067088765965309,
+            0.06970832298975438,
+            0.06778788397787139,
+            0.06696535501396284
+          ],
+          "median_seconds": 0.06778788397787139,
+          "min_seconds": 0.06696535501396284,
+          "max_seconds": 0.07286820898298174,
+          "child_start_count": 0,
+          "child_commands": [],
+          "reason": null
+        },
+        {
+          "command": "diff HEAD~50 --stat",
+          "argv": [
+            [
+              "diff",
+              "HEAD~50",
+              "--stat"
+            ]
+          ],
+          "runs_seconds": [
+            0.04589198704343289,
+            0.046687952999491245,
+            0.04565089597599581,
+            0.04559730499750003,
+            0.045747354975901544
+          ],
+          "median_seconds": 0.045747354975901544,
+          "min_seconds": 0.04559730499750003,
+          "max_seconds": 0.046687952999491245,
+          "child_start_count": 0,
+          "child_commands": [],
+          "reason": null
+        },
+        {
+          "command": "show HEAD",
+          "argv": [
+            [
+              "show",
+              "HEAD"
+            ]
+          ],
+          "runs_seconds": [
+            0.001127019990235567,
+            0.0009883660241030157,
+            0.0009573249844834208,
+            0.0009544490021653473,
+            0.000993360998108983
+          ],
+          "median_seconds": 0.0009883660241030157,
+          "min_seconds": 0.0009544490021653473,
+          "max_seconds": 0.001127019990235567,
+          "child_start_count": 0,
+          "child_commands": [],
+          "reason": null
+        },
+        {
+          "command": "rev-parse HEAD",
+          "argv": [
+            [
+              "rev-parse",
+              "HEAD"
+            ]
+          ],
+          "runs_seconds": [
+            0.0006568350363522768,
+            0.0006178680341690779,
+            0.0008242750191129744,
+            0.0006711749592795968,
+            0.0006516359862871468
+          ],
+          "median_seconds": 0.0006568350363522768,
+          "min_seconds": 0.0006178680341690779,
+          "max_seconds": 0.0008242750191129744,
+          "child_start_count": 0,
+          "child_commands": [],
+          "reason": null
+        },
+        {
+          "command": "blame -- doc/book/src/faq.md",
+          "argv": [
+            [
+              "blame",
+              "--",
+              "doc/book/src/faq.md"
+            ]
+          ],
+          "runs_seconds": [
+            0.07052027602912858,
+            0.06828478904208168,
+            0.06954274198506027,
+            0.07034846197348088,
+            0.06949983397498727
+          ],
+          "median_seconds": 0.06954274198506027,
+          "min_seconds": 0.06828478904208168,
+          "max_seconds": 0.07052027602912858,
+          "child_start_count": 0,
+          "child_commands": [],
+          "reason": null
+        },
+        {
+          "command": "branch -a",
+          "argv": [
+            [
+              "branch",
+              "-a"
+            ]
+          ],
+          "runs_seconds": [
+            0.001373331993818283,
+            0.0009961299947462976,
+            0.0009551019757054746,
+            0.0009163569775409997,
+            0.0009734960040077567
+          ],
+          "median_seconds": 0.0009734960040077567,
+          "min_seconds": 0.0009163569775409997,
+          "max_seconds": 0.001373331993818283,
+          "child_start_count": 0,
+          "child_commands": [],
+          "reason": null
+        },
+        {
+          "command": "switch --detach 왕복",
+          "argv": [
+            [
+              "switch",
+              "--detach",
+              "3aa504d00c1072004342af39811b852710553a5d"
+            ],
+            [
+              "switch",
+              "--detach",
+              "d3fb0863100f26c643d2cc19b3ad8db84c66a7e8"
+            ]
+          ],
+          "runs_seconds": [
+            0.011991709005087614,
+            0.011476273008156568,
+            0.011823837005067617,
+            0.011762703012209386,
+            0.012119797989726067
+          ],
+          "median_seconds": 0.011823837005067617,
+          "min_seconds": 0.011476273008156568,
+          "max_seconds": 0.012119797989726067,
+          "child_start_count": 0,
+          "child_commands": [],
+          "reason": null
+        },
+        {
+          "command": "add + commit (hook 없음)",
+          "argv": [
+            [
+              "add",
+              "--",
+              "README.md"
+            ],
+            [
+              "commit",
+              "-m",
+              "R5 local change"
+            ]
+          ],
+          "runs_seconds": [
+            0.14237247197888792,
+            0.13619439798640087,
+            0.13927856500959024,
+            0.14155758096603677,
+            0.13722572603728622
+          ],
+          "median_seconds": 0.13927856500959024,
+          "min_seconds": 0.13619439798640087,
+          "max_seconds": 0.14237247197888792,
+          "child_start_count": 2,
+          "child_commands": [
+            [
+              "git",
+              "maintenance",
+              "run",
+              "--auto",
+              "--no-quiet"
+            ],
+            [
+              "git",
+              "commit-graph",
+              "write",
+              "--split",
+              "--reachable"
+            ]
+          ],
+          "reason": null
+        },
+        {
+          "command": "add + commit (pre-commit hook)",
+          "argv": [
+            [
+              "add",
+              "--",
+              "README.md"
+            ],
+            [
+              "commit",
+              "-m",
+              "R5 local change"
+            ]
+          ],
+          "runs_seconds": [
+            0.1414624369936064,
+            0.14525473403045908,
+            0.13885379600105807,
+            0.13891661900561303,
+            0.13829812197946012
+          ],
+          "median_seconds": 0.13891661900561303,
+          "min_seconds": 0.13829812197946012,
+          "max_seconds": 0.14525473403045908,
+          "child_start_count": 3,
+          "child_commands": [
+            [
+              "pre-commit"
+            ],
+            [
+              "git",
+              "maintenance",
+              "run",
+              "--auto",
+              "--no-quiet"
+            ],
+            [
+              "git",
+              "commit-graph",
+              "write",
+              "--split",
+              "--reachable"
+            ]
+          ],
+          "reason": null
+        },
+        {
+          "command": "stash + stash pop",
+          "argv": [
+            [
+              "stash"
+            ],
+            [
+              "stash",
+              "pop"
+            ]
+          ],
+          "runs_seconds": [
+            0.03402400395134464,
+            0.033235112961847335,
+            0.03376022703014314,
+            0.03392974904272705,
+            0.03448789496906102
+          ],
+          "median_seconds": 0.03392974904272705,
+          "min_seconds": 0.033235112961847335,
+          "max_seconds": 0.03448789496906102,
+          "child_start_count": 3,
+          "child_commands": [
+            [
+              "git",
+              "update-index",
+              "--ignore-skip-worktree-entries",
+              "-z",
+              "--add"
+            ],
+            [
+              "git",
+              "reset",
+              "--hard",
+              "-q",
+              "--no-recurse-submodules"
+            ],
+            [
+              "git",
+              "status"
+            ]
+          ],
+          "reason": null
+        },
+        {
+          "command": "fetch (변경 없음)",
+          "argv": [
+            [
+              "fetch"
+            ]
+          ],
+          "runs_seconds": [
+            0.1352593979681842,
+            0.13463238603435457,
+            0.1350712840212509,
+            0.1373054959694855,
+            0.1357181600178592
+          ],
+          "median_seconds": 0.1352593979681842,
+          "min_seconds": 0.13463238603435457,
+          "max_seconds": 0.1373054959694855,
+          "child_start_count": 4,
+          "child_commands": [
+            [
+              "git-upload-pack '/home/kyw/github/git-daemon/.scratch/r5/work/r5-wio9_d7x/cargo/upstream.git'"
+            ],
+            [
+              "git",
+              "rev-list",
+              "--objects",
+              "--stdin",
+              "--not"
+            ],
+            [
+              "git",
+              "maintenance",
+              "run",
+              "--auto",
+              "--no-quiet"
+            ],
+            [
+              "git",
+              "commit-graph",
+              "write",
+              "--split",
+              "--reachable"
+            ]
+          ],
+          "reason": null
+        },
+        {
+          "command": "fetch (커밋 1개)",
+          "argv": [
+            [
+              "fetch"
+            ]
+          ],
+          "runs_seconds": [
+            0.14403584803221747,
+            0.14093250199221075,
+            0.14395855902694166,
+            0.14289457397535443,
+            0.14014129899442196
+          ],
+          "median_seconds": 0.14289457397535443,
+          "min_seconds": 0.14014129899442196,
+          "max_seconds": 0.14403584803221747,
+          "child_start_count": 6,
+          "child_commands": [
+            [
+              "git-upload-pack '/home/kyw/github/git-daemon/.scratch/r5/work/r5-wio9_d7x/cargo/upstream.git'"
+            ],
+            [
+              "git",
+              "pack-objects",
+              "--revs",
+              "--stdout",
+              "--thin"
+            ],
+            [
+              "git",
+              "unpack-objects",
+              "-q",
+              "--pack_header=2,3"
+            ],
+            [
+              "git",
+              "rev-list",
+              "--objects",
+              "--stdin",
+              "--not"
+            ],
+            [
+              "git",
+              "maintenance",
+              "run",
+              "--auto",
+              "--no-quiet"
+            ],
+            [
+              "git",
+              "commit-graph",
+              "write",
+              "--split",
+              "--reachable"
+            ]
+          ],
+          "reason": null
+        },
+        {
+          "command": "pull (커밋 1개, fast-forward)",
+          "argv": [
+            [
+              "pull"
+            ]
+          ],
+          "runs_seconds": [
+            0.15048327296972275,
+            0.1507461320143193,
+            0.1525886789895594,
+            0.14760171703528613,
+            0.1498660790384747
+          ],
+          "median_seconds": 0.15048327296972275,
+          "min_seconds": 0.14760171703528613,
+          "max_seconds": 0.1525886789895594,
+          "child_start_count": 9,
+          "child_commands": [
+            [
+              "git",
+              "fetch",
+              "--update-head-ok"
+            ],
+            [
+              "git-upload-pack '/home/kyw/github/git-daemon/.scratch/r5/work/r5-wio9_d7x/cargo/upstream.git'"
+            ],
+            [
+              "git",
+              "pack-objects",
+              "--revs",
+              "--stdout",
+              "--thin"
+            ],
+            [
+              "git",
+              "unpack-objects",
+              "-q",
+              "--pack_header=2,3"
+            ],
+            [
+              "git",
+              "rev-list",
+              "--objects",
+              "--stdin",
+              "--not"
+            ],
+            [
+              "git",
+              "maintenance",
+              "run",
+              "--auto",
+              "--no-quiet"
+            ],
+            [
+              "git",
+              "commit-graph",
+              "write",
+              "--split",
+              "--reachable"
+            ],
+            [
+              "git",
+              "merge",
+              "--ff-only",
+              "FETCH_HEAD"
+            ],
+            [
+              "git",
+              "maintenance",
+              "run",
+              "--auto",
+              "--no-quiet"
+            ]
+          ],
+          "reason": null
+        }
+      ]
+    }
+  }
+}
