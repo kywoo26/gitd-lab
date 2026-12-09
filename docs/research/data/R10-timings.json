@@ -1,0 +1,5410 @@
+{
+  "metadata": {
+    "git": "git version 2.56.0\ncpu: x86_64\nno commit associated with this build\nsizeof-long: 8\nsizeof-size_t: 8\nshell-path: /bin/sh\nrust: enabled\nfeature: fsmonitor--daemon\ngettext: enabled\nlibcurl: 8.18.0\nzlib: 1.3.1\nSHA-1: SHA1_DC\nSHA-256: SHA256_BLK\ndefault-ref-format: files\ndefault-hash: sha1\n",
+    "linux": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+    "logical_cpus": 20,
+    "cpu_model": "Intel(R) Core(TM) i7-14700K",
+    "strace": "strace -- version 6.19",
+    "build": "cargo build --release --manifest-path .scratch/r10/probe/Cargo.toml",
+    "gix": "0.91.0",
+    "shell": "zsh",
+    "rounds": 10,
+    "env": {
+      "GIT_CONFIG_NOSYSTEM": "1",
+      "GIT_CONFIG_GLOBAL": "/dev/null",
+      "LC_ALL": "C",
+      "GIT_OPTIONAL_LOCKS": "0"
+    },
+    "repositories": {
+      "rust": {
+        "head": "dc658f12508b07c607491bf9f8c9e63f441c6832",
+        "shallow": "false",
+        "base": "/home/kyw/github/git-daemon/.scratch/r5/rust",
+        "status_copy": "/home/kyw/github/git-daemon/.scratch/r10/rust",
+        "initialized_submodules": 10,
+        "index_extensions_before": "FSMN=false UNTR=false",
+        "daemon_status": "fsmonitor-daemon is watching '/home/kyw/github/git-daemon/.scratch/r10/rust'",
+        "index_extensions_after": "FSMN=true UNTR=true",
+        "ipc_null_token": [
+          "builtin:0.1318387.20261209T200847.924905Z:0",
+          "/"
+        ],
+        "ipc_warm": [
+          "builtin:0.1318387.20261209T200847.924905Z:0"
+        ],
+        "ipc_after_edit": [
+          "builtin:0.1318387.20261209T200847.924905Z:1",
+          "README.md"
+        ],
+        "pack_files": [
+          "pack-bc4354ffb2f9b85d49acfc25e751abc0c2a91938.pack"
+        ],
+        "multi_pack_index_present": false,
+        "commit_graph_present": false,
+        "split_commit_graph_present": false
+      },
+      "git": {
+        "head": "dbf0ae4b031f87a2770f0f1c1d9c7db24354236f",
+        "shallow": "false",
+        "base": "/home/kyw/github/git-daemon/.scratch/r5/git",
+        "status_copy": "/home/kyw/github/git-daemon/.scratch/r10/git",
+        "initialized_submodules": 0,
+        "index_extensions_before": "FSMN=false UNTR=false",
+        "daemon_status": "fsmonitor-daemon is watching '/home/kyw/github/git-daemon/.scratch/r10/git'",
+        "index_extensions_after": "FSMN=true UNTR=true",
+        "ipc_null_token": [
+          "builtin:0.1355926.20261209T200919.833559Z:0",
+          "/"
+        ],
+        "ipc_warm": [
+          "builtin:0.1355926.20261209T200919.833559Z:0"
+        ],
+        "ipc_after_edit": [
+          "builtin:0.1355926.20261209T200919.833559Z:1",
+          "README.md"
+        ],
+        "pack_files": [
+          "pack-ab8e22cc19e9fdfe8e169af1185eee3ea9047096.pack"
+        ],
+        "multi_pack_index_present": false,
+        "commit_graph_present": false,
+        "split_commit_graph_present": false
+      },
+      "cargo": {
+        "head": "d3fb0863100f26c643d2cc19b3ad8db84c66a7e8",
+        "shallow": "false",
+        "base": "/home/kyw/github/git-daemon/.scratch/r5/cargo",
+        "status_copy": "/home/kyw/github/git-daemon/.scratch/r10/cargo",
+        "initialized_submodules": 0,
+        "index_extensions_before": "FSMN=false UNTR=false",
+        "daemon_status": "fsmonitor-daemon is watching '/home/kyw/github/git-daemon/.scratch/r10/cargo'",
+        "index_extensions_after": "FSMN=true UNTR=true",
+        "ipc_null_token": [
+          "builtin:0.1360162.20261209T200931.056282Z:0",
+          "/"
+        ],
+        "ipc_warm": [
+          "builtin:0.1360162.20261209T200931.056282Z:0"
+        ],
+        "ipc_after_edit": [
+          "builtin:0.1360162.20261209T200931.056282Z:1",
+          "README.md"
+        ],
+        "pack_files": [
+          "pack-27e627052e2a933cde635c21bde679a7f6f45e83.pack"
+        ],
+        "multi_pack_index_present": false,
+        "commit_graph_present": false,
+        "split_commit_graph_present": false
+      }
+    }
+  },
+  "results": {
+    "rust": {
+      "status-clean": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 121,
+          "stdout_sha256": "143140a995e6ec2567687b756db7110a87ed26949eccacb2f9d9370b273ee453",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r10/rust",
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "core.untrackedCache=false",
+            "status",
+            "--porcelain=v2",
+            "-b"
+          ],
+          "wall_ns": [
+            106749917,
+            109498620,
+            109845718,
+            108502460,
+            113917578,
+            111501168,
+            113677884,
+            112246628,
+            111198828,
+            106521637
+          ],
+          "median_wall_ns": 110522273.0
+        },
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r10/rust",
+            "status",
+            "fresh",
+            "11"
+          ],
+          "match": true,
+          "open_ns": [
+            173895,
+            156997,
+            164581,
+            163104,
+            173316,
+            158708,
+            178756,
+            161828,
+            169399,
+            221463
+          ],
+          "median_open_ns": 166990.0,
+          "operation_ns": [
+            62053535,
+            61375949,
+            63741842,
+            60963175,
+            65227056,
+            61103641,
+            62433721,
+            60331254,
+            58247203,
+            60266974
+          ],
+          "median_operation_ns": 61239795.0,
+          "tracked_lstat": [
+            65294,
+            65294,
+            65294,
+            65294,
+            65294,
+            65294,
+            65294,
+            65294,
+            65294,
+            65294
+          ],
+          "median_tracked_lstat": 65294.0,
+          "tracked_content_reads": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_content_reads": 0.0,
+          "dirwalk_read_dir": [
+            4904,
+            4904,
+            4904,
+            4904,
+            4904,
+            4904,
+            4904,
+            4904,
+            4904,
+            4904
+          ],
+          "median_dirwalk_read_dir": 4904.0,
+          "median_total_ns": 61397647.5,
+          "warmup": {
+            "open_ns": 333769,
+            "operation_ns": 72367715,
+            "tracked_lstat": 65294,
+            "tracked_content_reads": 0,
+            "dirwalk_read_dir": 4904
+          }
+        },
+        "reuse": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r10/rust",
+            "status",
+            "reuse",
+            "11"
+          ],
+          "match": true,
+          "open_ns": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_open_ns": 0.0,
+          "operation_ns": [
+            53591539,
+            51849030,
+            54706674,
+            51679616,
+            51217398,
+            50918800,
+            50745266,
+            53042232,
+            53498374,
+            53706320
+          ],
+          "median_operation_ns": 52445631.0,
+          "tracked_lstat": [
+            65294,
+            65294,
+            65294,
+            65294,
+            65294,
+            65294,
+            65294,
+            65294,
+            65294,
+            65294
+          ],
+          "median_tracked_lstat": 65294.0,
+          "tracked_content_reads": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_content_reads": 0.0,
+          "dirwalk_read_dir": [
+            4904,
+            4904,
+            4904,
+            4904,
+            4904,
+            4904,
+            4904,
+            4904,
+            4904,
+            4904
+          ],
+          "median_dirwalk_read_dir": 4904.0,
+          "median_total_ns": 52445631.0,
+          "warmup": {
+            "open_ns": 0,
+            "operation_ns": 62804212,
+            "tracked_lstat": 65294,
+            "tracked_content_reads": 0,
+            "dirwalk_read_dir": 4904
+          }
+        },
+        "fresh_1_thread": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r10/rust",
+            "status",
+            "fresh",
+            "11",
+            "1"
+          ],
+          "match": true,
+          "open_ns": [
+            170012,
+            160375,
+            172147,
+            176605,
+            169876,
+            162330,
+            163938,
+            173293,
+            170158,
+            194041
+          ],
+          "median_open_ns": 170085.0,
+          "operation_ns": [
+            128964745,
+            123146249,
+            123522595,
+            123448425,
+            131247526,
+            122623782,
+            125051662,
+            122471839,
+            121743518,
+            122347094
+          ],
+          "median_operation_ns": 123297337.0,
+          "tracked_lstat": [
+            65294,
+            65294,
+            65294,
+            65294,
+            65294,
+            65294,
+            65294,
+            65294,
+            65294,
+            65294
+          ],
+          "median_tracked_lstat": 65294.0,
+          "tracked_content_reads": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_content_reads": 0.0,
+          "dirwalk_read_dir": [
+            4904,
+            4904,
+            4904,
+            4904,
+            4904,
+            4904,
+            4904,
+            4904,
+            4904,
+            4904
+          ],
+          "median_dirwalk_read_dir": 4904.0,
+          "median_total_ns": 123465827.0,
+          "warmup": {
+            "open_ns": 260352,
+            "operation_ns": 131287078,
+            "tracked_lstat": 65294,
+            "tracked_content_reads": 0,
+            "dirwalk_read_dir": 4904
+          }
+        }
+      },
+      "status-clean-untr": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 121,
+          "stdout_sha256": "143140a995e6ec2567687b756db7110a87ed26949eccacb2f9d9370b273ee453",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r10/rust",
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "core.untrackedCache=true",
+            "status",
+            "--porcelain=v2",
+            "-b"
+          ],
+          "wall_ns": [
+            47907772,
+            48476603,
+            47714748,
+            45944551,
+            47709590,
+            47040533,
+            48900684,
+            48063603,
+            47806729,
+            47632506
+          ],
+          "median_wall_ns": 47760738.5
+        }
+      },
+      "status-clean-fsm": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 121,
+          "stdout_sha256": "143140a995e6ec2567687b756db7110a87ed26949eccacb2f9d9370b273ee453",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r10/rust",
+            "-c",
+            "core.fsmonitor=true",
+            "-c",
+            "core.untrackedCache=false",
+            "status",
+            "--porcelain=v2",
+            "-b"
+          ],
+          "wall_ns": [
+            101319626,
+            104782840,
+            108133211,
+            119755156,
+            107178076,
+            102378084,
+            107148373,
+            102077811,
+            103380037,
+            122973785
+          ],
+          "median_wall_ns": 105965606.5
+        }
+      },
+      "status-clean-fsm-untr": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 121,
+          "stdout_sha256": "143140a995e6ec2567687b756db7110a87ed26949eccacb2f9d9370b273ee453",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r10/rust",
+            "-c",
+            "core.fsmonitor=true",
+            "-c",
+            "core.untrackedCache=true",
+            "status",
+            "--porcelain=v2",
+            "-b"
+          ],
+          "wall_ns": [
+            41628647,
+            39252214,
+            39139616,
+            38443487,
+            40777659,
+            37352743,
+            37672627,
+            38264573,
+            37139553,
+            37061246
+          ],
+          "median_wall_ns": 38354030.0
+        },
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r10/rust",
+            "status",
+            "fresh",
+            "11"
+          ],
+          "match": true,
+          "open_ns": [
+            171106,
+            176423,
+            166201,
+            174019,
+            184349,
+            174414,
+            163794,
+            177105,
+            165326,
+            174055
+          ],
+          "median_open_ns": 174037.0,
+          "operation_ns": [
+            61905455,
+            58427126,
+            59105487,
+            61729314,
+            64349412,
+            65166342,
+            64179177,
+            62672388,
+            65136885,
+            76365625
+          ],
+          "median_operation_ns": 63425782.5,
+          "tracked_lstat": [
+            65294,
+            65294,
+            65294,
+            65294,
+            65294,
+            65294,
+            65294,
+            65294,
+            65294,
+            65294
+          ],
+          "median_tracked_lstat": 65294.0,
+          "tracked_content_reads": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_content_reads": 0.0,
+          "dirwalk_read_dir": [
+            4904,
+            4904,
+            4904,
+            4904,
+            4904,
+            4904,
+            4904,
+            4904,
+            4904,
+            4904
+          ],
+          "median_dirwalk_read_dir": 4904.0,
+          "median_total_ns": 63596232.0,
+          "warmup": {
+            "open_ns": 254327,
+            "operation_ns": 66835866,
+            "tracked_lstat": 65294,
+            "tracked_content_reads": 0,
+            "dirwalk_read_dir": 4904
+          }
+        },
+        "reuse": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r10/rust",
+            "status",
+            "reuse",
+            "11"
+          ],
+          "match": true,
+          "open_ns": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_open_ns": 0.0,
+          "operation_ns": [
+            63516706,
+            68326865,
+            61304829,
+            69012675,
+            64905005,
+            62009780,
+            62204849,
+            71546242,
+            61723869,
+            63190947
+          ],
+          "median_operation_ns": 63353826.5,
+          "tracked_lstat": [
+            65294,
+            65294,
+            65294,
+            65294,
+            65294,
+            65294,
+            65294,
+            65294,
+            65294,
+            65294
+          ],
+          "median_tracked_lstat": 65294.0,
+          "tracked_content_reads": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_content_reads": 0.0,
+          "dirwalk_read_dir": [
+            4904,
+            4904,
+            4904,
+            4904,
+            4904,
+            4904,
+            4904,
+            4904,
+            4904,
+            4904
+          ],
+          "median_dirwalk_read_dir": 4904.0,
+          "median_total_ns": 63353826.5,
+          "warmup": {
+            "open_ns": 0,
+            "operation_ns": 73963857,
+            "tracked_lstat": 65294,
+            "tracked_content_reads": 0,
+            "dirwalk_read_dir": 4904
+          }
+        }
+      },
+      "status-dirty": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 244,
+          "stdout_sha256": "1d00b7672263116d5b01109974be83955b2a56f12db420d34bdcc2ce2b06d5ff",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r10/rust",
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "core.untrackedCache=false",
+            "status",
+            "--porcelain=v2",
+            "-b"
+          ],
+          "wall_ns": [
+            111304147,
+            112331150,
+            108623756,
+            108941623,
+            113374121,
+            106285629,
+            113327419,
+            107842292,
+            106958095,
+            108616502
+          ],
+          "median_wall_ns": 108782689.5
+        },
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r10/rust",
+            "status",
+            "fresh",
+            "11"
+          ],
+          "match": true,
+          "open_ns": [
+            158554,
+            171313,
+            166200,
+            174153,
+            254723,
+            162337,
+            197036,
+            171472,
+            164191,
+            163366
+          ],
+          "median_open_ns": 168756.5,
+          "operation_ns": [
+            65231529,
+            61906208,
+            59078738,
+            66623002,
+            68373050,
+            59519860,
+            61283684,
+            65944542,
+            60525897,
+            64152208
+          ],
+          "median_operation_ns": 63029208.0,
+          "tracked_lstat": [
+            65294,
+            65294,
+            65294,
+            65294,
+            65294,
+            65294,
+            65294,
+            65294,
+            65294,
+            65294
+          ],
+          "median_tracked_lstat": 65294.0,
+          "tracked_content_reads": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_content_reads": 0.0,
+          "dirwalk_read_dir": [
+            4904,
+            4904,
+            4904,
+            4904,
+            4904,
+            4904,
+            4904,
+            4904,
+            4904,
+            4904
+          ],
+          "median_dirwalk_read_dir": 4904.0,
+          "median_total_ns": 63196547.5,
+          "warmup": {
+            "open_ns": 280081,
+            "operation_ns": 67513104,
+            "tracked_lstat": 65294,
+            "tracked_content_reads": 0,
+            "dirwalk_read_dir": 4904
+          }
+        },
+        "reuse": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r10/rust",
+            "status",
+            "reuse",
+            "11"
+          ],
+          "match": true,
+          "open_ns": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_open_ns": 0.0,
+          "operation_ns": [
+            55572612,
+            53733813,
+            52365256,
+            53177110,
+            55618781,
+            52003852,
+            56649321,
+            55923174,
+            55582792,
+            53763062
+          ],
+          "median_operation_ns": 54667837.0,
+          "tracked_lstat": [
+            65294,
+            65294,
+            65294,
+            65294,
+            65294,
+            65294,
+            65294,
+            65294,
+            65294,
+            65294
+          ],
+          "median_tracked_lstat": 65294.0,
+          "tracked_content_reads": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_content_reads": 0.0,
+          "dirwalk_read_dir": [
+            4904,
+            4904,
+            4904,
+            4904,
+            4904,
+            4904,
+            4904,
+            4904,
+            4904,
+            4904
+          ],
+          "median_dirwalk_read_dir": 4904.0,
+          "median_total_ns": 54667837.0,
+          "warmup": {
+            "open_ns": 0,
+            "operation_ns": 62588757,
+            "tracked_lstat": 65294,
+            "tracked_content_reads": 0,
+            "dirwalk_read_dir": 4904
+          }
+        }
+      },
+      "status-dirty-untr": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 244,
+          "stdout_sha256": "1d00b7672263116d5b01109974be83955b2a56f12db420d34bdcc2ce2b06d5ff",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r10/rust",
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "core.untrackedCache=true",
+            "status",
+            "--porcelain=v2",
+            "-b"
+          ],
+          "wall_ns": [
+            49990092,
+            48180358,
+            48001261,
+            48180527,
+            48017715,
+            49115649,
+            48164120,
+            49955136,
+            48433671,
+            48158873
+          ],
+          "median_wall_ns": 48180442.5
+        }
+      },
+      "status-dirty-fsm": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 244,
+          "stdout_sha256": "1d00b7672263116d5b01109974be83955b2a56f12db420d34bdcc2ce2b06d5ff",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r10/rust",
+            "-c",
+            "core.fsmonitor=true",
+            "-c",
+            "core.untrackedCache=false",
+            "status",
+            "--porcelain=v2",
+            "-b"
+          ],
+          "wall_ns": [
+            102362042,
+            107019198,
+            113261582,
+            107385449,
+            108298541,
+            107361886,
+            105781999,
+            104734718,
+            111007603,
+            108998981
+          ],
+          "median_wall_ns": 107373667.5
+        }
+      },
+      "status-dirty-fsm-untr": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 244,
+          "stdout_sha256": "1d00b7672263116d5b01109974be83955b2a56f12db420d34bdcc2ce2b06d5ff",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r10/rust",
+            "-c",
+            "core.fsmonitor=true",
+            "-c",
+            "core.untrackedCache=true",
+            "status",
+            "--porcelain=v2",
+            "-b"
+          ],
+          "wall_ns": [
+            36773293,
+            37420957,
+            36902733,
+            36767131,
+            36183213,
+            36587895,
+            37641946,
+            37185796,
+            36923081,
+            36584946
+          ],
+          "median_wall_ns": 36838013.0
+        },
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r10/rust",
+            "status",
+            "fresh",
+            "11"
+          ],
+          "match": true,
+          "open_ns": [
+            173316,
+            183448,
+            164056,
+            163981,
+            180462,
+            185022,
+            198746,
+            187311,
+            159971,
+            187505
+          ],
+          "median_open_ns": 181955.0,
+          "operation_ns": [
+            63055459,
+            67436430,
+            62713430,
+            60722874,
+            62151085,
+            64260152,
+            60355122,
+            62867817,
+            58217714,
+            59492579
+          ],
+          "median_operation_ns": 62432257.5,
+          "tracked_lstat": [
+            65294,
+            65294,
+            65294,
+            65294,
+            65294,
+            65294,
+            65294,
+            65294,
+            65294,
+            65294
+          ],
+          "median_tracked_lstat": 65294.0,
+          "tracked_content_reads": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_content_reads": 0.0,
+          "dirwalk_read_dir": [
+            4904,
+            4904,
+            4904,
+            4904,
+            4904,
+            4904,
+            4904,
+            4904,
+            4904,
+            4904
+          ],
+          "median_dirwalk_read_dir": 4904.0,
+          "median_total_ns": 62604516.5,
+          "warmup": {
+            "open_ns": 256557,
+            "operation_ns": 69509963,
+            "tracked_lstat": 65294,
+            "tracked_content_reads": 0,
+            "dirwalk_read_dir": 4904
+          }
+        },
+        "reuse": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r10/rust",
+            "status",
+            "reuse",
+            "11"
+          ],
+          "match": true,
+          "open_ns": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_open_ns": 0.0,
+          "operation_ns": [
+            49948027,
+            50383070,
+            50857657,
+            52267834,
+            52878427,
+            56593468,
+            62165302,
+            54739312,
+            52538648,
+            49285682
+          ],
+          "median_operation_ns": 52403241.0,
+          "tracked_lstat": [
+            65294,
+            65294,
+            65294,
+            65294,
+            65294,
+            65294,
+            65294,
+            65294,
+            65294,
+            65294
+          ],
+          "median_tracked_lstat": 65294.0,
+          "tracked_content_reads": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_content_reads": 0.0,
+          "dirwalk_read_dir": [
+            4904,
+            4904,
+            4904,
+            4904,
+            4904,
+            4904,
+            4904,
+            4904,
+            4904,
+            4904
+          ],
+          "median_dirwalk_read_dir": 4904.0,
+          "median_total_ns": 52403241.0,
+          "warmup": {
+            "open_ns": 0,
+            "operation_ns": 67093924,
+            "tracked_lstat": 65294,
+            "tracked_content_reads": 0,
+            "dirwalk_read_dir": 4904
+          }
+        }
+      },
+      "rev": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 41,
+          "stdout_sha256": "696c47aa86eaeaba3774259076a208509caab81ca000df0bf45a4d3518fa107d",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r5/rust",
+            "rev-parse",
+            "HEAD"
+          ],
+          "wall_ns": [
+            816200,
+            771751,
+            686075,
+            657166,
+            667783,
+            640248,
+            654310,
+            649669,
+            638311,
+            744469
+          ],
+          "median_wall_ns": 662474.5
+        },
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r5/rust",
+            "rev",
+            "fresh",
+            "11"
+          ],
+          "match": true,
+          "open_ns": [
+            155018,
+            79199,
+            75534,
+            77606,
+            70926,
+            67843,
+            70451,
+            70976,
+            68529,
+            69460
+          ],
+          "median_open_ns": 70951.0,
+          "operation_ns": [
+            6023,
+            5237,
+            5218,
+            5280,
+            5004,
+            5015,
+            5086,
+            5015,
+            5043,
+            13181
+          ],
+          "median_operation_ns": 5152.0,
+          "tracked_lstat": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_lstat": 0.0,
+          "tracked_content_reads": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_content_reads": 0.0,
+          "dirwalk_read_dir": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_dirwalk_read_dir": 0.0,
+          "median_total_ns": 78371.5,
+          "warmup": {
+            "open_ns": 249422,
+            "operation_ns": 16002,
+            "tracked_lstat": 0,
+            "tracked_content_reads": 0,
+            "dirwalk_read_dir": 0
+          }
+        }
+      },
+      "log": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 820,
+          "stdout_sha256": "206dada1d0ec1ad34dd1952d70817adf8d06eaa59e0703ddbd252591cfd132f4",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r5/rust",
+            "log",
+            "-n",
+            "20",
+            "--format=%H"
+          ],
+          "wall_ns": [
+            1620038,
+            1594963,
+            1558233,
+            1566652,
+            1703850,
+            1602900,
+            1637543,
+            1742469,
+            1605906,
+            1523876
+          ],
+          "median_wall_ns": 1604403.0
+        },
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r5/rust",
+            "log",
+            "fresh",
+            "11"
+          ],
+          "match": true,
+          "open_ns": [
+            137556,
+            108763,
+            98860,
+            102539,
+            120002,
+            115942,
+            104244,
+            109452,
+            115239,
+            116960
+          ],
+          "median_open_ns": 112345.5,
+          "operation_ns": [
+            1460039,
+            1341768,
+            1456218,
+            1310078,
+            1366297,
+            1328388,
+            1341442,
+            1407141,
+            1388655,
+            1534895
+          ],
+          "median_operation_ns": 1377476.0,
+          "tracked_lstat": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_lstat": 0.0,
+          "tracked_content_reads": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_content_reads": 0.0,
+          "dirwalk_read_dir": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_dirwalk_read_dir": 0.0,
+          "median_total_ns": 1495096.5,
+          "warmup": {
+            "open_ns": 266115,
+            "operation_ns": 1760850,
+            "tracked_lstat": 0,
+            "tracked_content_reads": 0,
+            "dirwalk_read_dir": 0
+          }
+        }
+      },
+      "log-path": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 738,
+          "stdout_sha256": "a7e02c1f54788d7cd5d22dfdb51981357122ff175de797988488771303cb7b07",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r5/rust",
+            "log",
+            "-n",
+            "20",
+            "--format=%H",
+            "--",
+            "INSTALL.md"
+          ],
+          "wall_ns": [
+            368111244,
+            372274591,
+            365144658,
+            360615719,
+            363209954,
+            374692446,
+            362684551,
+            366596162,
+            368891968,
+            362032559
+          ],
+          "median_wall_ns": 365870410.0
+        },
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r5/rust",
+            "log",
+            "fresh",
+            "11",
+            "INSTALL.md"
+          ],
+          "match": true,
+          "open_ns": [
+            175307,
+            173366,
+            185574,
+            185731,
+            170864,
+            181537,
+            183370,
+            297839,
+            173339,
+            183212
+          ],
+          "median_open_ns": 182374.5,
+          "operation_ns": [
+            422679197,
+            424676661,
+            417829437,
+            419772366,
+            421946972,
+            437073625,
+            433423910,
+            425437047,
+            424013230,
+            422524659
+          ],
+          "median_operation_ns": 423346213.5,
+          "tracked_lstat": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_lstat": 0.0,
+          "tracked_content_reads": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_content_reads": 0.0,
+          "dirwalk_read_dir": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_dirwalk_read_dir": 0.0,
+          "median_total_ns": 423520536.5,
+          "warmup": {
+            "open_ns": 254986,
+            "operation_ns": 433655383,
+            "tracked_lstat": 0,
+            "tracked_content_reads": 0,
+            "dirwalk_read_dir": 0
+          }
+        }
+      },
+      "diff": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 158756,
+          "stdout_sha256": "04e791e9cd360e8e6dfac8d812cf1d0f7e1b58f638b5137a38d4c18e5c213be5",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r5/rust",
+            "diff",
+            "--no-renames",
+            "--name-status",
+            "-z",
+            "HEAD~50..HEAD"
+          ],
+          "wall_ns": [
+            22734181,
+            22871526,
+            24033019,
+            23530519,
+            23232780,
+            22863486,
+            22742734,
+            23348573,
+            23916271,
+            23757003
+          ],
+          "median_wall_ns": 23290676.5
+        },
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r5/rust",
+            "diff",
+            "fresh",
+            "11"
+          ],
+          "match": true,
+          "open_ns": [
+            175954,
+            212071,
+            191586,
+            178379,
+            175132,
+            174369,
+            177661,
+            163963,
+            175372,
+            172827
+          ],
+          "median_open_ns": 175663.0,
+          "operation_ns": [
+            25434990,
+            24327048,
+            25855676,
+            24908179,
+            25705879,
+            23783744,
+            23510278,
+            23342026,
+            23284659,
+            22710495
+          ],
+          "median_operation_ns": 24055396.0,
+          "tracked_lstat": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_lstat": 0.0,
+          "tracked_content_reads": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_content_reads": 0.0,
+          "dirwalk_read_dir": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_dirwalk_read_dir": 0.0,
+          "median_total_ns": 24248616.0,
+          "warmup": {
+            "open_ns": 248070,
+            "operation_ns": 26265516,
+            "tracked_lstat": 0,
+            "tracked_content_reads": 0,
+            "dirwalk_read_dir": 0
+          }
+        }
+      },
+      "diff-renames": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 158787,
+          "stdout_sha256": "482efdf547689864fa56d59a3c8180d220db8c860da9e68b940b78ce59a43273",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r5/rust",
+            "diff",
+            "--name-status",
+            "-z",
+            "HEAD~50..HEAD"
+          ],
+          "wall_ns": [
+            34909240,
+            34458943,
+            37953506,
+            36652972,
+            34254379,
+            35750773,
+            34905475,
+            36613613,
+            34859783,
+            35345965
+          ],
+          "median_wall_ns": 35127602.5
+        },
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r5/rust",
+            "diff-renames",
+            "fresh",
+            "11"
+          ],
+          "match": true,
+          "open_ns": [
+            167081,
+            166909,
+            175490,
+            162562,
+            171591,
+            179560,
+            171467,
+            189215,
+            203070,
+            184871
+          ],
+          "median_open_ns": 173540.5,
+          "operation_ns": [
+            30864771,
+            30900663,
+            31680140,
+            34820813,
+            31344488,
+            31665342,
+            31829018,
+            31484840,
+            31706762,
+            32768690
+          ],
+          "median_operation_ns": 31672741.0,
+          "tracked_lstat": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_lstat": 0.0,
+          "tracked_content_reads": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_content_reads": 0.0,
+          "dirwalk_read_dir": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_dirwalk_read_dir": 0.0,
+          "median_total_ns": 31850266.0,
+          "warmup": {
+            "open_ns": 253727,
+            "operation_ns": 32899172,
+            "tracked_lstat": 0,
+            "tracked_content_reads": 0,
+            "dirwalk_read_dir": 0
+          }
+        }
+      },
+      "sub-list": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 637,
+          "stdout_sha256": "d6115f09b0b007c43eec182599b993aa944cdba89c9f668eb1048f648ba206a6",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r5/rust",
+            "config",
+            "--null",
+            "--file",
+            ".gitmodules",
+            "--get-regexp",
+            "^submodule\\..*\\.path$"
+          ],
+          "wall_ns": [
+            850906,
+            761830,
+            750691,
+            737729,
+            752877,
+            852252,
+            770090,
+            714573,
+            721957,
+            704459
+          ],
+          "median_wall_ns": 751784.0
+        },
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r5/rust",
+            "sub-list",
+            "fresh",
+            "11"
+          ],
+          "match": true,
+          "open_ns": [
+            89403,
+            76443,
+            72903,
+            70837,
+            70364,
+            74265,
+            114178,
+            104433,
+            76521,
+            74172
+          ],
+          "median_open_ns": 75354.0,
+          "operation_ns": [
+            46217,
+            45168,
+            42590,
+            41344,
+            70604,
+            43169,
+            66411,
+            44437,
+            45775,
+            41896
+          ],
+          "median_operation_ns": 44802.5,
+          "tracked_lstat": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_lstat": 0.0,
+          "tracked_content_reads": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_content_reads": 0.0,
+          "dirwalk_read_dir": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_dirwalk_read_dir": 0.0,
+          "median_total_ns": 121953.5,
+          "warmup": {
+            "open_ns": 250681,
+            "operation_ns": 76725,
+            "tracked_lstat": 0,
+            "tracked_content_reads": 0,
+            "dirwalk_read_dir": 0
+          }
+        }
+      },
+      "sub-status": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 902,
+          "stdout_sha256": "778ecec5747ff20e3b372f2603c134490ec60d6888682f9891ae957892d980d0",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r5/rust",
+            "submodule",
+            "status"
+          ],
+          "wall_ns": [
+            206548303,
+            205164161,
+            208540889,
+            213613744,
+            221830526,
+            207793517,
+            204021528,
+            205653625,
+            201953701,
+            210179325
+          ],
+          "median_wall_ns": 207170910.0
+        },
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r5/rust",
+            "sub-status",
+            "fresh",
+            "11"
+          ],
+          "match": true,
+          "open_ns": [
+            112150,
+            238066,
+            112783,
+            115108,
+            116489,
+            163023,
+            112384,
+            117793,
+            109391,
+            118121
+          ],
+          "median_open_ns": 115798.5,
+          "operation_ns": [
+            215120946,
+            213082164,
+            212599232,
+            221946080,
+            220440642,
+            216559289,
+            215356087,
+            214070538,
+            216403325,
+            214789654
+          ],
+          "median_operation_ns": 215238516.5,
+          "tracked_lstat": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_lstat": 0.0,
+          "tracked_content_reads": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_content_reads": 0.0,
+          "dirwalk_read_dir": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_dirwalk_read_dir": 0.0,
+          "median_total_ns": 215350783.5,
+          "warmup": {
+            "open_ns": 244545,
+            "operation_ns": 216344581,
+            "tracked_lstat": 0,
+            "tracked_content_reads": 0,
+            "dirwalk_read_dir": 0
+          }
+        }
+      },
+      "open": {
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r5/rust",
+            "open",
+            "fresh",
+            "11"
+          ],
+          "match": true,
+          "open_ns": [
+            96240,
+            82225,
+            80941,
+            71228,
+            75335,
+            70759,
+            68496,
+            69876,
+            77646,
+            71036
+          ],
+          "median_open_ns": 73281.5,
+          "operation_ns": [
+            48,
+            62,
+            43,
+            45,
+            65,
+            49,
+            48,
+            46,
+            41,
+            45
+          ],
+          "median_operation_ns": 47.0,
+          "tracked_lstat": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_lstat": 0.0,
+          "tracked_content_reads": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_content_reads": 0.0,
+          "dirwalk_read_dir": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_dirwalk_read_dir": 0.0,
+          "median_total_ns": 73336.5,
+          "warmup": {
+            "open_ns": 276271,
+            "operation_ns": 149,
+            "tracked_lstat": 0,
+            "tracked_content_reads": 0,
+            "dirwalk_read_dir": 0
+          }
+        }
+      }
+    },
+    "git": {
+      "status-clean": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 125,
+          "stdout_sha256": "fd00dd94c1c4880796f2dc93afe98e261f8c92cada853a423fc338d11feef8ed",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r10/git",
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "core.untrackedCache=false",
+            "status",
+            "--porcelain=v2",
+            "-b"
+          ],
+          "wall_ns": [
+            7385943,
+            5065825,
+            5691002,
+            4881192,
+            4755003,
+            4501981,
+            4630881,
+            4490250,
+            4554751,
+            5094932
+          ],
+          "median_wall_ns": 4818097.5
+        },
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r10/git",
+            "status",
+            "fresh",
+            "11"
+          ],
+          "match": true,
+          "open_ns": [
+            132195,
+            121886,
+            123784,
+            123094,
+            120275,
+            126270,
+            135446,
+            120785,
+            118916,
+            123273
+          ],
+          "median_open_ns": 123183.5,
+          "operation_ns": [
+            3974993,
+            5258590,
+            4111915,
+            4084194,
+            4228321,
+            3834581,
+            3925279,
+            3789241,
+            3743868,
+            3863422
+          ],
+          "median_operation_ns": 3950136.0,
+          "tracked_lstat": [
+            4877,
+            4877,
+            4877,
+            4877,
+            4877,
+            4877,
+            4877,
+            4877,
+            4877,
+            4877
+          ],
+          "median_tracked_lstat": 4877.0,
+          "tracked_content_reads": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_content_reads": 0.0,
+          "dirwalk_read_dir": [
+            225,
+            225,
+            225,
+            225,
+            225,
+            225,
+            225,
+            225,
+            225,
+            225
+          ],
+          "median_dirwalk_read_dir": 225.0,
+          "median_total_ns": 4083956.5,
+          "warmup": {
+            "open_ns": 240474,
+            "operation_ns": 5481392,
+            "tracked_lstat": 4877,
+            "tracked_content_reads": 0,
+            "dirwalk_read_dir": 225
+          }
+        },
+        "reuse": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r10/git",
+            "status",
+            "reuse",
+            "11"
+          ],
+          "match": true,
+          "open_ns": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_open_ns": 0.0,
+          "operation_ns": [
+            3272203,
+            3151892,
+            3416688,
+            3239867,
+            3103371,
+            3462367,
+            3262351,
+            3174333,
+            3215838,
+            3120820
+          ],
+          "median_operation_ns": 3227852.5,
+          "tracked_lstat": [
+            4877,
+            4877,
+            4877,
+            4877,
+            4877,
+            4877,
+            4877,
+            4877,
+            4877,
+            4877
+          ],
+          "median_tracked_lstat": 4877.0,
+          "tracked_content_reads": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_content_reads": 0.0,
+          "dirwalk_read_dir": [
+            225,
+            225,
+            225,
+            225,
+            225,
+            225,
+            225,
+            225,
+            225,
+            225
+          ],
+          "median_dirwalk_read_dir": 225.0,
+          "median_total_ns": 3227852.5,
+          "warmup": {
+            "open_ns": 0,
+            "operation_ns": 4417969,
+            "tracked_lstat": 4877,
+            "tracked_content_reads": 0,
+            "dirwalk_read_dir": 225
+          }
+        },
+        "fresh_1_thread": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r10/git",
+            "status",
+            "fresh",
+            "11",
+            "1"
+          ],
+          "match": true,
+          "open_ns": [
+            117597,
+            127306,
+            118046,
+            136788,
+            138059,
+            158746,
+            136373,
+            144558,
+            143000,
+            134507
+          ],
+          "median_open_ns": 136580.5,
+          "operation_ns": [
+            5038712,
+            4910441,
+            5388086,
+            5138885,
+            5378312,
+            5148611,
+            5100675,
+            5689681,
+            5057480,
+            5097224
+          ],
+          "median_operation_ns": 5119780.0,
+          "tracked_lstat": [
+            4877,
+            4877,
+            4877,
+            4877,
+            4877,
+            4877,
+            4877,
+            4877,
+            4877,
+            4877
+          ],
+          "median_tracked_lstat": 4877.0,
+          "tracked_content_reads": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_content_reads": 0.0,
+          "dirwalk_read_dir": [
+            225,
+            225,
+            225,
+            225,
+            225,
+            225,
+            225,
+            225,
+            225,
+            225
+          ],
+          "median_dirwalk_read_dir": 225.0,
+          "median_total_ns": 5256360.5,
+          "warmup": {
+            "open_ns": 205257,
+            "operation_ns": 5108966,
+            "tracked_lstat": 4877,
+            "tracked_content_reads": 0,
+            "dirwalk_read_dir": 225
+          }
+        }
+      },
+      "status-clean-untr": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 125,
+          "stdout_sha256": "fd00dd94c1c4880796f2dc93afe98e261f8c92cada853a423fc338d11feef8ed",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r10/git",
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "core.untrackedCache=true",
+            "status",
+            "--porcelain=v2",
+            "-b"
+          ],
+          "wall_ns": [
+            3238302,
+            2773809,
+            3107862,
+            3184018,
+            2874139,
+            3160159,
+            2989665,
+            3134189,
+            2952369,
+            3246750
+          ],
+          "median_wall_ns": 3121025.5
+        }
+      },
+      "status-clean-fsm": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 125,
+          "stdout_sha256": "fd00dd94c1c4880796f2dc93afe98e261f8c92cada853a423fc338d11feef8ed",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r10/git",
+            "-c",
+            "core.fsmonitor=true",
+            "-c",
+            "core.untrackedCache=false",
+            "status",
+            "--porcelain=v2",
+            "-b"
+          ],
+          "wall_ns": [
+            4675010,
+            4631195,
+            4984639,
+            4735269,
+            4744034,
+            4579030,
+            4566212,
+            4565389,
+            4917029,
+            6258163
+          ],
+          "median_wall_ns": 4705139.5
+        }
+      },
+      "status-clean-fsm-untr": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 125,
+          "stdout_sha256": "fd00dd94c1c4880796f2dc93afe98e261f8c92cada853a423fc338d11feef8ed",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r10/git",
+            "-c",
+            "core.fsmonitor=true",
+            "-c",
+            "core.untrackedCache=true",
+            "status",
+            "--porcelain=v2",
+            "-b"
+          ],
+          "wall_ns": [
+            2648175,
+            2689045,
+            2674002,
+            2934139,
+            2805772,
+            2657218,
+            2738715,
+            2614830,
+            2865875,
+            2867661
+          ],
+          "median_wall_ns": 2713880.0
+        },
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r10/git",
+            "status",
+            "fresh",
+            "11"
+          ],
+          "match": true,
+          "open_ns": [
+            116499,
+            116098,
+            121555,
+            114232,
+            118242,
+            112484,
+            112072,
+            168765,
+            141551,
+            154430
+          ],
+          "median_open_ns": 117370.5,
+          "operation_ns": [
+            3875312,
+            3863362,
+            3819751,
+            4078983,
+            4058369,
+            3895988,
+            3727279,
+            3673354,
+            3717840,
+            3777941
+          ],
+          "median_operation_ns": 3841556.5,
+          "tracked_lstat": [
+            4877,
+            4877,
+            4877,
+            4877,
+            4877,
+            4877,
+            4877,
+            4877,
+            4877,
+            4877
+          ],
+          "median_tracked_lstat": 4877.0,
+          "tracked_content_reads": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_content_reads": 0.0,
+          "dirwalk_read_dir": [
+            225,
+            225,
+            225,
+            225,
+            225,
+            225,
+            225,
+            225,
+            225,
+            225
+          ],
+          "median_dirwalk_read_dir": 225.0,
+          "median_total_ns": 3960383.0,
+          "warmup": {
+            "open_ns": 230316,
+            "operation_ns": 4645010,
+            "tracked_lstat": 4877,
+            "tracked_content_reads": 0,
+            "dirwalk_read_dir": 225
+          }
+        },
+        "reuse": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r10/git",
+            "status",
+            "reuse",
+            "11"
+          ],
+          "match": true,
+          "open_ns": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_open_ns": 0.0,
+          "operation_ns": [
+            3455605,
+            3577777,
+            3091870,
+            3264282,
+            3173185,
+            3446676,
+            3939830,
+            3278738,
+            3041554,
+            3172419
+          ],
+          "median_operation_ns": 3271510.0,
+          "tracked_lstat": [
+            4877,
+            4877,
+            4877,
+            4877,
+            4877,
+            4877,
+            4877,
+            4877,
+            4877,
+            4877
+          ],
+          "median_tracked_lstat": 4877.0,
+          "tracked_content_reads": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_content_reads": 0.0,
+          "dirwalk_read_dir": [
+            225,
+            225,
+            225,
+            225,
+            225,
+            225,
+            225,
+            225,
+            225,
+            225
+          ],
+          "median_dirwalk_read_dir": 225.0,
+          "median_total_ns": 3271510.0,
+          "warmup": {
+            "open_ns": 0,
+            "operation_ns": 4125100,
+            "tracked_lstat": 4877,
+            "tracked_content_reads": 0,
+            "dirwalk_read_dir": 225
+          }
+        }
+      },
+      "status-dirty": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 248,
+          "stdout_sha256": "78aff7c30f56afff9d655dedd67a1d8e80e9573cd148b43e6ea196e0b7344c7c",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r10/git",
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "core.untrackedCache=false",
+            "status",
+            "--porcelain=v2",
+            "-b"
+          ],
+          "wall_ns": [
+            4710083,
+            4992022,
+            4993909,
+            4919551,
+            5394813,
+            5083475,
+            4735107,
+            4946222,
+            4919904,
+            5171118
+          ],
+          "median_wall_ns": 4969122.0
+        },
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r10/git",
+            "status",
+            "fresh",
+            "11"
+          ],
+          "match": true,
+          "open_ns": [
+            123636,
+            115539,
+            132230,
+            121865,
+            137315,
+            113803,
+            117969,
+            150405,
+            132314,
+            121893
+          ],
+          "median_open_ns": 122764.5,
+          "operation_ns": [
+            4087339,
+            3765961,
+            3693338,
+            4050609,
+            3801462,
+            3820172,
+            3767273,
+            4131586,
+            3813906,
+            3857522
+          ],
+          "median_operation_ns": 3817039.0,
+          "tracked_lstat": [
+            4877,
+            4877,
+            4877,
+            4877,
+            4877,
+            4877,
+            4877,
+            4877,
+            4877,
+            4877
+          ],
+          "median_tracked_lstat": 4877.0,
+          "tracked_content_reads": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_content_reads": 0.0,
+          "dirwalk_read_dir": [
+            225,
+            225,
+            225,
+            225,
+            225,
+            225,
+            225,
+            225,
+            225,
+            225
+          ],
+          "median_dirwalk_read_dir": 225.0,
+          "median_total_ns": 3942498.5,
+          "warmup": {
+            "open_ns": 235519,
+            "operation_ns": 4462607,
+            "tracked_lstat": 4877,
+            "tracked_content_reads": 0,
+            "dirwalk_read_dir": 225
+          }
+        },
+        "reuse": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r10/git",
+            "status",
+            "reuse",
+            "11"
+          ],
+          "match": true,
+          "open_ns": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_open_ns": 0.0,
+          "operation_ns": [
+            3323127,
+            3390965,
+            4212001,
+            4561781,
+            3379179,
+            3641983,
+            4761286,
+            3417134,
+            3819458,
+            6232171
+          ],
+          "median_operation_ns": 3730720.5,
+          "tracked_lstat": [
+            4877,
+            4877,
+            4877,
+            4877,
+            4877,
+            4877,
+            4877,
+            4877,
+            4877,
+            4877
+          ],
+          "median_tracked_lstat": 4877.0,
+          "tracked_content_reads": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_content_reads": 0.0,
+          "dirwalk_read_dir": [
+            225,
+            225,
+            225,
+            225,
+            225,
+            225,
+            225,
+            225,
+            225,
+            225
+          ],
+          "median_dirwalk_read_dir": 225.0,
+          "median_total_ns": 3730720.5,
+          "warmup": {
+            "open_ns": 0,
+            "operation_ns": 4765713,
+            "tracked_lstat": 4877,
+            "tracked_content_reads": 0,
+            "dirwalk_read_dir": 225
+          }
+        }
+      },
+      "status-dirty-untr": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 248,
+          "stdout_sha256": "78aff7c30f56afff9d655dedd67a1d8e80e9573cd148b43e6ea196e0b7344c7c",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r10/git",
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "core.untrackedCache=true",
+            "status",
+            "--porcelain=v2",
+            "-b"
+          ],
+          "wall_ns": [
+            3001645,
+            3149357,
+            3050219,
+            2879276,
+            2986309,
+            3336008,
+            3563626,
+            3391024,
+            3660228,
+            3102787
+          ],
+          "median_wall_ns": 3126072.0
+        }
+      },
+      "status-dirty-fsm": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 248,
+          "stdout_sha256": "78aff7c30f56afff9d655dedd67a1d8e80e9573cd148b43e6ea196e0b7344c7c",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r10/git",
+            "-c",
+            "core.fsmonitor=true",
+            "-c",
+            "core.untrackedCache=false",
+            "status",
+            "--porcelain=v2",
+            "-b"
+          ],
+          "wall_ns": [
+            4575494,
+            4683561,
+            4825866,
+            4601272,
+            4598204,
+            4661585,
+            5080678,
+            4988741,
+            5027531,
+            4572039
+          ],
+          "median_wall_ns": 4672573.0
+        }
+      },
+      "status-dirty-fsm-untr": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 248,
+          "stdout_sha256": "78aff7c30f56afff9d655dedd67a1d8e80e9573cd148b43e6ea196e0b7344c7c",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r10/git",
+            "-c",
+            "core.fsmonitor=true",
+            "-c",
+            "core.untrackedCache=true",
+            "status",
+            "--porcelain=v2",
+            "-b"
+          ],
+          "wall_ns": [
+            2826730,
+            2615101,
+            2574977,
+            2622656,
+            2615082,
+            2550266,
+            2469894,
+            2617804,
+            2720685,
+            3296241
+          ],
+          "median_wall_ns": 2616452.5
+        },
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r10/git",
+            "status",
+            "fresh",
+            "11"
+          ],
+          "match": true,
+          "open_ns": [
+            134909,
+            125587,
+            126482,
+            111757,
+            108125,
+            111194,
+            149915,
+            198171,
+            121110,
+            133725
+          ],
+          "median_open_ns": 126034.5,
+          "operation_ns": [
+            4591064,
+            3857009,
+            3781828,
+            3726750,
+            3708897,
+            3991438,
+            4072891,
+            3839416,
+            3790670,
+            4801923
+          ],
+          "median_operation_ns": 3848212.5,
+          "tracked_lstat": [
+            4877,
+            4877,
+            4877,
+            4877,
+            4877,
+            4877,
+            4877,
+            4877,
+            4877,
+            4877
+          ],
+          "median_tracked_lstat": 4877.0,
+          "tracked_content_reads": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_content_reads": 0.0,
+          "dirwalk_read_dir": [
+            225,
+            225,
+            225,
+            225,
+            225,
+            225,
+            225,
+            225,
+            225,
+            225
+          ],
+          "median_dirwalk_read_dir": 225.0,
+          "median_total_ns": 4010091.5,
+          "warmup": {
+            "open_ns": 254552,
+            "operation_ns": 5357953,
+            "tracked_lstat": 4877,
+            "tracked_content_reads": 0,
+            "dirwalk_read_dir": 225
+          }
+        },
+        "reuse": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r10/git",
+            "status",
+            "reuse",
+            "11"
+          ],
+          "match": true,
+          "open_ns": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_open_ns": 0.0,
+          "operation_ns": [
+            3953648,
+            4538758,
+            4029434,
+            3400978,
+            3297206,
+            3206898,
+            3355000,
+            3673105,
+            3285005,
+            3276614
+          ],
+          "median_operation_ns": 3377989.0,
+          "tracked_lstat": [
+            4877,
+            4877,
+            4877,
+            4877,
+            4877,
+            4877,
+            4877,
+            4877,
+            4877,
+            4877
+          ],
+          "median_tracked_lstat": 4877.0,
+          "tracked_content_reads": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_content_reads": 0.0,
+          "dirwalk_read_dir": [
+            225,
+            225,
+            225,
+            225,
+            225,
+            225,
+            225,
+            225,
+            225,
+            225
+          ],
+          "median_dirwalk_read_dir": 225.0,
+          "median_total_ns": 3377989.0,
+          "warmup": {
+            "open_ns": 0,
+            "operation_ns": 4963399,
+            "tracked_lstat": 4877,
+            "tracked_content_reads": 0,
+            "dirwalk_read_dir": 225
+          }
+        }
+      },
+      "rev": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 41,
+          "stdout_sha256": "acb71cded5c5f10336de9dafc10e97348b28237bff8ab235ddf57fe10db71767",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r5/git",
+            "rev-parse",
+            "HEAD"
+          ],
+          "wall_ns": [
+            771478,
+            873264,
+            707489,
+            661889,
+            660009,
+            670154,
+            731395,
+            685476,
+            681953,
+            844926
+          ],
+          "median_wall_ns": 696482.5
+        },
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r5/git",
+            "rev",
+            "fresh",
+            "11"
+          ],
+          "match": true,
+          "open_ns": [
+            103775,
+            83511,
+            71178,
+            68111,
+            64703,
+            68196,
+            70781,
+            69836,
+            65207,
+            68617
+          ],
+          "median_open_ns": 69226.5,
+          "operation_ns": [
+            7357,
+            5482,
+            5329,
+            5441,
+            5351,
+            5287,
+            5408,
+            5580,
+            5313,
+            5349
+          ],
+          "median_operation_ns": 5379.5,
+          "tracked_lstat": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_lstat": 0.0,
+          "tracked_content_reads": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_content_reads": 0.0,
+          "dirwalk_read_dir": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_dirwalk_read_dir": 0.0,
+          "median_total_ns": 74691.0,
+          "warmup": {
+            "open_ns": 270116,
+            "operation_ns": 14268,
+            "tracked_lstat": 0,
+            "tracked_content_reads": 0,
+            "dirwalk_read_dir": 0
+          }
+        }
+      },
+      "log": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 820,
+          "stdout_sha256": "1acc5b5f6e588d54541c4ddc26d346a401e7185a6295f346c5ccc4f52818f912",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r5/git",
+            "log",
+            "-n",
+            "20",
+            "--format=%H"
+          ],
+          "wall_ns": [
+            1512996,
+            1412462,
+            1534958,
+            1438189,
+            1478965,
+            1392259,
+            1345081,
+            1350706,
+            1535568,
+            1350291
+          ],
+          "median_wall_ns": 1425325.5
+        },
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r5/git",
+            "log",
+            "fresh",
+            "11"
+          ],
+          "match": true,
+          "open_ns": [
+            105778,
+            89545,
+            91079,
+            93827,
+            99500,
+            89130,
+            129706,
+            100759,
+            92093,
+            131999
+          ],
+          "median_open_ns": 96663.5,
+          "operation_ns": [
+            442744,
+            408041,
+            399586,
+            422833,
+            402601,
+            415972,
+            470873,
+            408720,
+            407373,
+            473035
+          ],
+          "median_operation_ns": 412346.0,
+          "tracked_lstat": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_lstat": 0.0,
+          "tracked_content_reads": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_content_reads": 0.0,
+          "dirwalk_read_dir": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_dirwalk_read_dir": 0.0,
+          "median_total_ns": 507290.5,
+          "warmup": {
+            "open_ns": 229464,
+            "operation_ns": 533962,
+            "tracked_lstat": 0,
+            "tracked_content_reads": 0,
+            "dirwalk_read_dir": 0
+          }
+        }
+      },
+      "log-path": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 533,
+          "stdout_sha256": "1df9b362050f772d4f8b330fe3984bcb9b2eb9a950d64664651eeef632a6b088",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r5/git",
+            "log",
+            "-n",
+            "20",
+            "--format=%H",
+            "--",
+            "Documentation/git-am.adoc"
+          ],
+          "wall_ns": [
+            345668308,
+            338271809,
+            341621815,
+            336181580,
+            341525265,
+            342677809,
+            339013203,
+            347445023,
+            350079310,
+            346389967
+          ],
+          "median_wall_ns": 342149812.0
+        },
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r5/git",
+            "log",
+            "fresh",
+            "11",
+            "Documentation/git-am.adoc"
+          ],
+          "match": true,
+          "open_ns": [
+            174985,
+            171343,
+            170475,
+            171886,
+            285570,
+            161048,
+            168800,
+            172520,
+            166001,
+            194915
+          ],
+          "median_open_ns": 171614.5,
+          "operation_ns": [
+            572230486,
+            565509503,
+            566973670,
+            575293594,
+            570528077,
+            560985798,
+            559376388,
+            564494787,
+            560986395,
+            562601858
+          ],
+          "median_operation_ns": 565002145.0,
+          "tracked_lstat": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_lstat": 0.0,
+          "tracked_content_reads": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_content_reads": 0.0,
+          "dirwalk_read_dir": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_dirwalk_read_dir": 0.0,
+          "median_total_ns": 565174076.5,
+          "warmup": {
+            "open_ns": 253169,
+            "operation_ns": 572817899,
+            "tracked_lstat": 0,
+            "tracked_content_reads": 0,
+            "dirwalk_read_dir": 0
+          }
+        }
+      },
+      "diff": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 2304,
+          "stdout_sha256": "4e641c2a346dfbe2a73a4983a68627b27051335a2eb20b47e69bc519e52d7366",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r5/git",
+            "diff",
+            "--no-renames",
+            "--name-status",
+            "-z",
+            "HEAD~50..HEAD"
+          ],
+          "wall_ns": [
+            3044257,
+            2960188,
+            3103051,
+            3039180,
+            3599379,
+            2912703,
+            2797662,
+            3008116,
+            2891606,
+            2856097
+          ],
+          "median_wall_ns": 2984152.0
+        },
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r5/git",
+            "diff",
+            "fresh",
+            "11"
+          ],
+          "match": true,
+          "open_ns": [
+            114792,
+            101889,
+            102663,
+            109355,
+            107737,
+            110257,
+            106304,
+            110297,
+            112843,
+            99299
+          ],
+          "median_open_ns": 108546.0,
+          "operation_ns": [
+            1756487,
+            1737024,
+            1837345,
+            1756001,
+            1838444,
+            1751763,
+            1949899,
+            1642280,
+            1604372,
+            1561350
+          ],
+          "median_operation_ns": 1753882.0,
+          "tracked_lstat": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_lstat": 0.0,
+          "tracked_content_reads": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_content_reads": 0.0,
+          "dirwalk_read_dir": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_dirwalk_read_dir": 0.0,
+          "median_total_ns": 1863688.0,
+          "warmup": {
+            "open_ns": 235337,
+            "operation_ns": 2338202,
+            "tracked_lstat": 0,
+            "tracked_content_reads": 0,
+            "dirwalk_read_dir": 0
+          }
+        }
+      },
+      "diff-renames": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 2304,
+          "stdout_sha256": "4e641c2a346dfbe2a73a4983a68627b27051335a2eb20b47e69bc519e52d7366",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r5/git",
+            "diff",
+            "--name-status",
+            "-z",
+            "HEAD~50..HEAD"
+          ],
+          "wall_ns": [
+            2931010,
+            2851660,
+            2852673,
+            2891482,
+            3058805,
+            3202917,
+            3259783,
+            2918093,
+            2813494,
+            2836744
+          ],
+          "median_wall_ns": 2904787.5
+        },
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r5/git",
+            "diff-renames",
+            "fresh",
+            "11"
+          ],
+          "match": true,
+          "open_ns": [
+            113837,
+            108353,
+            100143,
+            107090,
+            115451,
+            105982,
+            104830,
+            103372,
+            98632,
+            98002
+          ],
+          "median_open_ns": 105406.0,
+          "operation_ns": [
+            2037145,
+            1628924,
+            1646278,
+            1724533,
+            1753033,
+            1671519,
+            1584674,
+            1566556,
+            1566095,
+            1601636
+          ],
+          "median_operation_ns": 1637601.0,
+          "tracked_lstat": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_lstat": 0.0,
+          "tracked_content_reads": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_content_reads": 0.0,
+          "dirwalk_read_dir": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_dirwalk_read_dir": 0.0,
+          "median_total_ns": 1741849.0,
+          "warmup": {
+            "open_ns": 227744,
+            "operation_ns": 1995525,
+            "tracked_lstat": 0,
+            "tracked_content_reads": 0,
+            "dirwalk_read_dir": 0
+          }
+        }
+      },
+      "open": {
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r5/git",
+            "open",
+            "fresh",
+            "11"
+          ],
+          "match": true,
+          "open_ns": [
+            81833,
+            70973,
+            69394,
+            69686,
+            67260,
+            70823,
+            70467,
+            70122,
+            69041,
+            80221
+          ],
+          "median_open_ns": 70294.5,
+          "operation_ns": [
+            74,
+            76,
+            73,
+            72,
+            76,
+            77,
+            80,
+            68,
+            71,
+            67
+          ],
+          "median_operation_ns": 73.5,
+          "tracked_lstat": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_lstat": 0.0,
+          "tracked_content_reads": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_content_reads": 0.0,
+          "dirwalk_read_dir": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_dirwalk_read_dir": 0.0,
+          "median_total_ns": 70368.5,
+          "warmup": {
+            "open_ns": 201561,
+            "operation_ns": 115,
+            "tracked_lstat": 0,
+            "tracked_content_reads": 0,
+            "dirwalk_read_dir": 0
+          }
+        }
+      }
+    },
+    "cargo": {
+      "status-clean": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 125,
+          "stdout_sha256": "7e609e0bcfb36d251fc0258f451e3775c0086eef4afeca6c360ad551451e8ef7",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r10/cargo",
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "core.untrackedCache=false",
+            "status",
+            "--porcelain=v2",
+            "-b"
+          ],
+          "wall_ns": [
+            8235304,
+            8129873,
+            8401776,
+            8141203,
+            8349232,
+            8337835,
+            8036686,
+            8006114,
+            8279561,
+            7903946
+          ],
+          "median_wall_ns": 8188253.5
+        },
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r10/cargo",
+            "status",
+            "fresh",
+            "11"
+          ],
+          "match": true,
+          "open_ns": [
+            129534,
+            111887,
+            109736,
+            112224,
+            116068,
+            108536,
+            150901,
+            165961,
+            119360,
+            117087
+          ],
+          "median_open_ns": 116577.5,
+          "operation_ns": [
+            6861858,
+            6610499,
+            6454961,
+            6579906,
+            6533798,
+            6841980,
+            7207514,
+            7233341,
+            7331090,
+            6603454
+          ],
+          "median_operation_ns": 6726239.5,
+          "tracked_lstat": [
+            3102,
+            3102,
+            3102,
+            3102,
+            3102,
+            3102,
+            3102,
+            3102,
+            3102,
+            3102
+          ],
+          "median_tracked_lstat": 3102.0,
+          "tracked_content_reads": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_content_reads": 0.0,
+          "dirwalk_read_dir": [
+            1649,
+            1649,
+            1649,
+            1649,
+            1649,
+            1649,
+            1649,
+            1649,
+            1649,
+            1649
+          ],
+          "median_dirwalk_read_dir": 1649.0,
+          "median_total_ns": 6836451.0,
+          "warmup": {
+            "open_ns": 234857,
+            "operation_ns": 7669516,
+            "tracked_lstat": 3102,
+            "tracked_content_reads": 0,
+            "dirwalk_read_dir": 1649
+          }
+        },
+        "reuse": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r10/cargo",
+            "status",
+            "reuse",
+            "11"
+          ],
+          "match": true,
+          "open_ns": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_open_ns": 0.0,
+          "operation_ns": [
+            6082383,
+            6163606,
+            5979275,
+            6365505,
+            6961409,
+            7817492,
+            7768371,
+            6784419,
+            7095504,
+            6623887
+          ],
+          "median_operation_ns": 6704153.0,
+          "tracked_lstat": [
+            3102,
+            3102,
+            3102,
+            3102,
+            3102,
+            3102,
+            3102,
+            3102,
+            3102,
+            3102
+          ],
+          "median_tracked_lstat": 3102.0,
+          "tracked_content_reads": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_content_reads": 0.0,
+          "dirwalk_read_dir": [
+            1649,
+            1649,
+            1649,
+            1649,
+            1649,
+            1649,
+            1649,
+            1649,
+            1649,
+            1649
+          ],
+          "median_dirwalk_read_dir": 1649.0,
+          "median_total_ns": 6704153.0,
+          "warmup": {
+            "open_ns": 0,
+            "operation_ns": 7348828,
+            "tracked_lstat": 3102,
+            "tracked_content_reads": 0,
+            "dirwalk_read_dir": 1649
+          }
+        },
+        "fresh_1_thread": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r10/cargo",
+            "status",
+            "fresh",
+            "11",
+            "1"
+          ],
+          "match": true,
+          "open_ns": [
+            123728,
+            128521,
+            134354,
+            147737,
+            148226,
+            121103,
+            130609,
+            111777,
+            132845,
+            120657
+          ],
+          "median_open_ns": 129565.0,
+          "operation_ns": [
+            6974090,
+            6972522,
+            7395692,
+            7195413,
+            7105868,
+            6963785,
+            6748453,
+            6678053,
+            6770009,
+            7545873
+          ],
+          "median_operation_ns": 6973306.0,
+          "tracked_lstat": [
+            3102,
+            3102,
+            3102,
+            3102,
+            3102,
+            3102,
+            3102,
+            3102,
+            3102,
+            3102
+          ],
+          "median_tracked_lstat": 3102.0,
+          "tracked_content_reads": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_content_reads": 0.0,
+          "dirwalk_read_dir": [
+            1649,
+            1649,
+            1649,
+            1649,
+            1649,
+            1649,
+            1649,
+            1649,
+            1649,
+            1649
+          ],
+          "median_dirwalk_read_dir": 1649.0,
+          "median_total_ns": 7099430.5,
+          "warmup": {
+            "open_ns": 214792,
+            "operation_ns": 7369806,
+            "tracked_lstat": 3102,
+            "tracked_content_reads": 0,
+            "dirwalk_read_dir": 1649
+          }
+        }
+      },
+      "status-clean-untr": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 125,
+          "stdout_sha256": "7e609e0bcfb36d251fc0258f451e3775c0086eef4afeca6c360ad551451e8ef7",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r10/cargo",
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "core.untrackedCache=true",
+            "status",
+            "--porcelain=v2",
+            "-b"
+          ],
+          "wall_ns": [
+            3438899,
+            3344804,
+            3523396,
+            3570811,
+            3679651,
+            3503450,
+            3753299,
+            3602113,
+            3819337,
+            3520437
+          ],
+          "median_wall_ns": 3547103.5
+        }
+      },
+      "status-clean-fsm": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 125,
+          "stdout_sha256": "7e609e0bcfb36d251fc0258f451e3775c0086eef4afeca6c360ad551451e8ef7",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r10/cargo",
+            "-c",
+            "core.fsmonitor=true",
+            "-c",
+            "core.untrackedCache=false",
+            "status",
+            "--porcelain=v2",
+            "-b"
+          ],
+          "wall_ns": [
+            8978388,
+            9096274,
+            8850042,
+            8867322,
+            8677688,
+            8799689,
+            9002993,
+            9079971,
+            9315392,
+            8839827
+          ],
+          "median_wall_ns": 8922855.0
+        }
+      },
+      "status-clean-fsm-untr": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 125,
+          "stdout_sha256": "7e609e0bcfb36d251fc0258f451e3775c0086eef4afeca6c360ad551451e8ef7",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r10/cargo",
+            "-c",
+            "core.fsmonitor=true",
+            "-c",
+            "core.untrackedCache=true",
+            "status",
+            "--porcelain=v2",
+            "-b"
+          ],
+          "wall_ns": [
+            2775610,
+            2670334,
+            2535807,
+            2862957,
+            3021178,
+            3065370,
+            2955436,
+            2942833,
+            2937424,
+            2984554
+          ],
+          "median_wall_ns": 2940128.5
+        },
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r10/cargo",
+            "status",
+            "fresh",
+            "11"
+          ],
+          "match": true,
+          "open_ns": [
+            143425,
+            139290,
+            138035,
+            152188,
+            135077,
+            148171,
+            148963,
+            158228,
+            152281,
+            153189
+          ],
+          "median_open_ns": 148567.0,
+          "operation_ns": [
+            7890044,
+            7302497,
+            7543135,
+            7360083,
+            7342399,
+            7699820,
+            8254198,
+            7521664,
+            7489865,
+            7529826
+          ],
+          "median_operation_ns": 7525745.0,
+          "tracked_lstat": [
+            3102,
+            3102,
+            3102,
+            3102,
+            3102,
+            3102,
+            3102,
+            3102,
+            3102,
+            3102
+          ],
+          "median_tracked_lstat": 3102.0,
+          "tracked_content_reads": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_content_reads": 0.0,
+          "dirwalk_read_dir": [
+            1649,
+            1649,
+            1649,
+            1649,
+            1649,
+            1649,
+            1649,
+            1649,
+            1649,
+            1649
+          ],
+          "median_dirwalk_read_dir": 1649.0,
+          "median_total_ns": 7680531.0,
+          "warmup": {
+            "open_ns": 232960,
+            "operation_ns": 7982641,
+            "tracked_lstat": 3102,
+            "tracked_content_reads": 0,
+            "dirwalk_read_dir": 1649
+          }
+        },
+        "reuse": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r10/cargo",
+            "status",
+            "reuse",
+            "11"
+          ],
+          "match": true,
+          "open_ns": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_open_ns": 0.0,
+          "operation_ns": [
+            6609027,
+            7304482,
+            6626770,
+            6725635,
+            6560187,
+            6381514,
+            6208571,
+            6143401,
+            6938268,
+            6472732
+          ],
+          "median_operation_ns": 6584607.0,
+          "tracked_lstat": [
+            3102,
+            3102,
+            3102,
+            3102,
+            3102,
+            3102,
+            3102,
+            3102,
+            3102,
+            3102
+          ],
+          "median_tracked_lstat": 3102.0,
+          "tracked_content_reads": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_content_reads": 0.0,
+          "dirwalk_read_dir": [
+            1649,
+            1649,
+            1649,
+            1649,
+            1649,
+            1649,
+            1649,
+            1649,
+            1649,
+            1649
+          ],
+          "median_dirwalk_read_dir": 1649.0,
+          "median_total_ns": 6584607.0,
+          "warmup": {
+            "open_ns": 0,
+            "operation_ns": 7931163,
+            "tracked_lstat": 3102,
+            "tracked_content_reads": 0,
+            "dirwalk_read_dir": 1649
+          }
+        }
+      },
+      "status-dirty": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 248,
+          "stdout_sha256": "f3454f3f7f16198561f2a74f85a6d8a53a15dc1b4ace15a886d212a9166303f5",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r10/cargo",
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "core.untrackedCache=false",
+            "status",
+            "--porcelain=v2",
+            "-b"
+          ],
+          "wall_ns": [
+            8040663,
+            8177349,
+            8026364,
+            8214905,
+            7949149,
+            8062262,
+            8268471,
+            8757756,
+            8732969,
+            8343591
+          ],
+          "median_wall_ns": 8196127.0
+        },
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r10/cargo",
+            "status",
+            "fresh",
+            "11"
+          ],
+          "match": true,
+          "open_ns": [
+            146180,
+            121524,
+            128827,
+            183796,
+            138706,
+            111921,
+            124801,
+            150155,
+            161948,
+            148622
+          ],
+          "median_open_ns": 142443.0,
+          "operation_ns": [
+            7040053,
+            6799063,
+            7066724,
+            6814037,
+            6885101,
+            7384599,
+            7379806,
+            7668744,
+            7370048,
+            7201015
+          ],
+          "median_operation_ns": 7133869.5,
+          "tracked_lstat": [
+            3102,
+            3102,
+            3102,
+            3102,
+            3102,
+            3102,
+            3102,
+            3102,
+            3102,
+            3102
+          ],
+          "median_tracked_lstat": 3102.0,
+          "tracked_content_reads": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_content_reads": 0.0,
+          "dirwalk_read_dir": [
+            1649,
+            1649,
+            1649,
+            1649,
+            1649,
+            1649,
+            1649,
+            1649,
+            1649,
+            1649
+          ],
+          "median_dirwalk_read_dir": 1649.0,
+          "median_total_ns": 7272594.0,
+          "warmup": {
+            "open_ns": 244935,
+            "operation_ns": 7556114,
+            "tracked_lstat": 3102,
+            "tracked_content_reads": 0,
+            "dirwalk_read_dir": 1649
+          }
+        },
+        "reuse": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r10/cargo",
+            "status",
+            "reuse",
+            "11"
+          ],
+          "match": true,
+          "open_ns": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_open_ns": 0.0,
+          "operation_ns": [
+            6857317,
+            7266450,
+            6376728,
+            6212028,
+            6486625,
+            6245208,
+            6225001,
+            6423954,
+            6490281,
+            6554666
+          ],
+          "median_operation_ns": 6455289.5,
+          "tracked_lstat": [
+            3102,
+            3102,
+            3102,
+            3102,
+            3102,
+            3102,
+            3102,
+            3102,
+            3102,
+            3102
+          ],
+          "median_tracked_lstat": 3102.0,
+          "tracked_content_reads": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_content_reads": 0.0,
+          "dirwalk_read_dir": [
+            1649,
+            1649,
+            1649,
+            1649,
+            1649,
+            1649,
+            1649,
+            1649,
+            1649,
+            1649
+          ],
+          "median_dirwalk_read_dir": 1649.0,
+          "median_total_ns": 6455289.5,
+          "warmup": {
+            "open_ns": 0,
+            "operation_ns": 9360448,
+            "tracked_lstat": 3102,
+            "tracked_content_reads": 0,
+            "dirwalk_read_dir": 1649
+          }
+        }
+      },
+      "status-dirty-untr": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 248,
+          "stdout_sha256": "f3454f3f7f16198561f2a74f85a6d8a53a15dc1b4ace15a886d212a9166303f5",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r10/cargo",
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "core.untrackedCache=true",
+            "status",
+            "--porcelain=v2",
+            "-b"
+          ],
+          "wall_ns": [
+            3562754,
+            3661504,
+            4409921,
+            3646468,
+            3587491,
+            3582298,
+            3890899,
+            3767733,
+            3711643,
+            3495570
+          ],
+          "median_wall_ns": 3653986.0
+        }
+      },
+      "status-dirty-fsm": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 248,
+          "stdout_sha256": "f3454f3f7f16198561f2a74f85a6d8a53a15dc1b4ace15a886d212a9166303f5",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r10/cargo",
+            "-c",
+            "core.fsmonitor=true",
+            "-c",
+            "core.untrackedCache=false",
+            "status",
+            "--porcelain=v2",
+            "-b"
+          ],
+          "wall_ns": [
+            9128809,
+            9293116,
+            9227207,
+            8625383,
+            8805058,
+            8501147,
+            8239150,
+            8208839,
+            8148179,
+            8094433
+          ],
+          "median_wall_ns": 8563265.0
+        }
+      },
+      "status-dirty-fsm-untr": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 248,
+          "stdout_sha256": "f3454f3f7f16198561f2a74f85a6d8a53a15dc1b4ace15a886d212a9166303f5",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r10/cargo",
+            "-c",
+            "core.fsmonitor=true",
+            "-c",
+            "core.untrackedCache=true",
+            "status",
+            "--porcelain=v2",
+            "-b"
+          ],
+          "wall_ns": [
+            2651491,
+            2559825,
+            2696011,
+            2543866,
+            2626693,
+            2679382,
+            2533980,
+            2534828,
+            2624504,
+            2488820
+          ],
+          "median_wall_ns": 2592164.5
+        },
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r10/cargo",
+            "status",
+            "fresh",
+            "11"
+          ],
+          "match": true,
+          "open_ns": [
+            138923,
+            149493,
+            119646,
+            119976,
+            133776,
+            113406,
+            116894,
+            112249,
+            120017,
+            108661
+          ],
+          "median_open_ns": 119811.0,
+          "operation_ns": [
+            8506216,
+            7052976,
+            6900223,
+            7088480,
+            7016525,
+            7325268,
+            6863328,
+            6706429,
+            6729489,
+            6813473
+          ],
+          "median_operation_ns": 6958374.0,
+          "tracked_lstat": [
+            3102,
+            3102,
+            3102,
+            3102,
+            3102,
+            3102,
+            3102,
+            3102,
+            3102,
+            3102
+          ],
+          "median_tracked_lstat": 3102.0,
+          "tracked_content_reads": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_content_reads": 0.0,
+          "dirwalk_read_dir": [
+            1649,
+            1649,
+            1649,
+            1649,
+            1649,
+            1649,
+            1649,
+            1649,
+            1649,
+            1649
+          ],
+          "median_dirwalk_read_dir": 1649.0,
+          "median_total_ns": 7085085.0,
+          "warmup": {
+            "open_ns": 253395,
+            "operation_ns": 7928633,
+            "tracked_lstat": 3102,
+            "tracked_content_reads": 0,
+            "dirwalk_read_dir": 1649
+          }
+        },
+        "reuse": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r10/cargo",
+            "status",
+            "reuse",
+            "11"
+          ],
+          "match": true,
+          "open_ns": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_open_ns": 0.0,
+          "operation_ns": [
+            6222012,
+            6034278,
+            5968418,
+            6096034,
+            6630946,
+            6070415,
+            6008145,
+            6061359,
+            6241909,
+            6057140
+          ],
+          "median_operation_ns": 6065887.0,
+          "tracked_lstat": [
+            3102,
+            3102,
+            3102,
+            3102,
+            3102,
+            3102,
+            3102,
+            3102,
+            3102,
+            3102
+          ],
+          "median_tracked_lstat": 3102.0,
+          "tracked_content_reads": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_content_reads": 0.0,
+          "dirwalk_read_dir": [
+            1649,
+            1649,
+            1649,
+            1649,
+            1649,
+            1649,
+            1649,
+            1649,
+            1649,
+            1649
+          ],
+          "median_dirwalk_read_dir": 1649.0,
+          "median_total_ns": 6065887.0,
+          "warmup": {
+            "open_ns": 0,
+            "operation_ns": 7602269,
+            "tracked_lstat": 3102,
+            "tracked_content_reads": 0,
+            "dirwalk_read_dir": 1649
+          }
+        }
+      },
+      "rev": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 41,
+          "stdout_sha256": "61185fe5d0c3df7bf0062170dc11cd57a6a4d7c67d3ffd8c73e2c566c4708ba2",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r5/cargo",
+            "rev-parse",
+            "HEAD"
+          ],
+          "wall_ns": [
+            838305,
+            727740,
+            748970,
+            740361,
+            859501,
+            699051,
+            726567,
+            669357,
+            672001,
+            664733
+          ],
+          "median_wall_ns": 727153.5
+        },
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r5/cargo",
+            "rev",
+            "fresh",
+            "11"
+          ],
+          "match": true,
+          "open_ns": [
+            101195,
+            68655,
+            66585,
+            65931,
+            66626,
+            64904,
+            64479,
+            63526,
+            73300,
+            73462
+          ],
+          "median_open_ns": 66605.5,
+          "operation_ns": [
+            8249,
+            5047,
+            5194,
+            5170,
+            5185,
+            5076,
+            6048,
+            4995,
+            5374,
+            5698
+          ],
+          "median_operation_ns": 5189.5,
+          "tracked_lstat": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_lstat": 0.0,
+          "tracked_content_reads": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_content_reads": 0.0,
+          "dirwalk_read_dir": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_dirwalk_read_dir": 0.0,
+          "median_total_ns": 71795.0,
+          "warmup": {
+            "open_ns": 262719,
+            "operation_ns": 14582,
+            "tracked_lstat": 0,
+            "tracked_content_reads": 0,
+            "dirwalk_read_dir": 0
+          }
+        }
+      },
+      "log": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 820,
+          "stdout_sha256": "a6733c0bccd3b4e0d1fe064662a7e69c6166410446386228c9cf46bc32aa31dd",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r5/cargo",
+            "log",
+            "-n",
+            "20",
+            "--format=%H"
+          ],
+          "wall_ns": [
+            1185666,
+            1142878,
+            1173464,
+            1144213,
+            1125080,
+            1085806,
+            1137474,
+            1113092,
+            1103996,
+            1104760
+          ],
+          "median_wall_ns": 1131277.0
+        },
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r5/cargo",
+            "log",
+            "fresh",
+            "11"
+          ],
+          "match": true,
+          "open_ns": [
+            97756,
+            93564,
+            83280,
+            97578,
+            107081,
+            97754,
+            99472,
+            82505,
+            80096,
+            82099
+          ],
+          "median_open_ns": 95571.0,
+          "operation_ns": [
+            360967,
+            350624,
+            343348,
+            382404,
+            400535,
+            374376,
+            362166,
+            353621,
+            347363,
+            348970
+          ],
+          "median_operation_ns": 357294.0,
+          "tracked_lstat": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_lstat": 0.0,
+          "tracked_content_reads": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_content_reads": 0.0,
+          "dirwalk_read_dir": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_dirwalk_read_dir": 0.0,
+          "median_total_ns": 451455.5,
+          "warmup": {
+            "open_ns": 224562,
+            "operation_ns": 449460,
+            "tracked_lstat": 0,
+            "tracked_content_reads": 0,
+            "dirwalk_read_dir": 0
+          }
+        }
+      },
+      "log-path": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 164,
+          "stdout_sha256": "b0c2a623cf883d01889b59d1d819a7a8e0d33aa553f44112f4aa0f574bfa7ffa",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r5/cargo",
+            "log",
+            "-n",
+            "20",
+            "--format=%H",
+            "--",
+            "doc/book/src/faq.md"
+          ],
+          "wall_ns": [
+            69916306,
+            67683922,
+            69500782,
+            68513247,
+            69200903,
+            69452141,
+            67954269,
+            68656931,
+            68335018,
+            68160939
+          ],
+          "median_wall_ns": 68585089.0
+        },
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r5/cargo",
+            "log",
+            "fresh",
+            "11",
+            "doc/book/src/faq.md"
+          ],
+          "match": true,
+          "open_ns": [
+            150613,
+            162415,
+            152005,
+            155119,
+            161422,
+            200555,
+            151817,
+            158057,
+            156693,
+            153609
+          ],
+          "median_open_ns": 155906.0,
+          "operation_ns": [
+            70739949,
+            68625898,
+            69142447,
+            69281217,
+            68720217,
+            68885385,
+            69760242,
+            68015260,
+            69582629,
+            70398223
+          ],
+          "median_operation_ns": 69211832.0,
+          "tracked_lstat": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_lstat": 0.0,
+          "tracked_content_reads": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_content_reads": 0.0,
+          "dirwalk_read_dir": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_dirwalk_read_dir": 0.0,
+          "median_total_ns": 69365394.0,
+          "warmup": {
+            "open_ns": 247841,
+            "operation_ns": 68910769,
+            "tracked_lstat": 0,
+            "tracked_content_reads": 0,
+            "dirwalk_read_dir": 0
+          }
+        }
+      },
+      "diff": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 8223,
+          "stdout_sha256": "583cf9afcd3d3d92a32caf1560bbbae37489b19b006be54960dd4e4db95c7f08",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r5/cargo",
+            "diff",
+            "--no-renames",
+            "--name-status",
+            "-z",
+            "HEAD~50..HEAD"
+          ],
+          "wall_ns": [
+            2059503,
+            2009659,
+            2051805,
+            2035186,
+            1958210,
+            1994153,
+            1951673,
+            2029586,
+            1959383,
+            1978406
+          ],
+          "median_wall_ns": 2001906.0
+        },
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r5/cargo",
+            "diff",
+            "fresh",
+            "11"
+          ],
+          "match": true,
+          "open_ns": [
+            108078,
+            102348,
+            98936,
+            94912,
+            94776,
+            94786,
+            94663,
+            94306,
+            101631,
+            101967
+          ],
+          "median_open_ns": 96924.0,
+          "operation_ns": [
+            1731470,
+            1437930,
+            1429592,
+            1399512,
+            1365055,
+            1437880,
+            1350929,
+            1485649,
+            1469428,
+            1527059
+          ],
+          "median_operation_ns": 1437905.0,
+          "tracked_lstat": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_lstat": 0.0,
+          "tracked_content_reads": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_content_reads": 0.0,
+          "dirwalk_read_dir": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_dirwalk_read_dir": 0.0,
+          "median_total_ns": 1536472.0,
+          "warmup": {
+            "open_ns": 245134,
+            "operation_ns": 1972897,
+            "tracked_lstat": 0,
+            "tracked_content_reads": 0,
+            "dirwalk_read_dir": 0
+          }
+        }
+      },
+      "diff-renames": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 8223,
+          "stdout_sha256": "583cf9afcd3d3d92a32caf1560bbbae37489b19b006be54960dd4e4db95c7f08",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r5/cargo",
+            "diff",
+            "--name-status",
+            "-z",
+            "HEAD~50..HEAD"
+          ],
+          "wall_ns": [
+            2879600,
+            2804910,
+            2928367,
+            2977077,
+            2873480,
+            3994278,
+            3212727,
+            3207763,
+            3377168,
+            3045523
+          ],
+          "median_wall_ns": 3011300.0
+        },
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r5/cargo",
+            "diff-renames",
+            "fresh",
+            "11"
+          ],
+          "match": true,
+          "open_ns": [
+            120972,
+            108606,
+            100161,
+            134359,
+            114905,
+            117921,
+            122624,
+            118745,
+            106084,
+            99726
+          ],
+          "median_open_ns": 116413.0,
+          "operation_ns": [
+            2074955,
+            1942101,
+            2141816,
+            2010515,
+            2038160,
+            2364314,
+            2398918,
+            2068250,
+            1972473,
+            1981402
+          ],
+          "median_operation_ns": 2053205.0,
+          "tracked_lstat": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_lstat": 0.0,
+          "tracked_content_reads": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_content_reads": 0.0,
+          "dirwalk_read_dir": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_dirwalk_read_dir": 0.0,
+          "median_total_ns": 2170030.0,
+          "warmup": {
+            "open_ns": 279933,
+            "operation_ns": 2610111,
+            "tracked_lstat": 0,
+            "tracked_content_reads": 0,
+            "dirwalk_read_dir": 0
+          }
+        }
+      },
+      "open": {
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r5/cargo",
+            "open",
+            "fresh",
+            "11"
+          ],
+          "match": true,
+          "open_ns": [
+            67839,
+            55025,
+            53319,
+            50084,
+            48393,
+            49321,
+            49416,
+            51234,
+            47444,
+            47316
+          ],
+          "median_open_ns": 49750.0,
+          "operation_ns": [
+            25,
+            24,
+            27,
+            22,
+            21,
+            22,
+            21,
+            21,
+            21,
+            21
+          ],
+          "median_operation_ns": 21.5,
+          "tracked_lstat": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_lstat": 0.0,
+          "tracked_content_reads": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_tracked_content_reads": 0.0,
+          "dirwalk_read_dir": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "median_dirwalk_read_dir": 0.0,
+          "median_total_ns": 49771.5,
+          "warmup": {
+            "open_ns": 192441,
+            "operation_ns": 117,
+            "tracked_lstat": 0,
+            "tracked_content_reads": 0,
+            "dirwalk_read_dir": 0
+          }
+        }
+      }
+    }
+  }
+}
