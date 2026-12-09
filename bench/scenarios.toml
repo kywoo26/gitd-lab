@@ -1,0 +1,19 @@
+[[scenario]]
+name = "status"
+args = ["status", "--porcelain=v2", "-b"]
+
+[[scenario]]
+name = "rev-parse"
+args = ["rev-parse", "HEAD"]
+
+[[scenario]]
+name = "log"
+args = ["log", "-n", "20", "--format=%H%x09%s"]
+
+[[scenario]]
+name = "diff"
+args = ["diff", "--name-status", "HEAD~5"]
+
+[[scenario]]
+name = "submodule"
+args = ["submodule", "status"]
