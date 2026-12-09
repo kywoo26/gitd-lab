@@ -1,0 +1,5811 @@
+{
+  "metadata": {
+    "git": "git version 2.56.0\ncpu: x86_64\nno commit associated with this build\nsizeof-long: 8\nsizeof-size_t: 8\nshell-path: /bin/sh\nrust: enabled\nfeature: fsmonitor--daemon\ngettext: enabled\nlibcurl: 8.18.0\nzlib: 1.3.1\nSHA-1: SHA1_DC\nSHA-256: SHA256_BLK\ndefault-ref-format: files\ndefault-hash: sha1\n",
+    "linux": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+    "logical_cpus": 20,
+    "cpu_model": "Intel(R) Core(TM) i7-14700K",
+    "strace": "strace -- version 6.19",
+    "build": "cargo build --release --manifest-path .scratch/r10/probe/Cargo.toml",
+    "gix": "0.91.0",
+    "shell": "zsh",
+    "rounds": 10,
+    "env": {
+      "GIT_CONFIG_NOSYSTEM": "1",
+      "GIT_CONFIG_GLOBAL": "/dev/null",
+      "LC_ALL": "C",
+      "GIT_OPTIONAL_LOCKS": "0"
+    },
+    "repositories": {
+      "rust": {
+        "head": "dc658f12508b07c607491bf9f8c9e63f441c6832",
+        "shallow": "false",
+        "base": "/home/kyw/github/git-daemon/.scratch/r5/rust",
+        "status_copy": "/home/kyw/github/git-daemon/.scratch/r10/rust",
+        "initialized_submodules": 10,
+        "index_extensions_before": "FSMN=false UNTR=false",
+        "daemon_status": "fsmonitor-daemon is watching '/home/kyw/github/git-daemon/.scratch/r10/rust'",
+        "index_extensions_after": "FSMN=true UNTR=true",
+        "ipc_null_token": [
+          "builtin:0.1364010.20261209T200937.774455Z:0",
+          "/"
+        ],
+        "ipc_warm": [
+          "builtin:0.1364010.20261209T200937.774455Z:0"
+        ],
+        "ipc_after_edit": [
+          "builtin:0.1364010.20261209T200937.774455Z:1",
+          "README.md"
+        ],
+        "pack_files": [
+          "pack-bc4354ffb2f9b85d49acfc25e751abc0c2a91938.pack"
+        ],
+        "multi_pack_index_present": false,
+        "commit_graph_present": false,
+        "split_commit_graph_present": false
+      },
+      "git": {
+        "head": "dbf0ae4b031f87a2770f0f1c1d9c7db24354236f",
+        "shallow": "false",
+        "base": "/home/kyw/github/git-daemon/.scratch/r5/git",
+        "status_copy": "/home/kyw/github/git-daemon/.scratch/r10/git",
+        "initialized_submodules": 0,
+        "index_extensions_before": "FSMN=false UNTR=false",
+        "daemon_status": "fsmonitor-daemon is watching '/home/kyw/github/git-daemon/.scratch/r10/git'",
+        "index_extensions_after": "FSMN=true UNTR=true",
+        "ipc_null_token": [
+          "builtin:0.1380267.20261209T201056.886491Z:0",
+          "/"
+        ],
+        "ipc_warm": [
+          "builtin:0.1380267.20261209T201056.886491Z:0"
+        ],
+        "ipc_after_edit": [
+          "builtin:0.1380267.20261209T201056.886491Z:1",
+          "README.md"
+        ],
+        "pack_files": [
+          "pack-ab8e22cc19e9fdfe8e169af1185eee3ea9047096.pack"
+        ],
+        "multi_pack_index_present": false,
+        "commit_graph_present": false,
+        "split_commit_graph_present": false
+      },
+      "cargo": {
+        "head": "d3fb0863100f26c643d2cc19b3ad8db84c66a7e8",
+        "shallow": "false",
+        "base": "/home/kyw/github/git-daemon/.scratch/r5/cargo",
+        "status_copy": "/home/kyw/github/git-daemon/.scratch/r10/cargo",
+        "initialized_submodules": 0,
+        "index_extensions_before": "FSMN=false UNTR=false",
+        "daemon_status": "fsmonitor-daemon is watching '/home/kyw/github/git-daemon/.scratch/r10/cargo'",
+        "index_extensions_after": "FSMN=true UNTR=true",
+        "ipc_null_token": [
+          "builtin:0.1381346.20261209T201102.262338Z:0",
+          "/"
+        ],
+        "ipc_warm": [
+          "builtin:0.1381346.20261209T201102.262338Z:0"
+        ],
+        "ipc_after_edit": [
+          "builtin:0.1381346.20261209T201102.262338Z:1",
+          "README.md"
+        ],
+        "pack_files": [
+          "pack-27e627052e2a933cde635c21bde679a7f6f45e83.pack"
+        ],
+        "multi_pack_index_present": false,
+        "commit_graph_present": false,
+        "split_commit_graph_present": false
+      }
+    }
+  },
+  "results": {
+    "rust": {
+      "status-clean": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 121,
+          "stdout_sha256": "143140a995e6ec2567687b756db7110a87ed26949eccacb2f9d9370b273ee453",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r10/rust",
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "core.untrackedCache=false",
+            "status",
+            "--porcelain=v2",
+            "-b"
+          ],
+          "syscalls": {
+            "newfstatat": {
+              "calls": 101588,
+              "errors": 513
+            },
+            "getdents64": {
+              "calls": 23641,
+              "errors": 0
+            },
+            "openat": {
+              "calls": 16709,
+              "errors": 4353
+            },
+            "fstat": {
+              "calls": 12272,
+              "errors": 0
+            },
+            "access": {
+              "calls": 314,
+              "errors": 53
+            },
+            "execve": {
+              "calls": 11,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 86,
+              "errors": 0
+            },
+            "chdir": {
+              "calls": 52,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 16709,
+            "stat": 113860,
+            "access": 314,
+            "dirents": 23641
+          }
+        },
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r10/rust",
+            "status",
+            "fresh",
+            "1"
+          ],
+          "syscalls": {
+            "newfstatat": {
+              "calls": 87491,
+              "errors": 0
+            },
+            "statx": {
+              "calls": 14838,
+              "errors": 74
+            },
+            "getdents64": {
+              "calls": 23657,
+              "errors": 0
+            },
+            "openat": {
+              "calls": 12264,
+              "errors": 111
+            },
+            "fstat": {
+              "calls": 11827,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 23,
+              "errors": 0
+            },
+            "readlink": {
+              "calls": 11,
+              "errors": 0
+            },
+            "access": {
+              "calls": 1,
+              "errors": 1
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 12264,
+            "stat": 114156,
+            "access": 1,
+            "dirents": 23657
+          }
+        },
+        "reuse_once": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r10/rust",
+            "status",
+            "reuse",
+            "1"
+          ],
+          "syscalls": {
+            "newfstatat": {
+              "calls": 87491,
+              "errors": 0
+            },
+            "statx": {
+              "calls": 14836,
+              "errors": 74
+            },
+            "getdents64": {
+              "calls": 23657,
+              "errors": 0
+            },
+            "openat": {
+              "calls": 12264,
+              "errors": 111
+            },
+            "fstat": {
+              "calls": 11827,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 23,
+              "errors": 0
+            },
+            "readlink": {
+              "calls": 11,
+              "errors": 0
+            },
+            "access": {
+              "calls": 1,
+              "errors": 1
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 12264,
+            "stat": 114154,
+            "access": 1,
+            "dirents": 23657
+          }
+        },
+        "reuse_twice": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r10/rust",
+            "status",
+            "reuse",
+            "2"
+          ],
+          "syscalls": {
+            "newfstatat": {
+              "calls": 174982,
+              "errors": 0
+            },
+            "statx": {
+              "calls": 29602,
+              "errors": 146
+            },
+            "getdents64": {
+              "calls": 47310,
+              "errors": 0
+            },
+            "openat": {
+              "calls": 24503,
+              "errors": 217
+            },
+            "fstat": {
+              "calls": 23648,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 44,
+              "errors": 0
+            },
+            "readlink": {
+              "calls": 21,
+              "errors": 0
+            },
+            "access": {
+              "calls": 1,
+              "errors": 1
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 24503,
+            "stat": 228232,
+            "access": 1,
+            "dirents": 47310
+          }
+        },
+        "reuse_marginal_groups": {
+          "open": 12239,
+          "stat": 114078,
+          "access": 0,
+          "dirents": 23653
+        },
+        "fresh_1_thread": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r10/rust",
+            "status",
+            "fresh",
+            "1",
+            "1"
+          ],
+          "syscalls": {
+            "newfstatat": {
+              "calls": 87491,
+              "errors": 0
+            },
+            "statx": {
+              "calls": 14637,
+              "errors": 74
+            },
+            "getdents64": {
+              "calls": 23657,
+              "errors": 0
+            },
+            "openat": {
+              "calls": 12261,
+              "errors": 111
+            },
+            "fstat": {
+              "calls": 11827,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 23,
+              "errors": 0
+            },
+            "readlink": {
+              "calls": 11,
+              "errors": 0
+            },
+            "access": {
+              "calls": 1,
+              "errors": 1
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 12261,
+            "stat": 113955,
+            "access": 1,
+            "dirents": 23657
+          }
+        }
+      },
+      "status-clean-untr": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 121,
+          "stdout_sha256": "143140a995e6ec2567687b756db7110a87ed26949eccacb2f9d9370b273ee453",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r10/rust",
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "core.untrackedCache=true",
+            "status",
+            "--porcelain=v2",
+            "-b"
+          ],
+          "syscalls": {
+            "newfstatat": {
+              "calls": 113381,
+              "errors": 513
+            },
+            "openat": {
+              "calls": 774,
+              "errors": 197
+            },
+            "fstat": {
+              "calls": 507,
+              "errors": 0
+            },
+            "access": {
+              "calls": 314,
+              "errors": 53
+            },
+            "execve": {
+              "calls": 11,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 86,
+              "errors": 0
+            },
+            "getdents64": {
+              "calls": 44,
+              "errors": 0
+            },
+            "chdir": {
+              "calls": 52,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 774,
+            "stat": 113888,
+            "access": 314,
+            "dirents": 44
+          }
+        }
+      },
+      "status-clean-fsm": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 121,
+          "stdout_sha256": "143140a995e6ec2567687b756db7110a87ed26949eccacb2f9d9370b273ee453",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r10/rust",
+            "-c",
+            "core.fsmonitor=true",
+            "-c",
+            "core.untrackedCache=false",
+            "status",
+            "--porcelain=v2",
+            "-b"
+          ],
+          "syscalls": {
+            "getdents64": {
+              "calls": 23641,
+              "errors": 0
+            },
+            "openat": {
+              "calls": 16740,
+              "errors": 4353
+            },
+            "fstat": {
+              "calls": 12338,
+              "errors": 0
+            },
+            "newfstatat": {
+              "calls": 2114,
+              "errors": 513
+            },
+            "access": {
+              "calls": 314,
+              "errors": 53
+            },
+            "execve": {
+              "calls": 11,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 86,
+              "errors": 0
+            },
+            "statfs": {
+              "calls": 33,
+              "errors": 0
+            },
+            "chdir": {
+              "calls": 52,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 16740,
+            "stat": 14452,
+            "access": 314,
+            "dirents": 23641
+          }
+        }
+      },
+      "status-clean-fsm-untr": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 121,
+          "stdout_sha256": "143140a995e6ec2567687b756db7110a87ed26949eccacb2f9d9370b273ee453",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r10/rust",
+            "-c",
+            "core.fsmonitor=true",
+            "-c",
+            "core.untrackedCache=true",
+            "status",
+            "--porcelain=v2",
+            "-b"
+          ],
+          "syscalls": {
+            "newfstatat": {
+              "calls": 2114,
+              "errors": 513
+            },
+            "openat": {
+              "calls": 805,
+              "errors": 197
+            },
+            "fstat": {
+              "calls": 573,
+              "errors": 0
+            },
+            "access": {
+              "calls": 314,
+              "errors": 53
+            },
+            "execve": {
+              "calls": 11,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 86,
+              "errors": 0
+            },
+            "getdents64": {
+              "calls": 44,
+              "errors": 0
+            },
+            "statfs": {
+              "calls": 33,
+              "errors": 0
+            },
+            "chdir": {
+              "calls": 52,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 805,
+            "stat": 2687,
+            "access": 314,
+            "dirents": 44
+          }
+        },
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r10/rust",
+            "status",
+            "fresh",
+            "1"
+          ],
+          "syscalls": {
+            "newfstatat": {
+              "calls": 87491,
+              "errors": 0
+            },
+            "statx": {
+              "calls": 14823,
+              "errors": 74
+            },
+            "getdents64": {
+              "calls": 23657,
+              "errors": 0
+            },
+            "openat": {
+              "calls": 12264,
+              "errors": 111
+            },
+            "fstat": {
+              "calls": 11827,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 23,
+              "errors": 0
+            },
+            "readlink": {
+              "calls": 11,
+              "errors": 0
+            },
+            "access": {
+              "calls": 1,
+              "errors": 1
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 12264,
+            "stat": 114141,
+            "access": 1,
+            "dirents": 23657
+          }
+        }
+      },
+      "status-dirty": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 244,
+          "stdout_sha256": "1d00b7672263116d5b01109974be83955b2a56f12db420d34bdcc2ce2b06d5ff",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r10/rust",
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "core.untrackedCache=false",
+            "status",
+            "--porcelain=v2",
+            "-b"
+          ],
+          "syscalls": {
+            "newfstatat": {
+              "calls": 101590,
+              "errors": 513
+            },
+            "getdents64": {
+              "calls": 23641,
+              "errors": 0
+            },
+            "openat": {
+              "calls": 16709,
+              "errors": 4353
+            },
+            "fstat": {
+              "calls": 12272,
+              "errors": 0
+            },
+            "access": {
+              "calls": 314,
+              "errors": 53
+            },
+            "execve": {
+              "calls": 11,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 86,
+              "errors": 0
+            },
+            "chdir": {
+              "calls": 52,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 16709,
+            "stat": 113862,
+            "access": 314,
+            "dirents": 23641
+          }
+        },
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r10/rust",
+            "status",
+            "fresh",
+            "1"
+          ],
+          "syscalls": {
+            "newfstatat": {
+              "calls": 87491,
+              "errors": 0
+            },
+            "statx": {
+              "calls": 14861,
+              "errors": 74
+            },
+            "getdents64": {
+              "calls": 23657,
+              "errors": 0
+            },
+            "openat": {
+              "calls": 12264,
+              "errors": 111
+            },
+            "fstat": {
+              "calls": 11827,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 23,
+              "errors": 0
+            },
+            "readlink": {
+              "calls": 11,
+              "errors": 0
+            },
+            "access": {
+              "calls": 1,
+              "errors": 1
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 12264,
+            "stat": 114179,
+            "access": 1,
+            "dirents": 23657
+          }
+        },
+        "reuse_once": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r10/rust",
+            "status",
+            "reuse",
+            "1"
+          ],
+          "syscalls": {
+            "newfstatat": {
+              "calls": 87491,
+              "errors": 0
+            },
+            "statx": {
+              "calls": 14823,
+              "errors": 74
+            },
+            "getdents64": {
+              "calls": 23657,
+              "errors": 0
+            },
+            "openat": {
+              "calls": 12264,
+              "errors": 111
+            },
+            "fstat": {
+              "calls": 11827,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 23,
+              "errors": 0
+            },
+            "readlink": {
+              "calls": 11,
+              "errors": 0
+            },
+            "access": {
+              "calls": 1,
+              "errors": 1
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 12264,
+            "stat": 114141,
+            "access": 1,
+            "dirents": 23657
+          }
+        },
+        "reuse_twice": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r10/rust",
+            "status",
+            "reuse",
+            "2"
+          ],
+          "syscalls": {
+            "newfstatat": {
+              "calls": 174982,
+              "errors": 0
+            },
+            "statx": {
+              "calls": 29591,
+              "errors": 146
+            },
+            "getdents64": {
+              "calls": 47310,
+              "errors": 0
+            },
+            "openat": {
+              "calls": 24503,
+              "errors": 217
+            },
+            "fstat": {
+              "calls": 23648,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 44,
+              "errors": 0
+            },
+            "readlink": {
+              "calls": 21,
+              "errors": 0
+            },
+            "access": {
+              "calls": 1,
+              "errors": 1
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 24503,
+            "stat": 228221,
+            "access": 1,
+            "dirents": 47310
+          }
+        },
+        "reuse_marginal_groups": {
+          "open": 12239,
+          "stat": 114080,
+          "access": 0,
+          "dirents": 23653
+        }
+      },
+      "status-dirty-untr": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 244,
+          "stdout_sha256": "1d00b7672263116d5b01109974be83955b2a56f12db420d34bdcc2ce2b06d5ff",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r10/rust",
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "core.untrackedCache=true",
+            "status",
+            "--porcelain=v2",
+            "-b"
+          ],
+          "syscalls": {
+            "newfstatat": {
+              "calls": 113383,
+              "errors": 513
+            },
+            "openat": {
+              "calls": 774,
+              "errors": 197
+            },
+            "fstat": {
+              "calls": 507,
+              "errors": 0
+            },
+            "access": {
+              "calls": 314,
+              "errors": 53
+            },
+            "execve": {
+              "calls": 11,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 86,
+              "errors": 0
+            },
+            "getdents64": {
+              "calls": 44,
+              "errors": 0
+            },
+            "chdir": {
+              "calls": 52,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 774,
+            "stat": 113890,
+            "access": 314,
+            "dirents": 44
+          }
+        }
+      },
+      "status-dirty-fsm": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 244,
+          "stdout_sha256": "1d00b7672263116d5b01109974be83955b2a56f12db420d34bdcc2ce2b06d5ff",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r10/rust",
+            "-c",
+            "core.fsmonitor=true",
+            "-c",
+            "core.untrackedCache=false",
+            "status",
+            "--porcelain=v2",
+            "-b"
+          ],
+          "syscalls": {
+            "getdents64": {
+              "calls": 23641,
+              "errors": 0
+            },
+            "openat": {
+              "calls": 16740,
+              "errors": 4353
+            },
+            "fstat": {
+              "calls": 12338,
+              "errors": 0
+            },
+            "newfstatat": {
+              "calls": 2117,
+              "errors": 513
+            },
+            "access": {
+              "calls": 314,
+              "errors": 53
+            },
+            "getcwd": {
+              "calls": 86,
+              "errors": 0
+            },
+            "execve": {
+              "calls": 11,
+              "errors": 0
+            },
+            "statfs": {
+              "calls": 33,
+              "errors": 0
+            },
+            "chdir": {
+              "calls": 52,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 16740,
+            "stat": 14455,
+            "access": 314,
+            "dirents": 23641
+          }
+        }
+      },
+      "status-dirty-fsm-untr": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 244,
+          "stdout_sha256": "1d00b7672263116d5b01109974be83955b2a56f12db420d34bdcc2ce2b06d5ff",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r10/rust",
+            "-c",
+            "core.fsmonitor=true",
+            "-c",
+            "core.untrackedCache=true",
+            "status",
+            "--porcelain=v2",
+            "-b"
+          ],
+          "syscalls": {
+            "newfstatat": {
+              "calls": 2117,
+              "errors": 513
+            },
+            "openat": {
+              "calls": 805,
+              "errors": 197
+            },
+            "fstat": {
+              "calls": 573,
+              "errors": 0
+            },
+            "access": {
+              "calls": 314,
+              "errors": 53
+            },
+            "execve": {
+              "calls": 11,
+              "errors": 0
+            },
+            "getdents64": {
+              "calls": 44,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 86,
+              "errors": 0
+            },
+            "chdir": {
+              "calls": 52,
+              "errors": 0
+            },
+            "statfs": {
+              "calls": 33,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 805,
+            "stat": 2690,
+            "access": 314,
+            "dirents": 44
+          }
+        },
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r10/rust",
+            "status",
+            "fresh",
+            "1"
+          ],
+          "syscalls": {
+            "newfstatat": {
+              "calls": 87491,
+              "errors": 0
+            },
+            "statx": {
+              "calls": 14835,
+              "errors": 74
+            },
+            "getdents64": {
+              "calls": 23657,
+              "errors": 0
+            },
+            "openat": {
+              "calls": 12264,
+              "errors": 111
+            },
+            "fstat": {
+              "calls": 11827,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 23,
+              "errors": 0
+            },
+            "readlink": {
+              "calls": 11,
+              "errors": 0
+            },
+            "access": {
+              "calls": 1,
+              "errors": 1
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 12264,
+            "stat": 114153,
+            "access": 1,
+            "dirents": 23657
+          }
+        }
+      },
+      "rev": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 41,
+          "stdout_sha256": "696c47aa86eaeaba3774259076a208509caab81ca000df0bf45a4d3518fa107d",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r5/rust",
+            "rev-parse",
+            "HEAD"
+          ],
+          "syscalls": {
+            "newfstatat": {
+              "calls": 33,
+              "errors": 9
+            },
+            "fstat": {
+              "calls": 16,
+              "errors": 0
+            },
+            "openat": {
+              "calls": 14,
+              "errors": 1
+            },
+            "access": {
+              "calls": 6,
+              "errors": 1
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 3,
+              "errors": 0
+            },
+            "chdir": {
+              "calls": 1,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 14,
+            "stat": 49,
+            "access": 6,
+            "dirents": 0
+          }
+        },
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r5/rust",
+            "rev",
+            "fresh",
+            "1"
+          ],
+          "syscalls": {
+            "statx": {
+              "calls": 36,
+              "errors": 1
+            },
+            "openat": {
+              "calls": 16,
+              "errors": 4
+            },
+            "getdents64": {
+              "calls": 2,
+              "errors": 0
+            },
+            "fstat": {
+              "calls": 5,
+              "errors": 0
+            },
+            "access": {
+              "calls": 1,
+              "errors": 1
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 2,
+              "errors": 0
+            },
+            "readlink": {
+              "calls": 1,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 16,
+            "stat": 41,
+            "access": 1,
+            "dirents": 2
+          }
+        }
+      },
+      "log": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 820,
+          "stdout_sha256": "206dada1d0ec1ad34dd1952d70817adf8d06eaa59e0703ddbd252591cfd132f4",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r5/rust",
+            "log",
+            "-n",
+            "20",
+            "--format=%H"
+          ],
+          "syscalls": {
+            "newfstatat": {
+              "calls": 35,
+              "errors": 9
+            },
+            "openat": {
+              "calls": 27,
+              "errors": 7
+            },
+            "fstat": {
+              "calls": 26,
+              "errors": 0
+            },
+            "access": {
+              "calls": 11,
+              "errors": 4
+            },
+            "getdents64": {
+              "calls": 4,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 3,
+              "errors": 0
+            },
+            "chdir": {
+              "calls": 1,
+              "errors": 0
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 27,
+            "stat": 61,
+            "access": 11,
+            "dirents": 4
+          }
+        },
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r5/rust",
+            "log",
+            "fresh",
+            "1"
+          ],
+          "syscalls": {
+            "fstat": {
+              "calls": 6,
+              "errors": 0
+            },
+            "access": {
+              "calls": 1,
+              "errors": 1
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 2,
+              "errors": 0
+            },
+            "readlink": {
+              "calls": 1,
+              "errors": 0
+            },
+            "getdents64": {
+              "calls": 4,
+              "errors": 0
+            },
+            "openat": {
+              "calls": 22,
+              "errors": 7
+            },
+            "statx": {
+              "calls": 56,
+              "errors": 4
+            }
+          },
+          "groups": {
+            "open": 22,
+            "stat": 62,
+            "access": 1,
+            "dirents": 4
+          }
+        }
+      },
+      "log-path": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 738,
+          "stdout_sha256": "a7e02c1f54788d7cd5d22dfdb51981357122ff175de797988488771303cb7b07",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r5/rust",
+            "log",
+            "-n",
+            "20",
+            "--format=%H",
+            "--",
+            "INSTALL.md"
+          ],
+          "syscalls": {
+            "newfstatat": {
+              "calls": 35,
+              "errors": 9
+            },
+            "openat": {
+              "calls": 27,
+              "errors": 7
+            },
+            "fstat": {
+              "calls": 26,
+              "errors": 0
+            },
+            "access": {
+              "calls": 11,
+              "errors": 4
+            },
+            "getdents64": {
+              "calls": 4,
+              "errors": 0
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 3,
+              "errors": 0
+            },
+            "chdir": {
+              "calls": 1,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 27,
+            "stat": 61,
+            "access": 11,
+            "dirents": 4
+          }
+        },
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r5/rust",
+            "log",
+            "fresh",
+            "1",
+            "INSTALL.md"
+          ],
+          "syscalls": {
+            "fstat": {
+              "calls": 6,
+              "errors": 0
+            },
+            "access": {
+              "calls": 1,
+              "errors": 1
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 2,
+              "errors": 0
+            },
+            "readlink": {
+              "calls": 1,
+              "errors": 0
+            },
+            "getdents64": {
+              "calls": 4,
+              "errors": 0
+            },
+            "openat": {
+              "calls": 20,
+              "errors": 5
+            },
+            "statx": {
+              "calls": 53,
+              "errors": 2
+            }
+          },
+          "groups": {
+            "open": 20,
+            "stat": 59,
+            "access": 1,
+            "dirents": 4
+          }
+        }
+      },
+      "diff": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 158756,
+          "stdout_sha256": "04e791e9cd360e8e6dfac8d812cf1d0f7e1b58f638b5137a38d4c18e5c213be5",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r5/rust",
+            "diff",
+            "--no-renames",
+            "--name-status",
+            "-z",
+            "HEAD~50..HEAD"
+          ],
+          "syscalls": {
+            "fstat": {
+              "calls": 27,
+              "errors": 0
+            },
+            "newfstatat": {
+              "calls": 57,
+              "errors": 15
+            },
+            "openat": {
+              "calls": 30,
+              "errors": 7
+            },
+            "access": {
+              "calls": 11,
+              "errors": 4
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 6,
+              "errors": 0
+            },
+            "chdir": {
+              "calls": 1,
+              "errors": 0
+            },
+            "getdents64": {
+              "calls": 4,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 30,
+            "stat": 84,
+            "access": 11,
+            "dirents": 4
+          }
+        },
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r5/rust",
+            "diff",
+            "fresh",
+            "1"
+          ],
+          "syscalls": {
+            "statx": {
+              "calls": 70,
+              "errors": 4
+            },
+            "openat": {
+              "calls": 31,
+              "errors": 9
+            },
+            "getdents64": {
+              "calls": 4,
+              "errors": 0
+            },
+            "readlink": {
+              "calls": 1,
+              "errors": 0
+            },
+            "fstat": {
+              "calls": 6,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 2,
+              "errors": 0
+            },
+            "access": {
+              "calls": 1,
+              "errors": 1
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 31,
+            "stat": 76,
+            "access": 1,
+            "dirents": 4
+          }
+        }
+      },
+      "diff-renames": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 158787,
+          "stdout_sha256": "482efdf547689864fa56d59a3c8180d220db8c860da9e68b940b78ce59a43273",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r5/rust",
+            "diff",
+            "--name-status",
+            "-z",
+            "HEAD~50..HEAD"
+          ],
+          "syscalls": {
+            "openat": {
+              "calls": 689,
+              "errors": 620
+            },
+            "newfstatat": {
+              "calls": 57,
+              "errors": 15
+            },
+            "fstat": {
+              "calls": 119,
+              "errors": 0
+            },
+            "access": {
+              "calls": 11,
+              "errors": 4
+            },
+            "getdents64": {
+              "calls": 4,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 6,
+              "errors": 0
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            },
+            "chdir": {
+              "calls": 1,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 689,
+            "stat": 176,
+            "access": 11,
+            "dirents": 4
+          }
+        },
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r5/rust",
+            "diff-renames",
+            "fresh",
+            "1"
+          ],
+          "syscalls": {
+            "statx": {
+              "calls": 70,
+              "errors": 4
+            },
+            "openat": {
+              "calls": 32,
+              "errors": 10
+            },
+            "getdents64": {
+              "calls": 4,
+              "errors": 0
+            },
+            "readlink": {
+              "calls": 1,
+              "errors": 0
+            },
+            "fstat": {
+              "calls": 6,
+              "errors": 0
+            },
+            "access": {
+              "calls": 1,
+              "errors": 1
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 2,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 32,
+            "stat": 76,
+            "access": 1,
+            "dirents": 4
+          }
+        }
+      },
+      "sub-list": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 637,
+          "stdout_sha256": "d6115f09b0b007c43eec182599b993aa944cdba89c9f668eb1048f648ba206a6",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r5/rust",
+            "config",
+            "--null",
+            "--file",
+            ".gitmodules",
+            "--get-regexp",
+            "^submodule\\..*\\.path$"
+          ],
+          "syscalls": {
+            "fstat": {
+              "calls": 16,
+              "errors": 0
+            },
+            "access": {
+              "calls": 6,
+              "errors": 1
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 3,
+              "errors": 0
+            },
+            "chdir": {
+              "calls": 1,
+              "errors": 0
+            },
+            "openat": {
+              "calls": 12,
+              "errors": 1
+            },
+            "newfstatat": {
+              "calls": 21,
+              "errors": 3
+            }
+          },
+          "groups": {
+            "open": 12,
+            "stat": 37,
+            "access": 6,
+            "dirents": 0
+          }
+        },
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r5/rust",
+            "sub-list",
+            "fresh",
+            "1"
+          ],
+          "syscalls": {
+            "fstat": {
+              "calls": 5,
+              "errors": 0
+            },
+            "access": {
+              "calls": 1,
+              "errors": 1
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 2,
+              "errors": 0
+            },
+            "readlink": {
+              "calls": 1,
+              "errors": 0
+            },
+            "getdents64": {
+              "calls": 2,
+              "errors": 0
+            },
+            "openat": {
+              "calls": 15,
+              "errors": 4
+            },
+            "statx": {
+              "calls": 36,
+              "errors": 1
+            }
+          },
+          "groups": {
+            "open": 15,
+            "stat": 41,
+            "access": 1,
+            "dirents": 2
+          }
+        }
+      },
+      "sub-status": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 902,
+          "stdout_sha256": "778ecec5747ff20e3b372f2603c134490ec60d6888682f9891ae957892d980d0",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r5/rust",
+            "submodule",
+            "status"
+          ],
+          "syscalls": {
+            "newfstatat": {
+              "calls": 3528,
+              "errors": 740
+            },
+            "openat": {
+              "calls": 1364,
+              "errors": 182
+            },
+            "fstat": {
+              "calls": 1211,
+              "errors": 0
+            },
+            "access": {
+              "calls": 660,
+              "errors": 142
+            },
+            "getdents64": {
+              "calls": 320,
+              "errors": 0
+            },
+            "execve": {
+              "calls": 58,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 213,
+              "errors": 0
+            },
+            "chdir": {
+              "calls": 163,
+              "errors": 0
+            },
+            "statx": {
+              "calls": 12,
+              "errors": 0
+            },
+            "readlink": {
+              "calls": 3,
+              "errors": 0
+            },
+            "statfs": {
+              "calls": 12,
+              "errors": 6
+            }
+          },
+          "groups": {
+            "open": 1364,
+            "stat": 4751,
+            "access": 660,
+            "dirents": 320
+          }
+        },
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r5/rust",
+            "sub-status",
+            "fresh",
+            "1"
+          ],
+          "syscalls": {
+            "statx": {
+              "calls": 1364,
+              "errors": 34
+            },
+            "openat": {
+              "calls": 314,
+              "errors": 76
+            },
+            "getdents64": {
+              "calls": 202,
+              "errors": 0
+            },
+            "fstat": {
+              "calls": 105,
+              "errors": 0
+            },
+            "readlink": {
+              "calls": 11,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 12,
+              "errors": 0
+            },
+            "access": {
+              "calls": 1,
+              "errors": 1
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 314,
+            "stat": 1469,
+            "access": 1,
+            "dirents": 202
+          }
+        }
+      },
+      "open": {
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r5/rust",
+            "open",
+            "fresh",
+            "1"
+          ],
+          "syscalls": {
+            "fstat": {
+              "calls": 5,
+              "errors": 0
+            },
+            "access": {
+              "calls": 1,
+              "errors": 1
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 2,
+              "errors": 0
+            },
+            "readlink": {
+              "calls": 1,
+              "errors": 0
+            },
+            "getdents64": {
+              "calls": 2,
+              "errors": 0
+            },
+            "openat": {
+              "calls": 14,
+              "errors": 4
+            },
+            "statx": {
+              "calls": 32,
+              "errors": 1
+            }
+          },
+          "groups": {
+            "open": 14,
+            "stat": 37,
+            "access": 1,
+            "dirents": 2
+          }
+        }
+      }
+    },
+    "git": {
+      "status-clean": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 125,
+          "stdout_sha256": "fd00dd94c1c4880796f2dc93afe98e261f8c92cada853a423fc338d11feef8ed",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r10/git",
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "core.untrackedCache=false",
+            "status",
+            "--porcelain=v2",
+            "-b"
+          ],
+          "syscalls": {
+            "newfstatat": {
+              "calls": 5201,
+              "errors": 34
+            },
+            "getdents64": {
+              "calls": 455,
+              "errors": 0
+            },
+            "openat": {
+              "calls": 319,
+              "errors": 44
+            },
+            "fstat": {
+              "calls": 271,
+              "errors": 0
+            },
+            "access": {
+              "calls": 15,
+              "errors": 4
+            },
+            "getcwd": {
+              "calls": 6,
+              "errors": 0
+            },
+            "chdir": {
+              "calls": 2,
+              "errors": 0
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 319,
+            "stat": 5472,
+            "access": 15,
+            "dirents": 455
+          }
+        },
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r10/git",
+            "status",
+            "fresh",
+            "1"
+          ],
+          "syscalls": {
+            "newfstatat": {
+              "calls": 4877,
+              "errors": 0
+            },
+            "statx": {
+              "calls": 410,
+              "errors": 7
+            },
+            "getdents64": {
+              "calls": 455,
+              "errors": 0
+            },
+            "openat": {
+              "calls": 272,
+              "errors": 11
+            },
+            "fstat": {
+              "calls": 231,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 3,
+              "errors": 0
+            },
+            "readlink": {
+              "calls": 1,
+              "errors": 0
+            },
+            "access": {
+              "calls": 1,
+              "errors": 1
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 272,
+            "stat": 5518,
+            "access": 1,
+            "dirents": 455
+          }
+        },
+        "reuse_once": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r10/git",
+            "status",
+            "reuse",
+            "1"
+          ],
+          "syscalls": {
+            "newfstatat": {
+              "calls": 4877,
+              "errors": 0
+            },
+            "statx": {
+              "calls": 410,
+              "errors": 7
+            },
+            "getdents64": {
+              "calls": 455,
+              "errors": 0
+            },
+            "openat": {
+              "calls": 272,
+              "errors": 11
+            },
+            "fstat": {
+              "calls": 231,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 3,
+              "errors": 0
+            },
+            "readlink": {
+              "calls": 1,
+              "errors": 0
+            },
+            "access": {
+              "calls": 1,
+              "errors": 1
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 272,
+            "stat": 5518,
+            "access": 1,
+            "dirents": 455
+          }
+        },
+        "reuse_twice": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r10/git",
+            "status",
+            "reuse",
+            "2"
+          ],
+          "syscalls": {
+            "newfstatat": {
+              "calls": 9754,
+              "errors": 0
+            },
+            "statx": {
+              "calls": 761,
+              "errors": 12
+            },
+            "getdents64": {
+              "calls": 906,
+              "errors": 0
+            },
+            "openat": {
+              "calls": 519,
+              "errors": 17
+            },
+            "fstat": {
+              "calls": 456,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 4,
+              "errors": 0
+            },
+            "readlink": {
+              "calls": 1,
+              "errors": 0
+            },
+            "access": {
+              "calls": 1,
+              "errors": 1
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 519,
+            "stat": 10971,
+            "access": 1,
+            "dirents": 906
+          }
+        },
+        "reuse_marginal_groups": {
+          "open": 247,
+          "stat": 5453,
+          "access": 0,
+          "dirents": 451
+        },
+        "fresh_1_thread": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r10/git",
+            "status",
+            "fresh",
+            "1",
+            "1"
+          ],
+          "syscalls": {
+            "newfstatat": {
+              "calls": 4877,
+              "errors": 0
+            },
+            "getdents64": {
+              "calls": 455,
+              "errors": 0
+            },
+            "openat": {
+              "calls": 268,
+              "errors": 11
+            },
+            "fstat": {
+              "calls": 231,
+              "errors": 0
+            },
+            "statx": {
+              "calls": 352,
+              "errors": 7
+            },
+            "getcwd": {
+              "calls": 3,
+              "errors": 0
+            },
+            "access": {
+              "calls": 1,
+              "errors": 1
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            },
+            "readlink": {
+              "calls": 1,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 268,
+            "stat": 5460,
+            "access": 1,
+            "dirents": 455
+          }
+        }
+      },
+      "status-clean-untr": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 125,
+          "stdout_sha256": "fd00dd94c1c4880796f2dc93afe98e261f8c92cada853a423fc338d11feef8ed",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r10/git",
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "core.untrackedCache=true",
+            "status",
+            "--porcelain=v2",
+            "-b"
+          ],
+          "syscalls": {
+            "newfstatat": {
+              "calls": 5426,
+              "errors": 34
+            },
+            "openat": {
+              "calls": 79,
+              "errors": 25
+            },
+            "fstat": {
+              "calls": 54,
+              "errors": 0
+            },
+            "access": {
+              "calls": 15,
+              "errors": 4
+            },
+            "getcwd": {
+              "calls": 6,
+              "errors": 0
+            },
+            "getdents64": {
+              "calls": 4,
+              "errors": 0
+            },
+            "chdir": {
+              "calls": 2,
+              "errors": 0
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 79,
+            "stat": 5480,
+            "access": 15,
+            "dirents": 4
+          }
+        }
+      },
+      "status-clean-fsm": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 125,
+          "stdout_sha256": "fd00dd94c1c4880796f2dc93afe98e261f8c92cada853a423fc338d11feef8ed",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r10/git",
+            "-c",
+            "core.fsmonitor=true",
+            "-c",
+            "core.untrackedCache=false",
+            "status",
+            "--porcelain=v2",
+            "-b"
+          ],
+          "syscalls": {
+            "getdents64": {
+              "calls": 455,
+              "errors": 0
+            },
+            "openat": {
+              "calls": 321,
+              "errors": 44
+            },
+            "fstat": {
+              "calls": 277,
+              "errors": 0
+            },
+            "newfstatat": {
+              "calls": 90,
+              "errors": 34
+            },
+            "access": {
+              "calls": 15,
+              "errors": 4
+            },
+            "getcwd": {
+              "calls": 6,
+              "errors": 0
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            },
+            "chdir": {
+              "calls": 2,
+              "errors": 0
+            },
+            "statfs": {
+              "calls": 3,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 321,
+            "stat": 367,
+            "access": 15,
+            "dirents": 455
+          }
+        }
+      },
+      "status-clean-fsm-untr": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 125,
+          "stdout_sha256": "fd00dd94c1c4880796f2dc93afe98e261f8c92cada853a423fc338d11feef8ed",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r10/git",
+            "-c",
+            "core.fsmonitor=true",
+            "-c",
+            "core.untrackedCache=true",
+            "status",
+            "--porcelain=v2",
+            "-b"
+          ],
+          "syscalls": {
+            "openat": {
+              "calls": 81,
+              "errors": 25
+            },
+            "newfstatat": {
+              "calls": 90,
+              "errors": 34
+            },
+            "fstat": {
+              "calls": 60,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 6,
+              "errors": 0
+            },
+            "access": {
+              "calls": 15,
+              "errors": 4
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            },
+            "chdir": {
+              "calls": 2,
+              "errors": 0
+            },
+            "statfs": {
+              "calls": 3,
+              "errors": 0
+            },
+            "getdents64": {
+              "calls": 4,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 81,
+            "stat": 150,
+            "access": 15,
+            "dirents": 4
+          }
+        },
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r10/git",
+            "status",
+            "fresh",
+            "1"
+          ],
+          "syscalls": {
+            "newfstatat": {
+              "calls": 4877,
+              "errors": 0
+            },
+            "statx": {
+              "calls": 410,
+              "errors": 7
+            },
+            "getdents64": {
+              "calls": 455,
+              "errors": 0
+            },
+            "openat": {
+              "calls": 272,
+              "errors": 11
+            },
+            "fstat": {
+              "calls": 231,
+              "errors": 0
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 3,
+              "errors": 0
+            },
+            "readlink": {
+              "calls": 1,
+              "errors": 0
+            },
+            "access": {
+              "calls": 1,
+              "errors": 1
+            }
+          },
+          "groups": {
+            "open": 272,
+            "stat": 5518,
+            "access": 1,
+            "dirents": 455
+          }
+        }
+      },
+      "status-dirty": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 248,
+          "stdout_sha256": "78aff7c30f56afff9d655dedd67a1d8e80e9573cd148b43e6ea196e0b7344c7c",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r10/git",
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "core.untrackedCache=false",
+            "status",
+            "--porcelain=v2",
+            "-b"
+          ],
+          "syscalls": {
+            "newfstatat": {
+              "calls": 5203,
+              "errors": 34
+            },
+            "getdents64": {
+              "calls": 455,
+              "errors": 0
+            },
+            "openat": {
+              "calls": 319,
+              "errors": 44
+            },
+            "fstat": {
+              "calls": 271,
+              "errors": 0
+            },
+            "access": {
+              "calls": 15,
+              "errors": 4
+            },
+            "getcwd": {
+              "calls": 6,
+              "errors": 0
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            },
+            "chdir": {
+              "calls": 2,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 319,
+            "stat": 5474,
+            "access": 15,
+            "dirents": 455
+          }
+        },
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r10/git",
+            "status",
+            "fresh",
+            "1"
+          ],
+          "syscalls": {
+            "newfstatat": {
+              "calls": 4877,
+              "errors": 0
+            },
+            "statx": {
+              "calls": 410,
+              "errors": 7
+            },
+            "getdents64": {
+              "calls": 455,
+              "errors": 0
+            },
+            "openat": {
+              "calls": 272,
+              "errors": 11
+            },
+            "fstat": {
+              "calls": 231,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 3,
+              "errors": 0
+            },
+            "access": {
+              "calls": 1,
+              "errors": 1
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            },
+            "readlink": {
+              "calls": 1,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 272,
+            "stat": 5518,
+            "access": 1,
+            "dirents": 455
+          }
+        },
+        "reuse_once": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r10/git",
+            "status",
+            "reuse",
+            "1"
+          ],
+          "syscalls": {
+            "newfstatat": {
+              "calls": 4877,
+              "errors": 0
+            },
+            "statx": {
+              "calls": 410,
+              "errors": 7
+            },
+            "getdents64": {
+              "calls": 455,
+              "errors": 0
+            },
+            "openat": {
+              "calls": 272,
+              "errors": 11
+            },
+            "fstat": {
+              "calls": 231,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 3,
+              "errors": 0
+            },
+            "access": {
+              "calls": 1,
+              "errors": 1
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            },
+            "readlink": {
+              "calls": 1,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 272,
+            "stat": 5518,
+            "access": 1,
+            "dirents": 455
+          }
+        },
+        "reuse_twice": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r10/git",
+            "status",
+            "reuse",
+            "2"
+          ],
+          "syscalls": {
+            "newfstatat": {
+              "calls": 9754,
+              "errors": 0
+            },
+            "statx": {
+              "calls": 761,
+              "errors": 12
+            },
+            "getdents64": {
+              "calls": 906,
+              "errors": 0
+            },
+            "openat": {
+              "calls": 519,
+              "errors": 17
+            },
+            "fstat": {
+              "calls": 456,
+              "errors": 0
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 4,
+              "errors": 0
+            },
+            "readlink": {
+              "calls": 1,
+              "errors": 0
+            },
+            "access": {
+              "calls": 1,
+              "errors": 1
+            }
+          },
+          "groups": {
+            "open": 519,
+            "stat": 10971,
+            "access": 1,
+            "dirents": 906
+          }
+        },
+        "reuse_marginal_groups": {
+          "open": 247,
+          "stat": 5453,
+          "access": 0,
+          "dirents": 451
+        }
+      },
+      "status-dirty-untr": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 248,
+          "stdout_sha256": "78aff7c30f56afff9d655dedd67a1d8e80e9573cd148b43e6ea196e0b7344c7c",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r10/git",
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "core.untrackedCache=true",
+            "status",
+            "--porcelain=v2",
+            "-b"
+          ],
+          "syscalls": {
+            "newfstatat": {
+              "calls": 5428,
+              "errors": 34
+            },
+            "openat": {
+              "calls": 79,
+              "errors": 25
+            },
+            "fstat": {
+              "calls": 54,
+              "errors": 0
+            },
+            "access": {
+              "calls": 15,
+              "errors": 4
+            },
+            "getdents64": {
+              "calls": 4,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 6,
+              "errors": 0
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            },
+            "chdir": {
+              "calls": 2,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 79,
+            "stat": 5482,
+            "access": 15,
+            "dirents": 4
+          }
+        }
+      },
+      "status-dirty-fsm": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 248,
+          "stdout_sha256": "78aff7c30f56afff9d655dedd67a1d8e80e9573cd148b43e6ea196e0b7344c7c",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r10/git",
+            "-c",
+            "core.fsmonitor=true",
+            "-c",
+            "core.untrackedCache=false",
+            "status",
+            "--porcelain=v2",
+            "-b"
+          ],
+          "syscalls": {
+            "getdents64": {
+              "calls": 455,
+              "errors": 0
+            },
+            "openat": {
+              "calls": 321,
+              "errors": 44
+            },
+            "fstat": {
+              "calls": 277,
+              "errors": 0
+            },
+            "newfstatat": {
+              "calls": 93,
+              "errors": 34
+            },
+            "access": {
+              "calls": 15,
+              "errors": 4
+            },
+            "statfs": {
+              "calls": 3,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 6,
+              "errors": 0
+            },
+            "chdir": {
+              "calls": 2,
+              "errors": 0
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 321,
+            "stat": 370,
+            "access": 15,
+            "dirents": 455
+          }
+        }
+      },
+      "status-dirty-fsm-untr": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 248,
+          "stdout_sha256": "78aff7c30f56afff9d655dedd67a1d8e80e9573cd148b43e6ea196e0b7344c7c",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r10/git",
+            "-c",
+            "core.fsmonitor=true",
+            "-c",
+            "core.untrackedCache=true",
+            "status",
+            "--porcelain=v2",
+            "-b"
+          ],
+          "syscalls": {
+            "newfstatat": {
+              "calls": 93,
+              "errors": 34
+            },
+            "openat": {
+              "calls": 81,
+              "errors": 25
+            },
+            "fstat": {
+              "calls": 60,
+              "errors": 0
+            },
+            "access": {
+              "calls": 15,
+              "errors": 4
+            },
+            "getcwd": {
+              "calls": 6,
+              "errors": 0
+            },
+            "getdents64": {
+              "calls": 4,
+              "errors": 0
+            },
+            "statfs": {
+              "calls": 3,
+              "errors": 0
+            },
+            "chdir": {
+              "calls": 2,
+              "errors": 0
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 81,
+            "stat": 153,
+            "access": 15,
+            "dirents": 4
+          }
+        },
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r10/git",
+            "status",
+            "fresh",
+            "1"
+          ],
+          "syscalls": {
+            "newfstatat": {
+              "calls": 4877,
+              "errors": 0
+            },
+            "statx": {
+              "calls": 410,
+              "errors": 7
+            },
+            "getdents64": {
+              "calls": 455,
+              "errors": 0
+            },
+            "openat": {
+              "calls": 272,
+              "errors": 11
+            },
+            "fstat": {
+              "calls": 231,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 3,
+              "errors": 0
+            },
+            "access": {
+              "calls": 1,
+              "errors": 1
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            },
+            "readlink": {
+              "calls": 1,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 272,
+            "stat": 5518,
+            "access": 1,
+            "dirents": 455
+          }
+        }
+      },
+      "rev": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 41,
+          "stdout_sha256": "acb71cded5c5f10336de9dafc10e97348b28237bff8ab235ddf57fe10db71767",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r5/git",
+            "rev-parse",
+            "HEAD"
+          ],
+          "syscalls": {
+            "newfstatat": {
+              "calls": 33,
+              "errors": 9
+            },
+            "openat": {
+              "calls": 14,
+              "errors": 1
+            },
+            "fstat": {
+              "calls": 16,
+              "errors": 0
+            },
+            "access": {
+              "calls": 6,
+              "errors": 1
+            },
+            "getcwd": {
+              "calls": 3,
+              "errors": 0
+            },
+            "chdir": {
+              "calls": 1,
+              "errors": 0
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 14,
+            "stat": 49,
+            "access": 6,
+            "dirents": 0
+          }
+        },
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r5/git",
+            "rev",
+            "fresh",
+            "1"
+          ],
+          "syscalls": {
+            "statx": {
+              "calls": 36,
+              "errors": 1
+            },
+            "openat": {
+              "calls": 16,
+              "errors": 4
+            },
+            "fstat": {
+              "calls": 5,
+              "errors": 0
+            },
+            "access": {
+              "calls": 1,
+              "errors": 1
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 2,
+              "errors": 0
+            },
+            "readlink": {
+              "calls": 1,
+              "errors": 0
+            },
+            "getdents64": {
+              "calls": 2,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 16,
+            "stat": 41,
+            "access": 1,
+            "dirents": 2
+          }
+        }
+      },
+      "log": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 820,
+          "stdout_sha256": "1acc5b5f6e588d54541c4ddc26d346a401e7185a6295f346c5ccc4f52818f912",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r5/git",
+            "log",
+            "-n",
+            "20",
+            "--format=%H"
+          ],
+          "syscalls": {
+            "newfstatat": {
+              "calls": 35,
+              "errors": 9
+            },
+            "openat": {
+              "calls": 27,
+              "errors": 7
+            },
+            "fstat": {
+              "calls": 26,
+              "errors": 0
+            },
+            "access": {
+              "calls": 11,
+              "errors": 4
+            },
+            "getdents64": {
+              "calls": 4,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 3,
+              "errors": 0
+            },
+            "chdir": {
+              "calls": 1,
+              "errors": 0
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 27,
+            "stat": 61,
+            "access": 11,
+            "dirents": 4
+          }
+        },
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r5/git",
+            "log",
+            "fresh",
+            "1"
+          ],
+          "syscalls": {
+            "fstat": {
+              "calls": 6,
+              "errors": 0
+            },
+            "access": {
+              "calls": 1,
+              "errors": 1
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 2,
+              "errors": 0
+            },
+            "readlink": {
+              "calls": 1,
+              "errors": 0
+            },
+            "getdents64": {
+              "calls": 4,
+              "errors": 0
+            },
+            "openat": {
+              "calls": 22,
+              "errors": 7
+            },
+            "statx": {
+              "calls": 56,
+              "errors": 4
+            }
+          },
+          "groups": {
+            "open": 22,
+            "stat": 62,
+            "access": 1,
+            "dirents": 4
+          }
+        }
+      },
+      "log-path": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 533,
+          "stdout_sha256": "1df9b362050f772d4f8b330fe3984bcb9b2eb9a950d64664651eeef632a6b088",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r5/git",
+            "log",
+            "-n",
+            "20",
+            "--format=%H",
+            "--",
+            "Documentation/git-am.adoc"
+          ],
+          "syscalls": {
+            "openat": {
+              "calls": 27,
+              "errors": 7
+            },
+            "fstat": {
+              "calls": 26,
+              "errors": 0
+            },
+            "access": {
+              "calls": 11,
+              "errors": 4
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 3,
+              "errors": 0
+            },
+            "chdir": {
+              "calls": 1,
+              "errors": 0
+            },
+            "getdents64": {
+              "calls": 4,
+              "errors": 0
+            },
+            "newfstatat": {
+              "calls": 35,
+              "errors": 9
+            }
+          },
+          "groups": {
+            "open": 27,
+            "stat": 61,
+            "access": 11,
+            "dirents": 4
+          }
+        },
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r5/git",
+            "log",
+            "fresh",
+            "1",
+            "Documentation/git-am.adoc"
+          ],
+          "syscalls": {
+            "statx": {
+              "calls": 53,
+              "errors": 2
+            },
+            "openat": {
+              "calls": 20,
+              "errors": 5
+            },
+            "getdents64": {
+              "calls": 4,
+              "errors": 0
+            },
+            "fstat": {
+              "calls": 6,
+              "errors": 0
+            },
+            "readlink": {
+              "calls": 1,
+              "errors": 0
+            },
+            "access": {
+              "calls": 1,
+              "errors": 1
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 2,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 20,
+            "stat": 59,
+            "access": 1,
+            "dirents": 4
+          }
+        }
+      },
+      "diff": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 2304,
+          "stdout_sha256": "4e641c2a346dfbe2a73a4983a68627b27051335a2eb20b47e69bc519e52d7366",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r5/git",
+            "diff",
+            "--no-renames",
+            "--name-status",
+            "-z",
+            "HEAD~50..HEAD"
+          ],
+          "syscalls": {
+            "newfstatat": {
+              "calls": 56,
+              "errors": 15
+            },
+            "openat": {
+              "calls": 28,
+              "errors": 7
+            },
+            "fstat": {
+              "calls": 24,
+              "errors": 0
+            },
+            "access": {
+              "calls": 11,
+              "errors": 4
+            },
+            "getdents64": {
+              "calls": 4,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 6,
+              "errors": 0
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            },
+            "chdir": {
+              "calls": 1,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 28,
+            "stat": 80,
+            "access": 11,
+            "dirents": 4
+          }
+        },
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r5/git",
+            "diff",
+            "fresh",
+            "1"
+          ],
+          "syscalls": {
+            "statx": {
+              "calls": 70,
+              "errors": 4
+            },
+            "openat": {
+              "calls": 31,
+              "errors": 9
+            },
+            "fstat": {
+              "calls": 6,
+              "errors": 0
+            },
+            "access": {
+              "calls": 1,
+              "errors": 1
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 2,
+              "errors": 0
+            },
+            "readlink": {
+              "calls": 1,
+              "errors": 0
+            },
+            "getdents64": {
+              "calls": 4,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 31,
+            "stat": 76,
+            "access": 1,
+            "dirents": 4
+          }
+        }
+      },
+      "diff-renames": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 2304,
+          "stdout_sha256": "4e641c2a346dfbe2a73a4983a68627b27051335a2eb20b47e69bc519e52d7366",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r5/git",
+            "diff",
+            "--name-status",
+            "-z",
+            "HEAD~50..HEAD"
+          ],
+          "syscalls": {
+            "newfstatat": {
+              "calls": 56,
+              "errors": 15
+            },
+            "openat": {
+              "calls": 28,
+              "errors": 7
+            },
+            "fstat": {
+              "calls": 24,
+              "errors": 0
+            },
+            "access": {
+              "calls": 11,
+              "errors": 4
+            },
+            "getdents64": {
+              "calls": 4,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 6,
+              "errors": 0
+            },
+            "chdir": {
+              "calls": 1,
+              "errors": 0
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 28,
+            "stat": 80,
+            "access": 11,
+            "dirents": 4
+          }
+        },
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r5/git",
+            "diff-renames",
+            "fresh",
+            "1"
+          ],
+          "syscalls": {
+            "statx": {
+              "calls": 70,
+              "errors": 4
+            },
+            "openat": {
+              "calls": 31,
+              "errors": 9
+            },
+            "getdents64": {
+              "calls": 4,
+              "errors": 0
+            },
+            "fstat": {
+              "calls": 6,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 2,
+              "errors": 0
+            },
+            "readlink": {
+              "calls": 1,
+              "errors": 0
+            },
+            "access": {
+              "calls": 1,
+              "errors": 1
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 31,
+            "stat": 76,
+            "access": 1,
+            "dirents": 4
+          }
+        }
+      },
+      "open": {
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r5/git",
+            "open",
+            "fresh",
+            "1"
+          ],
+          "syscalls": {
+            "statx": {
+              "calls": 32,
+              "errors": 1
+            },
+            "openat": {
+              "calls": 14,
+              "errors": 4
+            },
+            "getdents64": {
+              "calls": 2,
+              "errors": 0
+            },
+            "fstat": {
+              "calls": 5,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 2,
+              "errors": 0
+            },
+            "readlink": {
+              "calls": 1,
+              "errors": 0
+            },
+            "access": {
+              "calls": 1,
+              "errors": 1
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 14,
+            "stat": 37,
+            "access": 1,
+            "dirents": 2
+          }
+        }
+      }
+    },
+    "cargo": {
+      "status-clean": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 125,
+          "stdout_sha256": "7e609e0bcfb36d251fc0258f451e3775c0086eef4afeca6c360ad551451e8ef7",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r10/cargo",
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "core.untrackedCache=false",
+            "status",
+            "--porcelain=v2",
+            "-b"
+          ],
+          "syscalls": {
+            "newfstatat": {
+              "calls": 4853,
+              "errors": 27
+            },
+            "getdents64": {
+              "calls": 3302,
+              "errors": 0
+            },
+            "openat": {
+              "calls": 2556,
+              "errors": 866
+            },
+            "fstat": {
+              "calls": 1686,
+              "errors": 0
+            },
+            "access": {
+              "calls": 15,
+              "errors": 4
+            },
+            "getcwd": {
+              "calls": 6,
+              "errors": 0
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            },
+            "chdir": {
+              "calls": 2,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 2556,
+            "stat": 6539,
+            "access": 15,
+            "dirents": 3302
+          }
+        },
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r10/cargo",
+            "status",
+            "fresh",
+            "1"
+          ],
+          "syscalls": {
+            "newfstatat": {
+              "calls": 3102,
+              "errors": 0
+            },
+            "statx": {
+              "calls": 1907,
+              "errors": 3
+            },
+            "getdents64": {
+              "calls": 3302,
+              "errors": 0
+            },
+            "openat": {
+              "calls": 1697,
+              "errors": 11
+            },
+            "fstat": {
+              "calls": 1655,
+              "errors": 0
+            },
+            "access": {
+              "calls": 1,
+              "errors": 1
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 3,
+              "errors": 0
+            },
+            "readlink": {
+              "calls": 1,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 1697,
+            "stat": 6664,
+            "access": 1,
+            "dirents": 3302
+          }
+        },
+        "reuse_once": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r10/cargo",
+            "status",
+            "reuse",
+            "1"
+          ],
+          "syscalls": {
+            "newfstatat": {
+              "calls": 3102,
+              "errors": 0
+            },
+            "statx": {
+              "calls": 1907,
+              "errors": 3
+            },
+            "getdents64": {
+              "calls": 3302,
+              "errors": 0
+            },
+            "openat": {
+              "calls": 1697,
+              "errors": 11
+            },
+            "fstat": {
+              "calls": 1655,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 3,
+              "errors": 0
+            },
+            "access": {
+              "calls": 1,
+              "errors": 1
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            },
+            "readlink": {
+              "calls": 1,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 1697,
+            "stat": 6664,
+            "access": 1,
+            "dirents": 3302
+          }
+        },
+        "reuse_twice": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r10/cargo",
+            "status",
+            "reuse",
+            "2"
+          ],
+          "syscalls": {
+            "newfstatat": {
+              "calls": 6204,
+              "errors": 0
+            },
+            "statx": {
+              "calls": 3758,
+              "errors": 4
+            },
+            "getdents64": {
+              "calls": 6600,
+              "errors": 0
+            },
+            "openat": {
+              "calls": 3370,
+              "errors": 17
+            },
+            "fstat": {
+              "calls": 3304,
+              "errors": 0
+            },
+            "readlink": {
+              "calls": 1,
+              "errors": 0
+            },
+            "access": {
+              "calls": 1,
+              "errors": 1
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 4,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 3370,
+            "stat": 13266,
+            "access": 1,
+            "dirents": 6600
+          }
+        },
+        "reuse_marginal_groups": {
+          "open": 1673,
+          "stat": 6602,
+          "access": 0,
+          "dirents": 3298
+        },
+        "fresh_1_thread": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r10/cargo",
+            "status",
+            "fresh",
+            "1",
+            "1"
+          ],
+          "syscalls": {
+            "newfstatat": {
+              "calls": 3102,
+              "errors": 0
+            },
+            "getdents64": {
+              "calls": 3302,
+              "errors": 0
+            },
+            "statx": {
+              "calls": 1770,
+              "errors": 3
+            },
+            "openat": {
+              "calls": 1693,
+              "errors": 11
+            },
+            "fstat": {
+              "calls": 1655,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 3,
+              "errors": 0
+            },
+            "readlink": {
+              "calls": 1,
+              "errors": 0
+            },
+            "access": {
+              "calls": 1,
+              "errors": 1
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 1693,
+            "stat": 6527,
+            "access": 1,
+            "dirents": 3302
+          }
+        }
+      },
+      "status-clean-untr": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 125,
+          "stdout_sha256": "7e609e0bcfb36d251fc0258f451e3775c0086eef4afeca6c360ad551451e8ef7",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r10/cargo",
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "core.untrackedCache=true",
+            "status",
+            "--porcelain=v2",
+            "-b"
+          ],
+          "syscalls": {
+            "newfstatat": {
+              "calls": 6502,
+              "errors": 27
+            },
+            "openat": {
+              "calls": 70,
+              "errors": 29
+            },
+            "fstat": {
+              "calls": 37,
+              "errors": 0
+            },
+            "access": {
+              "calls": 15,
+              "errors": 4
+            },
+            "getcwd": {
+              "calls": 6,
+              "errors": 0
+            },
+            "getdents64": {
+              "calls": 4,
+              "errors": 0
+            },
+            "chdir": {
+              "calls": 2,
+              "errors": 0
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 70,
+            "stat": 6539,
+            "access": 15,
+            "dirents": 4
+          }
+        }
+      },
+      "status-clean-fsm": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 125,
+          "stdout_sha256": "7e609e0bcfb36d251fc0258f451e3775c0086eef4afeca6c360ad551451e8ef7",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r10/cargo",
+            "-c",
+            "core.fsmonitor=true",
+            "-c",
+            "core.untrackedCache=false",
+            "status",
+            "--porcelain=v2",
+            "-b"
+          ],
+          "syscalls": {
+            "getdents64": {
+              "calls": 3302,
+              "errors": 0
+            },
+            "openat": {
+              "calls": 2559,
+              "errors": 866
+            },
+            "fstat": {
+              "calls": 1692,
+              "errors": 0
+            },
+            "newfstatat": {
+              "calls": 79,
+              "errors": 27
+            },
+            "access": {
+              "calls": 15,
+              "errors": 4
+            },
+            "getcwd": {
+              "calls": 6,
+              "errors": 0
+            },
+            "statfs": {
+              "calls": 3,
+              "errors": 0
+            },
+            "chdir": {
+              "calls": 2,
+              "errors": 0
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 2559,
+            "stat": 1771,
+            "access": 15,
+            "dirents": 3302
+          }
+        }
+      },
+      "status-clean-fsm-untr": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 125,
+          "stdout_sha256": "7e609e0bcfb36d251fc0258f451e3775c0086eef4afeca6c360ad551451e8ef7",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r10/cargo",
+            "-c",
+            "core.fsmonitor=true",
+            "-c",
+            "core.untrackedCache=true",
+            "status",
+            "--porcelain=v2",
+            "-b"
+          ],
+          "syscalls": {
+            "openat": {
+              "calls": 73,
+              "errors": 29
+            },
+            "newfstatat": {
+              "calls": 79,
+              "errors": 27
+            },
+            "fstat": {
+              "calls": 43,
+              "errors": 0
+            },
+            "access": {
+              "calls": 15,
+              "errors": 4
+            },
+            "getdents64": {
+              "calls": 4,
+              "errors": 0
+            },
+            "statfs": {
+              "calls": 3,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 6,
+              "errors": 0
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            },
+            "chdir": {
+              "calls": 2,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 73,
+            "stat": 122,
+            "access": 15,
+            "dirents": 4
+          }
+        },
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r10/cargo",
+            "status",
+            "fresh",
+            "1"
+          ],
+          "syscalls": {
+            "newfstatat": {
+              "calls": 3102,
+              "errors": 0
+            },
+            "statx": {
+              "calls": 1907,
+              "errors": 3
+            },
+            "getdents64": {
+              "calls": 3302,
+              "errors": 0
+            },
+            "openat": {
+              "calls": 1697,
+              "errors": 11
+            },
+            "fstat": {
+              "calls": 1655,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 3,
+              "errors": 0
+            },
+            "access": {
+              "calls": 1,
+              "errors": 1
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            },
+            "readlink": {
+              "calls": 1,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 1697,
+            "stat": 6664,
+            "access": 1,
+            "dirents": 3302
+          }
+        }
+      },
+      "status-dirty": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 248,
+          "stdout_sha256": "f3454f3f7f16198561f2a74f85a6d8a53a15dc1b4ace15a886d212a9166303f5",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r10/cargo",
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "core.untrackedCache=false",
+            "status",
+            "--porcelain=v2",
+            "-b"
+          ],
+          "syscalls": {
+            "newfstatat": {
+              "calls": 4855,
+              "errors": 27
+            },
+            "getdents64": {
+              "calls": 3302,
+              "errors": 0
+            },
+            "openat": {
+              "calls": 2556,
+              "errors": 866
+            },
+            "fstat": {
+              "calls": 1686,
+              "errors": 0
+            },
+            "access": {
+              "calls": 15,
+              "errors": 4
+            },
+            "getcwd": {
+              "calls": 6,
+              "errors": 0
+            },
+            "chdir": {
+              "calls": 2,
+              "errors": 0
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 2556,
+            "stat": 6541,
+            "access": 15,
+            "dirents": 3302
+          }
+        },
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r10/cargo",
+            "status",
+            "fresh",
+            "1"
+          ],
+          "syscalls": {
+            "newfstatat": {
+              "calls": 3102,
+              "errors": 0
+            },
+            "statx": {
+              "calls": 1907,
+              "errors": 3
+            },
+            "getdents64": {
+              "calls": 3302,
+              "errors": 0
+            },
+            "openat": {
+              "calls": 1697,
+              "errors": 11
+            },
+            "fstat": {
+              "calls": 1655,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 3,
+              "errors": 0
+            },
+            "access": {
+              "calls": 1,
+              "errors": 1
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            },
+            "readlink": {
+              "calls": 1,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 1697,
+            "stat": 6664,
+            "access": 1,
+            "dirents": 3302
+          }
+        },
+        "reuse_once": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r10/cargo",
+            "status",
+            "reuse",
+            "1"
+          ],
+          "syscalls": {
+            "newfstatat": {
+              "calls": 3102,
+              "errors": 0
+            },
+            "statx": {
+              "calls": 1907,
+              "errors": 3
+            },
+            "getdents64": {
+              "calls": 3302,
+              "errors": 0
+            },
+            "openat": {
+              "calls": 1697,
+              "errors": 11
+            },
+            "fstat": {
+              "calls": 1655,
+              "errors": 0
+            },
+            "access": {
+              "calls": 1,
+              "errors": 1
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 3,
+              "errors": 0
+            },
+            "readlink": {
+              "calls": 1,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 1697,
+            "stat": 6664,
+            "access": 1,
+            "dirents": 3302
+          }
+        },
+        "reuse_twice": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r10/cargo",
+            "status",
+            "reuse",
+            "2"
+          ],
+          "syscalls": {
+            "newfstatat": {
+              "calls": 6204,
+              "errors": 0
+            },
+            "statx": {
+              "calls": 3758,
+              "errors": 4
+            },
+            "getdents64": {
+              "calls": 6600,
+              "errors": 0
+            },
+            "openat": {
+              "calls": 3370,
+              "errors": 17
+            },
+            "fstat": {
+              "calls": 3304,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 4,
+              "errors": 0
+            },
+            "access": {
+              "calls": 1,
+              "errors": 1
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            },
+            "readlink": {
+              "calls": 1,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 3370,
+            "stat": 13266,
+            "access": 1,
+            "dirents": 6600
+          }
+        },
+        "reuse_marginal_groups": {
+          "open": 1673,
+          "stat": 6602,
+          "access": 0,
+          "dirents": 3298
+        }
+      },
+      "status-dirty-untr": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 248,
+          "stdout_sha256": "f3454f3f7f16198561f2a74f85a6d8a53a15dc1b4ace15a886d212a9166303f5",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r10/cargo",
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "core.untrackedCache=true",
+            "status",
+            "--porcelain=v2",
+            "-b"
+          ],
+          "syscalls": {
+            "newfstatat": {
+              "calls": 6504,
+              "errors": 27
+            },
+            "openat": {
+              "calls": 70,
+              "errors": 29
+            },
+            "fstat": {
+              "calls": 37,
+              "errors": 0
+            },
+            "access": {
+              "calls": 15,
+              "errors": 4
+            },
+            "getcwd": {
+              "calls": 6,
+              "errors": 0
+            },
+            "getdents64": {
+              "calls": 4,
+              "errors": 0
+            },
+            "chdir": {
+              "calls": 2,
+              "errors": 0
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 70,
+            "stat": 6541,
+            "access": 15,
+            "dirents": 4
+          }
+        }
+      },
+      "status-dirty-fsm": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 248,
+          "stdout_sha256": "f3454f3f7f16198561f2a74f85a6d8a53a15dc1b4ace15a886d212a9166303f5",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r10/cargo",
+            "-c",
+            "core.fsmonitor=true",
+            "-c",
+            "core.untrackedCache=false",
+            "status",
+            "--porcelain=v2",
+            "-b"
+          ],
+          "syscalls": {
+            "getdents64": {
+              "calls": 3302,
+              "errors": 0
+            },
+            "openat": {
+              "calls": 2559,
+              "errors": 866
+            },
+            "fstat": {
+              "calls": 1692,
+              "errors": 0
+            },
+            "newfstatat": {
+              "calls": 82,
+              "errors": 27
+            },
+            "access": {
+              "calls": 15,
+              "errors": 4
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 6,
+              "errors": 0
+            },
+            "statfs": {
+              "calls": 3,
+              "errors": 0
+            },
+            "chdir": {
+              "calls": 2,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 2559,
+            "stat": 1774,
+            "access": 15,
+            "dirents": 3302
+          }
+        }
+      },
+      "status-dirty-fsm-untr": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 248,
+          "stdout_sha256": "f3454f3f7f16198561f2a74f85a6d8a53a15dc1b4ace15a886d212a9166303f5",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r10/cargo",
+            "-c",
+            "core.fsmonitor=true",
+            "-c",
+            "core.untrackedCache=true",
+            "status",
+            "--porcelain=v2",
+            "-b"
+          ],
+          "syscalls": {
+            "newfstatat": {
+              "calls": 82,
+              "errors": 27
+            },
+            "openat": {
+              "calls": 73,
+              "errors": 29
+            },
+            "fstat": {
+              "calls": 43,
+              "errors": 0
+            },
+            "access": {
+              "calls": 15,
+              "errors": 4
+            },
+            "getdents64": {
+              "calls": 4,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 6,
+              "errors": 0
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            },
+            "chdir": {
+              "calls": 2,
+              "errors": 0
+            },
+            "statfs": {
+              "calls": 3,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 73,
+            "stat": 125,
+            "access": 15,
+            "dirents": 4
+          }
+        },
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r10/cargo",
+            "status",
+            "fresh",
+            "1"
+          ],
+          "syscalls": {
+            "newfstatat": {
+              "calls": 3102,
+              "errors": 0
+            },
+            "statx": {
+              "calls": 1907,
+              "errors": 3
+            },
+            "getdents64": {
+              "calls": 3302,
+              "errors": 0
+            },
+            "openat": {
+              "calls": 1697,
+              "errors": 11
+            },
+            "fstat": {
+              "calls": 1655,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 3,
+              "errors": 0
+            },
+            "access": {
+              "calls": 1,
+              "errors": 1
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            },
+            "readlink": {
+              "calls": 1,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 1697,
+            "stat": 6664,
+            "access": 1,
+            "dirents": 3302
+          }
+        }
+      },
+      "rev": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 41,
+          "stdout_sha256": "61185fe5d0c3df7bf0062170dc11cd57a6a4d7c67d3ffd8c73e2c566c4708ba2",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r5/cargo",
+            "rev-parse",
+            "HEAD"
+          ],
+          "syscalls": {
+            "newfstatat": {
+              "calls": 33,
+              "errors": 9
+            },
+            "fstat": {
+              "calls": 16,
+              "errors": 0
+            },
+            "openat": {
+              "calls": 14,
+              "errors": 1
+            },
+            "access": {
+              "calls": 6,
+              "errors": 1
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 3,
+              "errors": 0
+            },
+            "chdir": {
+              "calls": 1,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 14,
+            "stat": 49,
+            "access": 6,
+            "dirents": 0
+          }
+        },
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r5/cargo",
+            "rev",
+            "fresh",
+            "1"
+          ],
+          "syscalls": {
+            "fstat": {
+              "calls": 5,
+              "errors": 0
+            },
+            "access": {
+              "calls": 1,
+              "errors": 1
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 2,
+              "errors": 0
+            },
+            "readlink": {
+              "calls": 1,
+              "errors": 0
+            },
+            "getdents64": {
+              "calls": 2,
+              "errors": 0
+            },
+            "openat": {
+              "calls": 16,
+              "errors": 4
+            },
+            "statx": {
+              "calls": 36,
+              "errors": 1
+            }
+          },
+          "groups": {
+            "open": 16,
+            "stat": 41,
+            "access": 1,
+            "dirents": 2
+          }
+        }
+      },
+      "log": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 820,
+          "stdout_sha256": "a6733c0bccd3b4e0d1fe064662a7e69c6166410446386228c9cf46bc32aa31dd",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r5/cargo",
+            "log",
+            "-n",
+            "20",
+            "--format=%H"
+          ],
+          "syscalls": {
+            "newfstatat": {
+              "calls": 35,
+              "errors": 9
+            },
+            "openat": {
+              "calls": 27,
+              "errors": 8
+            },
+            "fstat": {
+              "calls": 25,
+              "errors": 0
+            },
+            "access": {
+              "calls": 11,
+              "errors": 4
+            },
+            "getdents64": {
+              "calls": 4,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 3,
+              "errors": 0
+            },
+            "chdir": {
+              "calls": 1,
+              "errors": 0
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 27,
+            "stat": 60,
+            "access": 11,
+            "dirents": 4
+          }
+        },
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r5/cargo",
+            "log",
+            "fresh",
+            "1"
+          ],
+          "syscalls": {
+            "statx": {
+              "calls": 56,
+              "errors": 4
+            },
+            "openat": {
+              "calls": 22,
+              "errors": 7
+            },
+            "getdents64": {
+              "calls": 4,
+              "errors": 0
+            },
+            "fstat": {
+              "calls": 6,
+              "errors": 0
+            },
+            "access": {
+              "calls": 1,
+              "errors": 1
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 2,
+              "errors": 0
+            },
+            "readlink": {
+              "calls": 1,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 22,
+            "stat": 62,
+            "access": 1,
+            "dirents": 4
+          }
+        }
+      },
+      "log-path": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 164,
+          "stdout_sha256": "b0c2a623cf883d01889b59d1d819a7a8e0d33aa553f44112f4aa0f574bfa7ffa",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r5/cargo",
+            "log",
+            "-n",
+            "20",
+            "--format=%H",
+            "--",
+            "doc/book/src/faq.md"
+          ],
+          "syscalls": {
+            "newfstatat": {
+              "calls": 35,
+              "errors": 9
+            },
+            "openat": {
+              "calls": 27,
+              "errors": 8
+            },
+            "fstat": {
+              "calls": 25,
+              "errors": 0
+            },
+            "access": {
+              "calls": 11,
+              "errors": 4
+            },
+            "getdents64": {
+              "calls": 4,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 3,
+              "errors": 0
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            },
+            "chdir": {
+              "calls": 1,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 27,
+            "stat": 60,
+            "access": 11,
+            "dirents": 4
+          }
+        },
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r5/cargo",
+            "log",
+            "fresh",
+            "1",
+            "doc/book/src/faq.md"
+          ],
+          "syscalls": {
+            "statx": {
+              "calls": 53,
+              "errors": 2
+            },
+            "openat": {
+              "calls": 20,
+              "errors": 5
+            },
+            "getdents64": {
+              "calls": 4,
+              "errors": 0
+            },
+            "fstat": {
+              "calls": 6,
+              "errors": 0
+            },
+            "readlink": {
+              "calls": 1,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 2,
+              "errors": 0
+            },
+            "access": {
+              "calls": 1,
+              "errors": 1
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 20,
+            "stat": 59,
+            "access": 1,
+            "dirents": 4
+          }
+        }
+      },
+      "diff": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 8223,
+          "stdout_sha256": "583cf9afcd3d3d92a32caf1560bbbae37489b19b006be54960dd4e4db95c7f08",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r5/cargo",
+            "diff",
+            "--no-renames",
+            "--name-status",
+            "-z",
+            "HEAD~50..HEAD"
+          ],
+          "syscalls": {
+            "fstat": {
+              "calls": 24,
+              "errors": 0
+            },
+            "access": {
+              "calls": 11,
+              "errors": 4
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 6,
+              "errors": 0
+            },
+            "chdir": {
+              "calls": 1,
+              "errors": 0
+            },
+            "getdents64": {
+              "calls": 4,
+              "errors": 0
+            },
+            "openat": {
+              "calls": 28,
+              "errors": 7
+            },
+            "newfstatat": {
+              "calls": 56,
+              "errors": 15
+            }
+          },
+          "groups": {
+            "open": 28,
+            "stat": 80,
+            "access": 11,
+            "dirents": 4
+          }
+        },
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r5/cargo",
+            "diff",
+            "fresh",
+            "1"
+          ],
+          "syscalls": {
+            "statx": {
+              "calls": 70,
+              "errors": 4
+            },
+            "openat": {
+              "calls": 31,
+              "errors": 9
+            },
+            "getdents64": {
+              "calls": 4,
+              "errors": 0
+            },
+            "fstat": {
+              "calls": 6,
+              "errors": 0
+            },
+            "access": {
+              "calls": 1,
+              "errors": 1
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 2,
+              "errors": 0
+            },
+            "readlink": {
+              "calls": 1,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 31,
+            "stat": 76,
+            "access": 1,
+            "dirents": 4
+          }
+        }
+      },
+      "diff-renames": {
+        "expected": {
+          "exit": 0,
+          "stdout_bytes": 8223,
+          "stdout_sha256": "583cf9afcd3d3d92a32caf1560bbbae37489b19b006be54960dd4e4db95c7f08",
+          "stderr": ""
+        },
+        "git": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "git",
+            "-C",
+            "/home/kyw/github/git-daemon/.scratch/r5/cargo",
+            "diff",
+            "--name-status",
+            "-z",
+            "HEAD~50..HEAD"
+          ],
+          "syscalls": {
+            "fstat": {
+              "calls": 24,
+              "errors": 0
+            },
+            "access": {
+              "calls": 11,
+              "errors": 4
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 6,
+              "errors": 0
+            },
+            "chdir": {
+              "calls": 1,
+              "errors": 0
+            },
+            "getdents64": {
+              "calls": 4,
+              "errors": 0
+            },
+            "openat": {
+              "calls": 43,
+              "errors": 22
+            },
+            "newfstatat": {
+              "calls": 56,
+              "errors": 15
+            }
+          },
+          "groups": {
+            "open": 43,
+            "stat": 80,
+            "access": 11,
+            "dirents": 4
+          }
+        },
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r5/cargo",
+            "diff-renames",
+            "fresh",
+            "1"
+          ],
+          "syscalls": {
+            "statx": {
+              "calls": 70,
+              "errors": 4
+            },
+            "openat": {
+              "calls": 32,
+              "errors": 10
+            },
+            "getdents64": {
+              "calls": 4,
+              "errors": 0
+            },
+            "readlink": {
+              "calls": 1,
+              "errors": 0
+            },
+            "fstat": {
+              "calls": 6,
+              "errors": 0
+            },
+            "access": {
+              "calls": 1,
+              "errors": 1
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 2,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 32,
+            "stat": 76,
+            "access": 1,
+            "dirents": 4
+          }
+        }
+      },
+      "open": {
+        "fresh": {
+          "argv": [
+            "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+            "-f",
+            "-qq",
+            "-c",
+            "-U",
+            "name,calls,errors",
+            "-e",
+            "trace=%file,getdents64,fstat",
+            "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+            "/home/kyw/github/git-daemon/.scratch/r5/cargo",
+            "open",
+            "fresh",
+            "1"
+          ],
+          "syscalls": {
+            "statx": {
+              "calls": 32,
+              "errors": 1
+            },
+            "openat": {
+              "calls": 14,
+              "errors": 4
+            },
+            "getdents64": {
+              "calls": 2,
+              "errors": 0
+            },
+            "fstat": {
+              "calls": 5,
+              "errors": 0
+            },
+            "getcwd": {
+              "calls": 2,
+              "errors": 0
+            },
+            "readlink": {
+              "calls": 1,
+              "errors": 0
+            },
+            "access": {
+              "calls": 1,
+              "errors": 1
+            },
+            "execve": {
+              "calls": 1,
+              "errors": 0
+            }
+          },
+          "groups": {
+            "open": 14,
+            "stat": 37,
+            "access": 1,
+            "dirents": 2
+          }
+        }
+      }
+    }
+  }
+}

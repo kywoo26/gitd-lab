@@ -1,0 +1,366 @@
+{
+  "log-format": {
+    "argv": [
+      "git",
+      "-C",
+      "/home/kyw/github/git-daemon/.scratch/r10/fixture",
+      "log",
+      "-1",
+      "--format=%H|%h|%s|%an|%aN"
+    ],
+    "exit": 0,
+    "stdout": "caf601fc908cafad5b179ea943d04703a1e50c6f|caf601f|Subject line continues here|R10 Fixture|Mapped User\n",
+    "stderr": ""
+  },
+  "log-percent-H": {
+    "argv": [
+      "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+      "/home/kyw/github/git-daemon/.scratch/r10/fixture",
+      "log",
+      "fresh",
+      "1"
+    ],
+    "exit": 0,
+    "stdout": "caf601fc908cafad5b179ea943d04703a1e50c6f\n",
+    "stderr": "0 202931 117069 0 0 0\n"
+  },
+  "sparse-index-entries": {
+    "argv": [
+      "git",
+      "-C",
+      "/home/kyw/github/git-daemon/.scratch/r10/fixture-sparse",
+      "ls-files",
+      "--sparse",
+      "--stage"
+    ],
+    "exit": 0,
+    "stdout": "100644 ea63ef5e49cf38e6467f4f23d11ea0e024871f1c 0\t.mailmap\n100644 df967b96a579e45a18b8251732d16804b2e56a55 0\tconflict\n100644 c5ebb880d1b94e7bca5cdef73af9cc409a01bab7 0\tone/file\n040000 a06fbdf1fb39d67b4f0ba9297affab93622b0361 0\ttwo/\n",
+    "stderr": ""
+  },
+  "sparse-status-git": {
+    "argv": [
+      "git",
+      "-C",
+      "/home/kyw/github/git-daemon/.scratch/r10/fixture-sparse",
+      "status",
+      "--porcelain=v2",
+      "-b"
+    ],
+    "exit": 0,
+    "stdout": "# branch.oid caf601fc908cafad5b179ea943d04703a1e50c6f\n# branch.head main\n# branch.upstream origin/main\n# branch.ab +0 -0\n",
+    "stderr": ""
+  },
+  "sparse-status-probe": {
+    "argv": [
+      "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+      "/home/kyw/github/git-daemon/.scratch/r10/fixture-sparse",
+      "status",
+      "fresh",
+      "1"
+    ],
+    "exit": 1,
+    "stdout": "",
+    "stderr": "Error: Cannot diff indices that contain sparse entries\n"
+  },
+  "status-rename": {
+    "argv": [
+      "git",
+      "-C",
+      "/home/kyw/github/git-daemon/.scratch/r10/fixture",
+      "status",
+      "--porcelain=v2",
+      "-b"
+    ],
+    "exit": 0,
+    "stdout": "# branch.oid a226a291bfc01f26937b2d73d09a853800147e55\n# branch.head main\n# branch.upstream baseline\n# branch.ab +1 -0\n2 R. N... 100644 100644 100644 c5ebb880d1b94e7bca5cdef73af9cc409a01bab7 c5ebb880d1b94e7bca5cdef73af9cc409a01bab7 R100 \"one/with tab\\tand \\303\\274\"\tone/file\n? \"strange\\npath\"\n",
+    "stderr": ""
+  },
+  "status-rename-nul": {
+    "argv": [
+      "git",
+      "-C",
+      "/home/kyw/github/git-daemon/.scratch/r10/fixture",
+      "status",
+      "--porcelain=v2",
+      "-b",
+      "-z"
+    ],
+    "exit": 0,
+    "stdout": "# branch.oid a226a291bfc01f26937b2d73d09a853800147e55\u0000# branch.head main\u0000# branch.upstream baseline\u0000# branch.ab +1 -0\u00002 R. N... 100644 100644 100644 c5ebb880d1b94e7bca5cdef73af9cc409a01bab7 c5ebb880d1b94e7bca5cdef73af9cc409a01bab7 R100 one/with tab\tand \\xc3\\xbc\u0000one/file\u0000? strange\npath\u0000",
+    "stderr": ""
+  },
+  "diff-rename": {
+    "argv": [
+      "git",
+      "-C",
+      "/home/kyw/github/git-daemon/.scratch/r10/fixture",
+      "diff",
+      "--cached",
+      "--name-status"
+    ],
+    "exit": 0,
+    "stdout": "R100\tone/file\t\"one/with tab\\tand \\303\\274\"\n",
+    "stderr": ""
+  },
+  "diff-rename-nul": {
+    "argv": [
+      "git",
+      "-C",
+      "/home/kyw/github/git-daemon/.scratch/r10/fixture",
+      "diff",
+      "--cached",
+      "--name-status",
+      "-z"
+    ],
+    "exit": 0,
+    "stdout": "R100\u0000one/file\u0000one/with tab\tand \\xc3\\xbc\u0000",
+    "stderr": ""
+  },
+  "stage-conflict": {
+    "argv": [
+      "git",
+      "-C",
+      "/home/kyw/github/git-daemon/.scratch/r10/fixture",
+      "update-index",
+      "--index-info"
+    ],
+    "exit": 0,
+    "stdout": "",
+    "stderr": ""
+  },
+  "status-conflict": {
+    "argv": [
+      "git",
+      "-C",
+      "/home/kyw/github/git-daemon/.scratch/r10/fixture",
+      "status",
+      "--porcelain=v2",
+      "-b"
+    ],
+    "exit": 0,
+    "stdout": "# branch.oid a226a291bfc01f26937b2d73d09a853800147e55\n# branch.head main\n# branch.upstream baseline\n# branch.ab +1 -0\n2 R. N... 100644 100644 100644 c5ebb880d1b94e7bca5cdef73af9cc409a01bab7 c5ebb880d1b94e7bca5cdef73af9cc409a01bab7 R100 \"one/with tab\\tand \\303\\274\"\tone/file\nu UU N... 100644 100644 100644 100644 df967b96a579e45a18b8251732d16804b2e56a55 e69de29bb2d1d6434b8b29ae775ad8c2e48c5391 63946993fa9957bce310ceee144d35317b073b8d conflict\n? \"strange\\npath\"\n",
+    "stderr": ""
+  },
+  "reftable-rev-git": {
+    "argv": [
+      "git",
+      "-C",
+      "/home/kyw/github/git-daemon/.scratch/r10/fixture-reftable",
+      "rev-parse",
+      "HEAD"
+    ],
+    "exit": 0,
+    "stdout": "c3f893e6dd80cf6a3909f8daaed56ff00cc46d6f\n",
+    "stderr": ""
+  },
+  "reftable-rev-probe": {
+    "argv": [
+      "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+      "/home/kyw/github/git-daemon/.scratch/r10/fixture-reftable",
+      "rev",
+      "fresh",
+      "1"
+    ],
+    "exit": 1,
+    "stdout": "",
+    "stderr": "Error: The reference at \"HEAD\" could not be decoded\n\nCaused by:\n    0: Could not decode reference, input=\"ref: refs/heads/.invalid\\n\"\n    1: This reference uses an unsupported storage backend, such as reftable\n"
+  },
+  "native-fsmonitor-start": {
+    "argv": [
+      "git",
+      "-C",
+      "/home/kyw/github/git-daemon/.scratch/r10/fixture",
+      "-c",
+      "core.fsmonitor=true",
+      "fsmonitor--daemon",
+      "start"
+    ],
+    "exit": 0,
+    "stdout": "",
+    "stderr": ""
+  },
+  "native-fsmonitor-trace2": {
+    "argv": [
+      "git",
+      "-C",
+      "/home/kyw/github/git-daemon/.scratch/r10/fixture",
+      "-c",
+      "core.fsmonitor=true",
+      "-c",
+      "core.untrackedCache=true",
+      "status",
+      "--porcelain=v2",
+      "-b"
+    ],
+    "exit": 0,
+    "stdout": "# branch.oid a226a291bfc01f26937b2d73d09a853800147e55\n# branch.head main\n# branch.upstream baseline\n# branch.ab +1 -0\n2 R. N... 100644 100644 100644 c5ebb880d1b94e7bca5cdef73af9cc409a01bab7 c5ebb880d1b94e7bca5cdef73af9cc409a01bab7 R100 \"one/with tab\\tand \\303\\274\"\tone/file\nu UU N... 100644 100644 100644 100644 df967b96a579e45a18b8251732d16804b2e56a55 e69de29bb2d1d6434b8b29ae775ad8c2e48c5391 63946993fa9957bce310ceee144d35317b073b8d conflict\n? \"strange\\npath\"\n",
+    "stderr": [
+      {
+        "event": "start",
+        "sid": "20261209T201026.500011Z-H30811ada-P0014edea",
+        "thread": "main",
+        "time": "2026-12-09T20:10:26.500040Z",
+        "file": "common-init.c",
+        "line": 78,
+        "t_abs": 7.4e-05,
+        "argv": [
+          "git",
+          "-C",
+          "/home/kyw/github/git-daemon/.scratch/r10/fixture",
+          "-c",
+          "core.fsmonitor=true",
+          "-c",
+          "core.untrackedCache=true",
+          "status",
+          "--porcelain=v2",
+          "-b"
+        ]
+      },
+      {
+        "event": "data",
+        "sid": "20261209T201026.500011Z-H30811ada-P0014edea",
+        "thread": "main",
+        "time": "2026-12-09T20:10:26.500257Z",
+        "file": "fsmonitor.c",
+        "line": 101,
+        "t_abs": 0.000291,
+        "t_rel": 3.6e-05,
+        "nesting": 2,
+        "category": "index",
+        "key": "extension/fsmn/read/token",
+        "value": "builtin:0.1371611.20261209T201026.495006Z:0"
+      },
+      {
+        "event": "region_enter",
+        "sid": "20261209T201026.500011Z-H30811ada-P0014edea",
+        "thread": "main",
+        "time": "2026-12-09T20:10:26.500360Z",
+        "file": "fsmonitor-ipc.c",
+        "line": 88,
+        "nesting": 1,
+        "category": "fsm_client",
+        "label": "query"
+      },
+      {
+        "event": "data",
+        "sid": "20261209T201026.500011Z-H30811ada-P0014edea",
+        "thread": "main",
+        "time": "2026-12-09T20:10:26.500371Z",
+        "file": "fsmonitor-ipc.c",
+        "line": 89,
+        "t_abs": 0.000405,
+        "t_rel": 1.1e-05,
+        "nesting": 2,
+        "category": "fsm_client",
+        "key": "query/command",
+        "value": "builtin:0.1371611.20261209T201026.495006Z:0"
+      },
+      {
+        "event": "data",
+        "sid": "20261209T201026.500011Z-H30811ada-P0014edea",
+        "thread": "main",
+        "time": "2026-12-09T20:10:26.500581Z",
+        "file": "fsmonitor-ipc.c",
+        "line": 101,
+        "t_abs": 0.000615,
+        "t_rel": 0.000221,
+        "nesting": 2,
+        "category": "fsm_client",
+        "key": "query/response-length",
+        "value": "44"
+      },
+      {
+        "event": "region_leave",
+        "sid": "20261209T201026.500011Z-H30811ada-P0014edea",
+        "thread": "main",
+        "time": "2026-12-09T20:10:26.500584Z",
+        "file": "fsmonitor-ipc.c",
+        "line": 139,
+        "t_rel": 0.000224,
+        "nesting": 1,
+        "category": "fsm_client",
+        "label": "query"
+      },
+      {
+        "event": "region_enter",
+        "sid": "20261209T201026.500011Z-H30811ada-P0014edea",
+        "thread": "main",
+        "time": "2026-12-09T20:10:26.500586Z",
+        "file": "fsmonitor.c",
+        "line": 658,
+        "repo": 1,
+        "nesting": 1,
+        "category": "fsmonitor",
+        "label": "apply_results"
+      },
+      {
+        "event": "data",
+        "sid": "20261209T201026.500011Z-H30811ada-P0014edea",
+        "thread": "main",
+        "time": "2026-12-09T20:10:26.500589Z",
+        "file": "fsmonitor.c",
+        "line": 688,
+        "repo": 1,
+        "t_abs": 0.000623,
+        "t_rel": 3e-06,
+        "nesting": 2,
+        "category": "fsmonitor",
+        "key": "apply_count",
+        "value": "0"
+      },
+      {
+        "event": "region_leave",
+        "sid": "20261209T201026.500011Z-H30811ada-P0014edea",
+        "thread": "main",
+        "time": "2026-12-09T20:10:26.500591Z",
+        "file": "fsmonitor.c",
+        "line": 719,
+        "repo": 1,
+        "t_rel": 6e-06,
+        "nesting": 1,
+        "category": "fsmonitor",
+        "label": "apply_results"
+      },
+      {
+        "event": "region_enter",
+        "sid": "20261209T201026.500011Z-H30811ada-P0014edea",
+        "thread": "main",
+        "time": "2026-12-09T20:10:26.500849Z",
+        "file": "wt-status.c",
+        "line": 881,
+        "repo": 1,
+        "nesting": 1,
+        "category": "status",
+        "label": "untracked"
+      },
+      {
+        "event": "region_leave",
+        "sid": "20261209T201026.500011Z-H30811ada-P0014edea",
+        "thread": "main",
+        "time": "2026-12-09T20:10:26.500876Z",
+        "file": "wt-status.c",
+        "line": 883,
+        "repo": 1,
+        "t_rel": 2.7e-05,
+        "nesting": 1,
+        "category": "status",
+        "label": "untracked"
+      },
+      {
+        "event": "data",
+        "sid": "20261209T201026.500011Z-H30811ada-P0014edea",
+        "thread": "main",
+        "time": "2026-12-09T20:10:26.500901Z",
+        "file": "wt-status.c",
+        "line": 2698,
+        "repo": 1,
+        "t_abs": 0.000936,
+        "t_rel": 0.000936,
+        "nesting": 1,
+        "category": "status",
+        "key": "count/untracked",
+        "value": "1"
+      }
+    ]
+  }
+}

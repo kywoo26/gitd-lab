@@ -1,0 +1,304 @@
+{
+  "fsmonitor-start": {
+    "argv": [
+      "git",
+      "-C",
+      "/home/kyw/github/git-daemon/.scratch/r10/accelerator-cargo",
+      "fsmonitor--daemon",
+      "start"
+    ],
+    "exit": 0,
+    "stdout": "",
+    "stderr": ""
+  },
+  "extensions": {
+    "argv": [
+      "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+      "/home/kyw/github/git-daemon/.scratch/r10/accelerator-cargo",
+      "index-extensions",
+      "fresh",
+      "1"
+    ],
+    "exit": 0,
+    "stdout": "FSMN=true UNTR=true\n",
+    "stderr": "0 220132 818258 0 0 0\n"
+  },
+  "gix-status-config-enabled": {
+    "argv": [
+      "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+      "-f",
+      "-qq",
+      "-e",
+      "trace=openat,connect",
+      "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+      "/home/kyw/github/git-daemon/.scratch/r10/accelerator-cargo",
+      "status",
+      "fresh",
+      "1"
+    ],
+    "exit": 0,
+    "stdout": "# branch.oid d3fb0863100f26c643d2cc19b3ad8db84c66a7e8\n# branch.head master\n# branch.upstream origin/master\n# branch.ab +0 -0\n",
+    "stderr": [
+      "openat(AT_FDCWD, \"/home/kyw/github/git-daemon/.scratch/r10/accelerator-cargo/.git/index\", O_RDONLY|O_CLOEXEC) = 3"
+    ]
+  },
+  "git-status-config-enabled": {
+    "argv": [
+      "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+      "-f",
+      "-qq",
+      "-e",
+      "trace=openat,connect",
+      "git",
+      "-C",
+      "/home/kyw/github/git-daemon/.scratch/r10/accelerator-cargo",
+      "status",
+      "--porcelain=v2",
+      "-b"
+    ],
+    "exit": 0,
+    "stdout": "# branch.oid d3fb0863100f26c643d2cc19b3ad8db84c66a7e8\n# branch.head master\n# branch.upstream origin/master\n# branch.ab +0 -0\n",
+    "stderr": [
+      "openat(AT_FDCWD, \".git/index\", O_RDONLY) = 3",
+      "connect(3, {sa_family=AF_UNIX, sun_path=\".git/fsmonitor--daemon.ipc\"}, 110) = 0"
+    ]
+  },
+  "trace2-fsmonitor": [
+    {
+      "event": "data",
+      "sid": "20261209T201109.838156Z-H30811ada-P001517b5",
+      "thread": "main",
+      "time": "2026-12-09T20:11:09.838843Z",
+      "file": "fsmonitor.c",
+      "line": 101,
+      "t_abs": 0.000734,
+      "t_rel": 0.000456,
+      "nesting": 2,
+      "category": "index",
+      "key": "extension/fsmn/read/token",
+      "value": "builtin:0.1382134.20261209T201108.832644Z:0"
+    },
+    {
+      "event": "region_enter",
+      "sid": "20261209T201109.838156Z-H30811ada-P001517b5",
+      "thread": "main",
+      "time": "2026-12-09T20:11:09.839013Z",
+      "file": "fsmonitor-ipc.c",
+      "line": 88,
+      "nesting": 1,
+      "category": "fsm_client",
+      "label": "query"
+    },
+    {
+      "event": "data",
+      "sid": "20261209T201109.838156Z-H30811ada-P001517b5",
+      "thread": "main",
+      "time": "2026-12-09T20:11:09.839025Z",
+      "file": "fsmonitor-ipc.c",
+      "line": 89,
+      "t_abs": 0.000918,
+      "t_rel": 1.1e-05,
+      "nesting": 2,
+      "category": "fsm_client",
+      "key": "query/command",
+      "value": "builtin:0.1382134.20261209T201108.832644Z:0"
+    },
+    {
+      "event": "data",
+      "sid": "20261209T201109.838156Z-H30811ada-P001517b5",
+      "thread": "main",
+      "time": "2026-12-09T20:11:09.839270Z",
+      "file": "fsmonitor-ipc.c",
+      "line": 101,
+      "t_abs": 0.001162,
+      "t_rel": 0.000255,
+      "nesting": 2,
+      "category": "fsm_client",
+      "key": "query/response-length",
+      "value": "44"
+    },
+    {
+      "event": "region_leave",
+      "sid": "20261209T201109.838156Z-H30811ada-P001517b5",
+      "thread": "main",
+      "time": "2026-12-09T20:11:09.839273Z",
+      "file": "fsmonitor-ipc.c",
+      "line": 139,
+      "t_rel": 0.000259,
+      "nesting": 1,
+      "category": "fsm_client",
+      "label": "query"
+    },
+    {
+      "event": "region_enter",
+      "sid": "20261209T201109.838156Z-H30811ada-P001517b5",
+      "thread": "main",
+      "time": "2026-12-09T20:11:09.839275Z",
+      "file": "fsmonitor.c",
+      "line": 658,
+      "repo": 1,
+      "nesting": 1,
+      "category": "fsmonitor",
+      "label": "apply_results"
+    },
+    {
+      "event": "data",
+      "sid": "20261209T201109.838156Z-H30811ada-P001517b5",
+      "thread": "main",
+      "time": "2026-12-09T20:11:09.839277Z",
+      "file": "fsmonitor.c",
+      "line": 688,
+      "repo": 1,
+      "t_abs": 0.00117,
+      "t_rel": 2e-06,
+      "nesting": 2,
+      "category": "fsmonitor",
+      "key": "apply_count",
+      "value": "0"
+    },
+    {
+      "event": "region_leave",
+      "sid": "20261209T201109.838156Z-H30811ada-P001517b5",
+      "thread": "main",
+      "time": "2026-12-09T20:11:09.839280Z",
+      "file": "fsmonitor.c",
+      "line": 719,
+      "repo": 1,
+      "t_rel": 6e-06,
+      "nesting": 1,
+      "category": "fsmonitor",
+      "label": "apply_results"
+    },
+    {
+      "event": "data",
+      "sid": "20261209T201109.838156Z-H30811ada-P001517b5",
+      "thread": "main",
+      "time": "2026-12-09T20:11:09.839527Z",
+      "file": "preload-index.c",
+      "line": 177,
+      "t_abs": 0.00142,
+      "t_rel": 0.000231,
+      "nesting": 2,
+      "category": "index",
+      "key": "preload/sum_lstat",
+      "value": "0"
+    },
+    {
+      "event": "data",
+      "sid": "20261209T201109.838156Z-H30811ada-P001517b5",
+      "thread": "main",
+      "time": "2026-12-09T20:11:09.839590Z",
+      "file": "read-cache.c",
+      "line": 1621,
+      "t_abs": 0.001483,
+      "t_rel": 4.8e-05,
+      "nesting": 2,
+      "category": "index",
+      "key": "refresh/sum_lstat",
+      "value": "0"
+    },
+    {
+      "event": "region_enter",
+      "sid": "20261209T201109.838156Z-H30811ada-P001517b5",
+      "thread": "main",
+      "time": "2026-12-09T20:11:09.839874Z",
+      "file": "wt-status.c",
+      "line": 881,
+      "repo": 1,
+      "nesting": 1,
+      "category": "status",
+      "label": "untracked"
+    },
+    {
+      "event": "region_leave",
+      "sid": "20261209T201109.838156Z-H30811ada-P001517b5",
+      "thread": "main",
+      "time": "2026-12-09T20:11:09.840680Z",
+      "file": "wt-status.c",
+      "line": 883,
+      "repo": 1,
+      "t_rel": 0.000806,
+      "nesting": 1,
+      "category": "status",
+      "label": "untracked"
+    },
+    {
+      "event": "data",
+      "sid": "20261209T201109.838156Z-H30811ada-P001517b5",
+      "thread": "main",
+      "time": "2026-12-09T20:11:09.840710Z",
+      "file": "wt-status.c",
+      "line": 2698,
+      "repo": 1,
+      "t_abs": 0.002604,
+      "t_rel": 0.002604,
+      "nesting": 1,
+      "category": "status",
+      "key": "count/untracked",
+      "value": "0"
+    }
+  ],
+  "write-graph": {
+    "argv": [
+      "git",
+      "-C",
+      "/home/kyw/github/git-daemon/.scratch/r10/accelerator-cargo",
+      "commit-graph",
+      "write",
+      "--reachable",
+      "--changed-paths"
+    ],
+    "exit": 0,
+    "stdout": "",
+    "stderr": ""
+  },
+  "write-midx": {
+    "argv": [
+      "git",
+      "-C",
+      "/home/kyw/github/git-daemon/.scratch/r10/accelerator-cargo",
+      "multi-pack-index",
+      "write"
+    ],
+    "exit": 0,
+    "stdout": "",
+    "stderr": ""
+  },
+  "gix-graph-midx-default": {
+    "argv": [
+      "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+      "-f",
+      "-qq",
+      "-e",
+      "trace=openat,connect",
+      "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+      "/home/kyw/github/git-daemon/.scratch/r10/accelerator-cargo",
+      "log",
+      "fresh",
+      "1"
+    ],
+    "exit": 0,
+    "stdout": "d3fb0863100f26c643d2cc19b3ad8db84c66a7e8\n784db6a8ff7095207b05ac888948589c574f8b58\n3aa504d00c1072004342af39811b852710553a5d\n3839da725f038617bb0907b53fb39b0d386d6ea9\n3709a00bf9ea4a221666bf7c81f0f6fe7d633c6c\nb45bffc4c31584de0fdd6771795aafa961c4e9eb\na6f4e5be5c8fef56458f1635ed20e7a80da3e2cb\na1ad5ec07b55f3ab6d80586db9f84278abcdcca5\nc69a32121dc30e132afd161b6b30f21251f3c8cd\n477e550acf8e826ab255c1b21a9e2ef65b0f2155\n42a08b13f5ca157ac865af54182ee69661da7403\n1b0d380e0ffb0cba865d4ee8568a2fdd97000ddf\n28e754670fb2e4a5f51d77c262e480e9e2b6303e\n54e04a03b42d30ff9e2f20fce591ece5c5db7449\n9ed74c1eb5dd0ce82ca8ad65a68fd41dcdf717a5\n17f7fa48a1bc3040f13acd3dcc62f335db328c70\n6f76474b39fa60fa6d76d0d88838ad91ac1372f5\n3533632f787398cf0c015623b78679362b3711c6\nd0faa16a8cd0e274dfae6032d82232a55e297b20\n9172feabad0942b6b2e980c6844e0e389d193893\n",
+    "stderr": [
+      "openat(AT_FDCWD, \"/home/kyw/github/git-daemon/.scratch/r10/accelerator-cargo/.git/objects/pack/multi-pack-index\", O_RDONLY|O_CLOEXEC) = 3",
+      "openat(AT_FDCWD, \"/home/kyw/github/git-daemon/.scratch/r10/accelerator-cargo/.git/objects/info/commit-graph\", O_RDONLY|O_CLOEXEC) = 3"
+    ]
+  },
+  "gix-graph-midx-disabled": {
+    "argv": [
+      "/home/kyw/github/git-daemon/.scratch/r10/tools/usr/bin/strace",
+      "-f",
+      "-qq",
+      "-e",
+      "trace=openat,connect",
+      "/home/kyw/github/git-daemon/.scratch/r10/probe/target/release/r10-probe",
+      "/home/kyw/github/git-daemon/.scratch/r10/accelerator-cargo",
+      "log",
+      "fresh",
+      "1"
+    ],
+    "exit": 0,
+    "stdout": "d3fb0863100f26c643d2cc19b3ad8db84c66a7e8\n784db6a8ff7095207b05ac888948589c574f8b58\n3aa504d00c1072004342af39811b852710553a5d\n3839da725f038617bb0907b53fb39b0d386d6ea9\n3709a00bf9ea4a221666bf7c81f0f6fe7d633c6c\nb45bffc4c31584de0fdd6771795aafa961c4e9eb\na6f4e5be5c8fef56458f1635ed20e7a80da3e2cb\na1ad5ec07b55f3ab6d80586db9f84278abcdcca5\nc69a32121dc30e132afd161b6b30f21251f3c8cd\n477e550acf8e826ab255c1b21a9e2ef65b0f2155\n42a08b13f5ca157ac865af54182ee69661da7403\n1b0d380e0ffb0cba865d4ee8568a2fdd97000ddf\n28e754670fb2e4a5f51d77c262e480e9e2b6303e\n54e04a03b42d30ff9e2f20fce591ece5c5db7449\n9ed74c1eb5dd0ce82ca8ad65a68fd41dcdf717a5\n17f7fa48a1bc3040f13acd3dcc62f335db328c70\n6f76474b39fa60fa6d76d0d88838ad91ac1372f5\n3533632f787398cf0c015623b78679362b3711c6\nd0faa16a8cd0e274dfae6032d82232a55e297b20\n9172feabad0942b6b2e980c6844e0e389d193893\n",
+    "stderr": []
+  }
+}
