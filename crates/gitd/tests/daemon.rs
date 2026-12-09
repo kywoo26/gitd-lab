@@ -291,7 +291,10 @@ fn the_pipe_admits_the_logon_session_only() {
     let daemon = Daemon::start("acl", "5000");
     drop(daemon.connect());
     let script = format!("(Get-Acl -LiteralPath '{}').Sddl", daemon.socket.display());
+    // Windows PowerShell cannot load its modules from the module path that
+    // a PowerShell 7 parent, such as the CI shell, hands down.
     let shown = Command::new("powershell")
+        .env_remove("PSModulePath")
         .args(["-NoProfile", "-NonInteractive", "-Command", &script])
         .output()
         .unwrap();
