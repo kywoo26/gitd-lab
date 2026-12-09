@@ -290,7 +290,13 @@ fn a_request_without_its_newline_is_not_run() {
 fn the_pipe_admits_the_logon_session_only() {
     let daemon = Daemon::start("acl", "5000");
     drop(daemon.connect());
-    let script = format!("(Get-Acl -LiteralPath '{}').Sddl", daemon.socket.display());
+    let socket = daemon.socket.to_str().unwrap();
+    let name = socket.strip_prefix(r"\\.\pipe\").unwrap();
+    let script = format!(
+        "$pipe = New-Object System.IO.Pipes.NamedPipeClientStream('.', '{name}', 'InOut'); \
+         $pipe.Connect(5000); \
+         $pipe.GetAccessControl().GetSecurityDescriptorSddlForm('Access')"
+    );
     // Windows PowerShell cannot load its modules from the module path that
     // a PowerShell 7 parent, such as the CI shell, hands down.
     let shown = Command::new("powershell")
@@ -299,18 +305,13 @@ fn the_pipe_admits_the_logon_session_only() {
         .output()
         .unwrap();
     let sddl = String::from_utf8_lossy(&shown.stdout);
-    assert!(
-        shown.status.success(),
-        "{}",
-        String::from_utf8_lossy(&shown.stderr)
-    );
+    let problem = String::from_utf8_lossy(&shown.stderr);
+    assert!(shown.status.success() && problem.is_empty(), "{problem}");
     let dacl = sddl.split("D:").nth(1).unwrap_or_default().trim();
     assert!(dacl.starts_with('P'), "{sddl}");
     assert_eq!(dacl.matches('(').count(), 2, "{sddl}");
     assert_eq!(dacl.matches("(A;").count(), 2, "{sddl}");
     assert!(dacl.contains(";;;S-1-5-5-"), "{sddl}");
-    assert!(
-        dacl.contains(";;;OW)") || dacl.contains(";;;S-1-3-4)"),
-        "{sddl}"
-    );
+    let owner = dacl.contains(";;;OW)") || dacl.contains(";;;S-1-3-4)");
+    assert!(owner, "{sddl}");
 }
