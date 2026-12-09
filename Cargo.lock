@@ -155,6 +155,7 @@ version = "0.0.0"
 dependencies = [
  "gitd-proto",
  "tempfile",
+ "testkit",
 ]
 
 [[package]]

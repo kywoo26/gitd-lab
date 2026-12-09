@@ -11,6 +11,7 @@ gitd-proto = { path = "../gitd-proto" }
 
 [dev-dependencies]
 tempfile = "3.27.0"
+testkit = { path = "../testkit" }
 
 [lints]
 workspace = true
