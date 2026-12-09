@@ -1,0 +1,198 @@
+//! `gitc` through the daemon has to be indistinguishable from the real git:
+//! same stdout, same stderr, same exit code.
+//!
+//! Every harness has its own socket, so `gitc` starts a daemon of its own.
+//! That daemon is the `gitd` next to `gitc`; `cargo test --workspace` builds
+//! both.
+
+#![expect(clippy::unwrap_used, reason = "test helpers fail by panicking")]
+
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+use gitd_proto::socket;
+use testkit::{Fixture, Repo, assert_git_eq};
+
+/// How long the daemons started here linger after their last request.
+const IDLE_MS: &str = "5000";
+
+struct Harness {
+    name: &'static str,
+    repo: Repo,
+    socket: PathBuf,
+    _socket_dir: tempfile::TempDir,
+}
+
+impl Harness {
+    /// A clean repository plus a second commit holding a file over 1 MiB.
+    fn new(name: &'static str) -> Self {
+        let socket_dir = tempfile::tempdir().unwrap();
+        let socket = if cfg!(windows) {
+            PathBuf::from(format!(r"\\.\pipe\gitc-{}-{name}", std::process::id()))
+        } else {
+            socket_dir.path().join("gitd.sock")
+        };
+        let repo = Repo::new(Fixture::Clean).unwrap();
+        let mut big = String::new();
+        for line in 0..150_000 {
+            writeln!(big, "line {line}").unwrap();
+        }
+        std::fs::write(repo.path().join("big.txt"), big).unwrap();
+        for args in [&["add", "big.txt"][..], &["commit", "-qm", "big"]] {
+            let done = repo.git(args).unwrap();
+            assert!(done.status.success(), "git {args:?}: {done:?}");
+        }
+        Self {
+            name,
+            repo,
+            socket,
+            _socket_dir: socket_dir,
+        }
+    }
+
+    /// `gitc` with git's test environment, made to use this harness's daemon.
+    fn gitc(&self, args: &[&str]) -> Command {
+        let gitc = Path::new(env!("CARGO_BIN_EXE_gitc"));
+        let daemon = gitc.with_file_name(format!("gitd{}", std::env::consts::EXE_SUFFIX));
+        let missing = format!("{} is missing: build the gitd crate", daemon.display());
+        assert!(daemon.exists(), "{missing}");
+        let mut command = self.repo.command(gitc);
+        command.env("GITC_FORCE_DAEMON", "1");
+        command.env("GITD_SOCKET", &self.socket);
+        command.env("GITD_IDLE_MS", IDLE_MS);
+        // `Repo::git` passes this too.
+        command.arg("--no-pager").args(args);
+        command
+    }
+
+    /// Runs `args` with git and with `gitc`, checks that the results are the
+    /// same, and returns git's.
+    fn assert_same(&self, args: &[&str]) -> Output {
+        let git = self.repo.git(args).unwrap();
+        let gitc = self.gitc(args).output().unwrap();
+        assert_git_eq(self.name, args, &git, &gitc);
+        git
+    }
+}
+
+/// Fills stderr before it writes to stdout. A daemon that drained one pipe
+/// after the other would never get past this.
+const NOISY: &str = "alias.noisy=!cat big.txt >&2; cat big.txt";
+const MEBIBYTE: usize = 1 << 20;
+
+/// Arguments, the exit code git must give, and the least stdout and stderr
+/// git must produce. To cover another command, add a line.
+const CASES: &[(&[&str], i32, usize, usize)] = &[
+    (&["log", "--format=%H %s"], 0, 45, 0),
+    (&["rev-parse", "--verify", "no-such-ref"], 128, 0, 10),
+    (&["show", "HEAD:big.txt"], 0, MEBIBYTE, 0),
+    (&["-c", NOISY, "noisy"], 0, MEBIBYTE, MEBIBYTE),
+];
+
+#[test]
+fn commands_match_git() {
+    let harness = Harness::new("cases");
+    for &(args, code, stdout, stderr) in CASES {
+        let git = harness.assert_same(args);
+        assert_eq!(git.status.code(), Some(code), "{args:?}");
+        assert!(git.stdout.len() >= stdout, "{args:?}: stdout is too short");
+        assert!(git.stderr.len() >= stderr, "{args:?}: stderr is too short");
+    }
+}
+
+#[test]
+fn starts_the_daemon_when_none_is_running() {
+    let harness = Harness::new("start");
+    assert!(socket::connect(&harness.socket).is_err());
+    // `output()` reads until every holder of the pipes has closed them, so it
+    // returns while the daemon is up only if the daemon did not inherit them.
+    harness.assert_same(&["status", "--porcelain=v2", "--branch"]);
+    assert!(socket::connect(&harness.socket).is_ok());
+}
+
+/// With the off switch nothing may touch the daemon, forced or not.
+#[test]
+fn disabled_means_real_git_and_no_daemon() {
+    let harness = Harness::new("off");
+    let args = ["log", "--format=%s"];
+    let git = harness.repo.git(&args).unwrap();
+    let gitc = harness
+        .gitc(&args)
+        .env("GITD_DISABLE", "1")
+        .output()
+        .unwrap();
+    assert_git_eq(harness.name, &args, &git, &gitc);
+    assert!(socket::connect(&harness.socket).is_err());
+}
+
+/// A stand-in daemon answers each connection with `response` and hangs up.
+/// Returns git's result for `git log`, `gitc`'s, and how many requests the
+/// stand-in received.
+#[cfg(unix)]
+fn gitc_against(name: &'static str, response: &[u8]) -> (Output, Output, usize) {
+    use std::io::{BufRead as _, BufReader, Write as _};
+    use std::os::unix::net::{UnixListener, UnixStream};
+    use std::process::Stdio;
+
+    let harness = Harness::new(name);
+    let args = ["log", "--format=%s"];
+    let listener = UnixListener::bind(&harness.socket).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let mut gitc = harness.gitc(&args);
+    gitc.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut gitc = gitc.spawn().unwrap();
+    let mut requests = 0;
+    let mut serve = |conn: UnixStream| {
+        conn.set_nonblocking(false).unwrap();
+        let mut line = String::new();
+        BufReader::new(&conn).read_line(&mut line).unwrap();
+        requests += usize::from(line.ends_with('\n'));
+        (&conn).write_all(response).unwrap();
+    };
+    while gitc.try_wait().unwrap().is_none() {
+        match listener.accept() {
+            Ok((conn, _)) => serve(conn),
+            Err(_) => std::thread::sleep(std::time::Duration::from_millis(2)),
+        }
+    }
+    let git = harness.repo.git(&args).unwrap();
+    (git, gitc.wait_with_output().unwrap(), requests)
+}
+
+/// The command may have run, so `gitc` must neither repeat the request nor
+/// run git itself. An exit frame without its newline is as cut as any other.
+#[cfg(unix)]
+#[test]
+fn a_cut_connection_fails_without_a_second_try() {
+    let cases: [(&str, &[u8], &[u8]); 2] = [
+        (
+            "cut",
+            b"{\"stream\":\"stdout\",\"len\":8}\npartial\n",
+            b"partial\n",
+        ),
+        ("no-lf", b"{\"exit\":0,\"route\":\"git\"}", b""),
+    ];
+    for (name, response, stdout) in cases {
+        let (_, gitc, requests) = gitc_against(name, response);
+        assert_eq!(gitc.status.code(), Some(255), "{name}");
+        assert_eq!(gitc.stdout, stdout, "{name}");
+        assert_eq!(requests, 1, "{name}");
+    }
+}
+
+/// A daemon of another protocol version refuses before it runs anything, so
+/// `gitc` runs git itself. `{"fallback":true}` is handled the same way.
+#[cfg(unix)]
+#[test]
+fn a_refusal_hands_the_command_to_real_git() {
+    let refusal = b"{\"error\":\"unsupported-version\",\"message\":\"\"}\n";
+    for (name, response) in [
+        ("refuse", &refusal[..]),
+        ("fallback", b"{\"fallback\":true}\n"),
+    ] {
+        let (git, gitc, requests) = gitc_against(name, response);
+        assert_git_eq(name, &["log"], &git, &gitc);
+        assert_eq!(requests, 1, "{name}");
+    }
+}

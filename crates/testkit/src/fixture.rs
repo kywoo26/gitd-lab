@@ -1,7 +1,8 @@
+use std::ffi::OsStr;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::Output;
+use std::process::{Command, Output};
 
 use tempfile::TempDir;
 
@@ -72,6 +73,12 @@ impl Repo {
     /// Runs Git in this fixture with the same environment used during setup.
     pub fn git(&self, args: &[&str]) -> io::Result<Output> {
         self.git.run(self.path(), args)
+    }
+
+    /// A command for `program` in this fixture with the environment `git`
+    /// uses. For running a stand-in for Git.
+    pub fn command(&self, program: impl AsRef<OsStr>) -> Command {
+        self.git.command(program, self.path())
     }
 
     fn setup(&self, fixture: Fixture) -> io::Result<()> {
