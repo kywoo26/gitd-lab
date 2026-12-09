@@ -1,6 +1,7 @@
-//! `gitd`: a per-user daemon that answers git invocations over a local
-//! socket. The protocol lives in `gitd-proto`; this crate owns the listener,
-//! the connections, and the daemon's lifetime.
+//! `gitd`: answers git invocations over a local socket (daemon mode) or
+//! over standard input and output (`--stdio` helper mode). The protocol lives
+//! in `gitd-proto`; this crate owns the listener, the transport streams, and
+//! the daemon's lifetime.
 //!
 //! This first version runs the real git for every request, to exercise the
 //! protocol. See `docs/DESIGN.md` for where it is going.
@@ -9,7 +10,7 @@ mod idle;
 mod listener;
 mod serve;
 
-use std::io;
+use std::io::{self, BufReader};
 use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
@@ -33,10 +34,18 @@ pub fn run() -> io::Result<()> {
             Ok(client) => {
                 let activity = Arc::clone(&activity);
                 // A failed connection only ends that client.
-                thread::spawn(move || serve::connection(&client, &activity));
+                thread::spawn(move || {
+                    serve::stream(BufReader::new(&client), &client, Some(&activity))
+                });
             }
             Err(_) => thread::sleep(Duration::from_millis(10)),
         }
     }
     Ok(())
+}
+
+/// Serves requests from stdin and writes response frames to stdout until
+/// stdin ends. Does not open a socket or run an idle timer.
+pub fn run_stdio() -> io::Result<()> {
+    serve::stream(io::stdin().lock(), io::stdout(), None)
 }
