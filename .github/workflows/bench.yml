@@ -236,10 +236,12 @@ jobs:
           function ConvPid($v) { if ($v -is [string]) { [Convert]::ToInt64($v, 16) } else { [int64]$v } }
           $env:PATH = "$(Split-Path $env:GITD_BENCH_GIT);$env:PATH"
           $t = Get-Date
+          # Start-Process does not quote arguments, so quote the paths (they contain spaces).
+          $q = { param($v) '"' + $v + '"' }
           $node = Start-Process node -NoNewWindow -Wait -PassThru -ArgumentList @('bench/node/replay.mjs',
             '--repo', '.scratch/cargo', '--calls', 'bench/node/calls-agent-loop.json',
-            '--gitd', "$PWD\target\release\gitd.exe", '--git', $env:GITD_BENCH_GIT, '--git', $env:GITD_BENCH_GITW,
-            '--sessions', '1', '--out', '.scratch/audit-run')
+            '--gitd', (& $q "$PWD\target\release\gitd.exe"), '--git', (& $q $env:GITD_BENCH_GIT),
+            '--git', (& $q $env:GITD_BENCH_GITW), '--sessions', '1', '--out', '.scratch/audit-run')
           Start-Sleep 3
           $all = @(Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4688; StartTime=$t} | ForEach-Object {
             [pscustomobject]@{ pid = ConvPid $_.Properties[4].Value; parent = ConvPid $_.Properties[7].Value
