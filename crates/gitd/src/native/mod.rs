@@ -12,6 +12,7 @@
 //! arm in `answer`.
 
 pub(crate) mod config;
+mod config_files;
 mod config_get;
 mod environment;
 mod log;
@@ -73,7 +74,8 @@ fn same_environment(request: &Request) -> bool {
 /// repository of another owner unless `safe.directory` says otherwise), with
 /// a work tree (`safe.bareRepository` may refuse a bare one), SHA-1 objects,
 /// files refs (gix cannot read reftable), no alternates (git reports a
-/// missing one on stderr), and configuration git accepts (`config`).
+/// missing one on stderr), configuration git accepts (`config`), read
+/// from the files git reads (`config_files`).
 fn open(cwd: &Path) -> Option<gix::Repository> {
     let repo = gix::discover(cwd).ok()?;
     let config = repo.config_snapshot();
@@ -87,7 +89,8 @@ fn open(cwd: &Path) -> Option<gix::Repository> {
         && files_refs
         && !alternates.exists()
         && found_as_git_finds_it(cwd, repo.workdir()?)
-        && config::supported(config.plumbing());
+        && config::supported(config.plumbing())
+        && config_files::read_as_git(&repo);
     supported.then_some(repo)
 }
 

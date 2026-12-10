@@ -141,6 +141,8 @@ struct Worker {
 }
 
 impl Worker {
+    /// A repository whose configuration files are all in the worker's
+    /// directory, and a daemon, both with `extra` on top of `environment`.
     fn new(extra: &[(&str, &str)]) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let repo = dir.path().join("repo");
@@ -148,7 +150,13 @@ impl Worker {
             std::fs::create_dir_all(dir.path().join(sub)).unwrap();
         }
         let mut vars = environment(dir.path());
-        vars.extend(extra.iter().map(|&(k, v)| (k.into(), v.into())));
+        // `@` in a value stands for this worker's directory.
+        let at = dir.path().to_str().unwrap();
+        vars.extend(
+            extra
+                .iter()
+                .map(|&(k, v)| (k.into(), v.replace('@', at).into())),
+        );
         let git = |args: &[&str]| {
             let mut git = Command::new("git");
             let git = git.args(args).current_dir(&repo).env_clear().envs(&vars);
@@ -253,7 +261,10 @@ impl Worker {
         loop {
             match read_frame(&mut self.output).unwrap() {
                 Frame::Data(Stream::Stdout, bytes) => stdout.extend_from_slice(&bytes),
-                Frame::Fallback => return None,
+                Frame::Fallback => {
+                    assert!(stdout.is_empty(), "a fallback after output");
+                    return None;
+                }
                 Frame::Exit { code, route } => {
                     assert_eq!(route, Route::Native);
                     let status = git_status(code);
@@ -273,6 +284,17 @@ impl Worker {
     /// answered in-process.
     fn check(&mut self, texts: &[(Place, &[u8])], key: &str) -> bool {
         self.write(texts);
+        let what = texts
+            .iter()
+            .map(|(p, t)| format!("{p:?} {:?}", String::from_utf8_lossy(t)))
+            .collect::<Vec<_>>()
+            .join(", ");
+        self.compare(&what, key)
+    }
+
+    /// Asks for `key` as the files are now. Returns whether the daemon
+    /// answered in-process.
+    fn compare(&mut self, what: &str, key: &str) -> bool {
         let argv = ["config", "--get", key];
         let Some(native) = self.ask(&argv) else {
             return false;
@@ -288,13 +310,8 @@ impl Worker {
         if (&git.status, &git.stdout, &git.stderr)
             != (&native.status, &native.stdout, &native.stderr)
         {
-            self.wrong.push(format!(
-                "{texts:?} {key}: git {git:?}, daemon {native:?}",
-                texts = texts
-                    .iter()
-                    .map(|(p, t)| (p, String::from_utf8_lossy(t)))
-                    .collect::<Vec<_>>()
-            ));
+            self.wrong
+                .push(format!("{what} {key}: git {git:?}, daemon {native:?}"));
         }
         true
     }
@@ -385,5 +402,192 @@ fn configuration_from_the_environment_is_not_shown() {
     }
     let file: &[u8] = b"[committer]\n\tname = From File\n";
     assert!(worker.check(&[(Place::Global, file)], "committer.name"));
+    assert!(worker.wrong.is_empty(), "{:#?}", worker.wrong);
+}
+
+/// How a file can be there and still not be one git reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Broken {
+    Directory,
+    /// A symbolic link to itself.
+    Loop,
+    /// A symbolic link to nothing: git and gix skip it as missing.
+    Dangling,
+    /// A symbolic link to a good file: git and gix read it.
+    Link,
+    NoPermission,
+}
+
+impl Worker {
+    fn root(&self) -> &Path {
+        self.dir.path()
+    }
+
+    /// Makes the file of `place` one of the `Broken` kinds. `false` if the
+    /// platform cannot make it.
+    fn break_file(&self, place: Place, kind: Broken) -> bool {
+        let path = self.path(place);
+        let _ = std::fs::remove_file(&path);
+        match kind {
+            Broken::Directory => {
+                std::fs::create_dir_all(&path).unwrap();
+                true
+            }
+            #[cfg(unix)]
+            Broken::Loop | Broken::Dangling | Broken::Link => {
+                let target = match kind {
+                    Broken::Loop => path.clone(),
+                    Broken::Dangling => self.root().join("nowhere"),
+                    _ => {
+                        let good = self.root().join("good.cfg");
+                        std::fs::write(&good, "[o]\n\tk = linked\n").unwrap();
+                        good
+                    }
+                };
+                std::os::unix::fs::symlink(target, &path).unwrap();
+                true
+            }
+            #[cfg(unix)]
+            Broken::NoPermission => {
+                use std::os::unix::fs::PermissionsExt as _;
+                std::fs::write(&path, "[o]\n\tk = hidden\n").unwrap();
+                std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0)).unwrap();
+                true
+            }
+            #[cfg(not(unix))]
+            _ => false,
+        }
+    }
+
+    fn unbreak(&self, place: Place) {
+        let path = self.path(place);
+        let _ = std::fs::remove_dir_all(&path);
+        let _ = std::fs::remove_file(&path);
+    }
+}
+
+/// Every file git may read, broken each way. A link to a good file must be
+/// answered, and a dangling one too.
+#[test]
+fn files_git_cannot_read() {
+    const KINDS: [Broken; 5] = [
+        Broken::Directory,
+        Broken::Loop,
+        Broken::Dangling,
+        Broken::Link,
+        Broken::NoPermission,
+    ];
+    let places = [
+        Place::System,
+        Place::Xdg,
+        Place::Global,
+        Place::Worktree,
+        Place::Include,
+        Place::IncludeIf,
+    ];
+    let mut worker = Worker::new(&[]);
+    for place in places {
+        for kind in KINDS {
+            worker.write(&[(place, b"[o]\n\tk = v\n")]);
+            if !worker.break_file(place, kind) {
+                continue;
+            }
+            for key in ["o.k", "o.missing"] {
+                let native = worker.compare(&format!("{place:?} {kind:?}"), key);
+                let readable = matches!(kind, Broken::Dangling | Broken::Link);
+                assert!(native || !readable, "{place:?} {kind:?} {key}: fell back");
+            }
+            worker.unbreak(place);
+        }
+    }
+    assert!(worker.wrong.is_empty(), "{:#?}", worker.wrong);
+}
+
+/// Include sections in each case git takes them, with `path` in each
+/// case, in every file that can have one. As gix spells them they must be
+/// answered.
+#[test]
+fn include_sections_in_any_case() {
+    let mut worker = Worker::new(&[]);
+    let target = worker.path(Place::Include2);
+    let target = target.to_str().unwrap().replace('\\', "/");
+    let gitdir = worker
+        .repo
+        .join(".git")
+        .to_str()
+        .unwrap()
+        .replace('\\', "/");
+    let conditional = format!("\"gitdir:{gitdir}/\"");
+    let headers = [
+        ("include".to_owned(), true),
+        ("Include".to_owned(), false),
+        ("INCLUDE".to_owned(), false),
+        (format!("includeIf {conditional}"), true),
+        (format!("includeif {conditional}"), false),
+        (format!("INCLUDEIF {conditional}"), false),
+        (format!("IncludeIf {conditional}"), false),
+    ];
+    for place in [Place::System, Place::Global, Place::Local, Place::Worktree] {
+        for (header, gix_spelling) in &headers {
+            for key in ["path", "Path", "PATH"] {
+                let text = format!("[o]\n\tk = before\n[{header}]\n\t{key} = {target}\n");
+                let included: &[u8] = b"[o]\n\tk = included\n";
+                let texts = [(place, text.as_bytes()), (Place::Include2, included)];
+                let native = worker.check(&texts, "o.k");
+                assert!(
+                    native || !gix_spelling,
+                    "{place:?} [{header}] {key}: fell back"
+                );
+            }
+        }
+    }
+    assert!(worker.wrong.is_empty(), "{:#?}", worker.wrong);
+}
+
+/// One file reached from two places: git reads it each time, gix once.
+#[test]
+fn one_file_in_two_places() {
+    let texts: &[(Place, &[u8])] = &[
+        (Place::System, b"[o]\n\tk = system\n"),
+        (Place::Xdg, b"[o]\n\tk = xdg\n"),
+        (Place::Global, b"[o]\n\tk = global\n"),
+    ];
+    let envs: &[&[(&str, &str)]] = &[
+        &[("GIT_CONFIG_SYSTEM", "@/home/.gitconfig")],
+        &[("GIT_CONFIG_SYSTEM", "@/xdg/git/config")],
+        &[("GIT_CONFIG_GLOBAL", "@/system.cfg")],
+        &[("GIT_CONFIG_GLOBAL", "@/repo/.git/config")],
+        &[
+            ("GIT_CONFIG_SYSTEM", "@/home/.gitconfig"),
+            ("GIT_CONFIG_GLOBAL", "@/home/.gitconfig"),
+        ],
+    ];
+    for extra in envs {
+        let mut worker = Worker::new(extra);
+        worker.write(texts);
+        worker.check(texts, "o.k");
+        assert!(worker.wrong.is_empty(), "{extra:?}: {:#?}", worker.wrong);
+    }
+    // The same file by two names, and included twice: read twice by both.
+    let mut worker = Worker::new(&[]);
+    #[cfg(unix)]
+    {
+        worker.write(&[(Place::Xdg, b"[o]\n\tk = xdg\n\tk = again\n")]);
+        let global = worker.path(Place::Global);
+        std::os::unix::fs::symlink(worker.path(Place::Xdg), &global).unwrap();
+        worker.write(&[(Place::System, b"[o]\n\tk = system\n")]);
+        std::fs::write(worker.path(Place::Xdg), "[o]\n\tk = xdg\n").unwrap();
+        assert!(worker.compare("one file by two names", "o.k"));
+        let _ = std::fs::remove_file(global);
+    }
+    let global = worker.path(Place::Global);
+    let global = global.to_str().unwrap().replace('\\', "/");
+    let local =
+        format!("[include]\n\tpath = {global}\n[o]\n\tk = local\n[include]\n\tpath = {global}\n");
+    let texts: [(Place, &[u8]); 2] = [
+        (Place::Global, b"[o]\n\tk = global\n"),
+        (Place::Local, local.as_bytes()),
+    ];
+    assert!(worker.check(&texts, "o.k"));
     assert!(worker.wrong.is_empty(), "{:#?}", worker.wrong);
 }
