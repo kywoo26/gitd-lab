@@ -30,20 +30,36 @@ fn run() -> io::Result<i32> {
     let Some((request, plan)) = daemon_request(&args) else {
         return git::run(&args);
     };
+    let before_connect = std::time::Instant::now();
     let conn = match launch::connect_or_start(&socket::path()?) {
         Ok(conn) => conn,
         Err(error) if plan == Plan::DaemonOrFail => return Err(error),
         Err(_) => return git::run(&args),
     };
+    let connect = before_connect.elapsed();
     let (mut stdout, mut stderr) = (io::stdout().lock(), io::stderr().lock());
     let mut from_daemon = BufReader::new(&conn);
-    match client::exchange(
+    let start = std::time::Instant::now();
+    let outcome = client::exchange(
         &mut &conn,
         &mut from_daemon,
         &request,
         &mut stdout,
         &mut stderr,
-    )? {
+    )?;
+    let request = start.elapsed();
+    let start = std::time::Instant::now();
+    drop(conn);
+    let close = start.elapsed();
+    let ms = |d: std::time::Duration| d.as_secs_f64() * 1000.0;
+    writeln!(
+        stderr,
+        "pipe-gitc {:.6} {:.6} {:.6}",
+        ms(connect),
+        ms(request),
+        ms(close)
+    )?;
+    match outcome {
         Outcome::Exit { code, .. } => Ok(code),
         Outcome::Fallback | Outcome::Refused(_) => git::run(&args),
     }

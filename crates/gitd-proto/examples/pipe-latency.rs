@@ -19,37 +19,43 @@ fn main() -> std::io::Result<()> {
     };
     let expected = Command::new("git").args(&request.argv).output()?;
     let path = socket::path()?;
-    let mut connection = None;
-    let mut samples = Vec::new();
-    for i in 0..=40 {
+    let mut requests = Vec::new();
+    let mut closes = Vec::new();
+    for connection_index in 0..if reuse { 1 } else { 41 } {
+        let conn = launch::connect_or_start(&path)?;
+        let mut reader = BufReader::new(&conn);
+        for request_index in 0..if reuse { 41 } else { 1 } {
+            let mut stdout = Vec::new();
+            let mut stderr = Vec::new();
+            let start = Instant::now();
+            let outcome =
+                client::exchange(&mut &conn, &mut reader, &request, &mut stdout, &mut stderr)?;
+            let ms = start.elapsed().as_secs_f64() * 1000.0;
+            if stdout != expected.stdout
+                || stderr != expected.stderr
+                || !matches!(outcome, Outcome::Exit { code, .. } if Some(code) == expected.status.code())
+            {
+                return Err(io::Error::other(format!("git mismatch: {outcome:?}")));
+            }
+            if connection_index + request_index > 0 {
+                requests.push(ms);
+            }
+        }
         let start = Instant::now();
-        let reader = match &mut connection {
-            Some(reader) => reader,
-            None => connection.insert(BufReader::new(launch::connect_or_start(&path)?)),
-        };
-        let mut writer = reader.get_ref();
-        let mut stdout = Vec::new();
-        let mut stderr = Vec::new();
-        let outcome = client::exchange(&mut writer, reader, &request, &mut stdout, &mut stderr)?;
-        let ms = start.elapsed().as_secs_f64() * 1000.0;
-        if stdout != expected.stdout
-            || stderr != expected.stderr
-            || !matches!(outcome, Outcome::Exit { code, .. } if Some(code) == expected.status.code())
-        {
-            return Err(io::Error::other(format!("git mismatch: {outcome:?}")));
-        }
-        if !reuse {
-            connection = None;
-        }
-        if i > 0 {
-            samples.push(ms);
+        drop(conn);
+        if reuse || connection_index > 0 {
+            closes.push(start.elapsed().as_secs_f64() * 1000.0);
         }
     }
-    samples.sort_by(f64::total_cmp);
+    let report = |samples: &mut [f64]| {
+        samples.sort_by(f64::total_cmp);
+        let n = samples.len();
+        format!("{:.3}/{:.3}", samples[n / 2], samples[n * 95 / 100])
+    };
     writeln!(
         io::stdout().lock(),
-        "Rust reuse={reuse}: request p50/p95 {:.3}/{:.3} ms",
-        samples[20],
-        samples[38],
+        "Rust reuse={reuse}: round trip p50/p95 {} ms, close p50/p95 {} ms",
+        report(&mut requests),
+        report(&mut closes),
     )
 }

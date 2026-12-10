@@ -31,7 +31,12 @@ function diagnostics(stderr, skip = 0) {
   const opens = [...stderr.matchAll(/^pipe-open ([\d.]+) (\d+)\r?$/gm)].slice(skip);
   const checks = [...stderr.matchAll(/^pipe-check ([\d.]+)\r?$/gm)].slice(skip);
   console.log(`  open p50/p95 ${describe(opens.map(m => Number(m[1])))} ms, busy retries ${opens.reduce((sum, m) => sum + Number(m[2]), 0)}, identity p50/p95 ${describe(checks.map(m => Number(m[1])))} ms`);
-  return stderr.replace(/^pipe-(?:open|check) [^\r\n]*\r?\n/gm, '');
+  const calls = [...stderr.matchAll(/^pipe-gitc ([\d.]+) ([\d.]+) ([\d.]+)\r?$/gm)];
+  if (calls.length) {
+    const stage = n => describe(calls.map(m => Number(m[n])));
+    console.log(`  gitc connect p50/p95 ${stage(1)} ms, round trip ${stage(2)} ms, close ${stage(3)} ms`);
+  }
+  return stderr.replace(/^pipe-(?:open|check|gitc) [^\r\n]*\r?\n/gm, '');
 }
 
 for (const mode of ['attached', 'detached', 'gitc-launch']) {
@@ -43,7 +48,8 @@ for (const mode of ['attached', 'detached', 'gitc-launch']) {
   });
   const closed = daemon && once(daemon, 'close');
   let ready = false, nodeBusy = 0;
-  const connectTimes = [];
+  const connectTimes = [], closeTimes = [];
+  let closeDone;
   // This custom connection is only for this benchmark's freshly launched daemon.
   const client = createClient({ env, async connect() {
     const start = performance.now();
@@ -54,7 +60,14 @@ for (const mode of ['attached', 'detached', 'gitc-launch']) {
       try {
         await once(socket, 'connect', { signal: budget });
         if (ready) connectTimes.push(performance.now() - start);
-        return { readable: socket, writable: socket, close: () => socket.destroy() };
+        return { readable: socket, writable: socket, close() {
+          const start = performance.now();
+          closeDone = new Promise(done => socket.once('close', () => {
+            if (ready) closeTimes.push(performance.now() - start);
+            done();
+          }));
+          socket.destroy();
+        } };
       } catch (error) {
         socket.destroy();
         if (ready && error.code === 'EBUSY') nodeBusy++;
@@ -74,6 +87,7 @@ for (const mode of ['attached', 'detached', 'gitc-launch']) {
     else await gitcRun();
     verify(await client.run(argv, { cwd }));
     client.close();
+    await closeDone;
     ready = true;
     console.log(`=== ${mode}, ${samples} calls per case ===`);
     const gitcMs = [];
@@ -96,15 +110,23 @@ for (const mode of ['attached', 'detached', 'gitc-launch']) {
       const times = [];
       nodeBusy = 0;
       connectTimes.length = 0;
-      for (let i = 0; i < samples; i++) {
+      closeTimes.length = 0;
+      for (let i = 0; i < samples + Number(reuse); i++) {
+        const connectionsBefore = connectTimes.length;
         const start = performance.now();
         const result = await client.run(argv, { cwd });
-        times.push(performance.now() - start);
+        const elapsed = performance.now() - start;
+        const connect = connectTimes[connectionsBefore] ?? 0;
+        if (!reuse || i > 0) times.push(elapsed - connect);
         verify(result);
-        if (!reuse) client.close();
+        if (!reuse) {
+          client.close();
+          await closeDone;
+        }
       }
       client.close();
-      console.log(`Node reuse=${reuse}: request p50/p95 ${describe(times)} ms, connect p50/p95 ${describe(connectTimes)} ms, EBUSY ${nodeBusy}`);
+      await closeDone;
+      console.log(`Node reuse=${reuse}: round trip p50/p95 ${describe(times)} ms, connect p50/p95 ${describe(connectTimes)} ms, close p50/p95 ${describe(closeTimes)} ms, EBUSY ${nodeBusy}`);
     }
   } finally {
     client.close();
