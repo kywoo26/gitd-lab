@@ -1,0 +1,232 @@
+//! Whether the configuration is one under which the in-process answers are
+//! git's answers.
+//!
+//! git parses configuration as it reads it and dies on a value it rejects,
+//! even one a later file overrides. So every value in every file, included
+//! ones too, is checked, not just the effective ones. The check is a list of
+//! what is known to be safe, not of what is known to be unsafe: a listed
+//! key with a value of the narrow form its kind allows (`value`), checked
+//! against git for every key in the list (`tests/config_values.rs`). The
+//! checks may refuse what git accepts (a fallback), never the reverse.
+
+mod table;
+mod value;
+
+pub use value::Value;
+
+/// The subsections a rule covers.
+enum Names {
+    /// The section without a subsection.
+    None,
+    These(&'static [&'static str]),
+    /// Subsections that start with one of these.
+    Prefixed(&'static [&'static str]),
+    /// Any, and none.
+    Any,
+}
+
+impl Names {
+    fn cover(&self, subsection: Option<&str>) -> bool {
+        match (self, subsection) {
+            (Self::None, None) | (Self::Any, _) => true,
+            (Self::These(names), Some(name)) => names.contains(&name),
+            (Self::Prefixed(prefixes), Some(name)) => {
+                prefixes.iter().any(|prefix| name.starts_with(prefix))
+            }
+            _ => false,
+        }
+    }
+
+    /// Subsections to try the rule with.
+    fn examples(&self) -> Vec<Option<String>> {
+        match self {
+            Self::None => vec![None],
+            Self::These(names) => names.iter().map(|name| Some((*name).to_owned())).collect(),
+            Self::Prefixed(prefixes) => prefixes.iter().map(|p| Some(format!("{p}x"))).collect(),
+            Self::Any => vec![None, Some("x".to_owned())],
+        }
+    }
+}
+
+/// How a section is checked.
+enum Check {
+    /// Each key must be listed, and its value of the listed kind.
+    Strict(&'static [(&'static str, Value)]),
+    /// Every key takes the same kind of value. The name is a key git
+    /// parses, to try the rule with.
+    Every(Value, &'static str),
+    /// Listed keys are checked; the rest pass.
+    Partial(&'static [(&'static str, Value)]),
+    /// Always a fallback.
+    Refused,
+}
+
+struct Rule {
+    /// Lower case.
+    section: &'static str,
+    names: Names,
+    check: Check,
+}
+
+fn rule(section: &str, subsection: Option<&str>) -> Option<&'static Rule> {
+    table::RULES
+        .iter()
+        .find(|rule| rule.section == section && rule.names.cover(subsection))
+}
+
+/// Whether every value in `config` passes.
+pub(super) fn supported(config: &gix::config::File) -> bool {
+    config.sections().all(|section| {
+        let header = section.header();
+        let name = header.name().to_string().to_ascii_lowercase();
+        let subsection = header.subsection_name().map(ToString::to_string);
+        let Some(rule) = rule(&name, subsection.as_deref()) else {
+            return true;
+        };
+        let body = section.body();
+        let mut keys: Vec<String> = body
+            .value_names()
+            .map(|key| key.to_ascii_lowercase())
+            .collect();
+        keys.sort_unstable();
+        keys.dedup();
+        keys.iter().all(|key| {
+            body.values(key)
+                .iter()
+                .all(|value| allowed(&rule.check, key, &value.to_string()))
+        })
+    })
+}
+
+fn allowed(check: &Check, key: &str, value: &str) -> bool {
+    let listed = |keys: &[(&str, Value)]| {
+        let found = keys.iter().find(|(known, _)| *known == key);
+        found.map(|&(_, kind)| kind)
+    };
+    let kind = match check {
+        Check::Refused => return false,
+        Check::Strict(keys) => listed(keys),
+        Check::Every(kind, _) => Some(*kind),
+        Check::Partial(keys) => Some(listed(keys).unwrap_or(Value::Unread)),
+    };
+    kind.is_some_and(|kind| value::valid(kind, value))
+}
+
+/// A key the rules check, as it would be written in a file.
+#[derive(Debug)]
+pub struct Key {
+    pub section: &'static str,
+    pub subsection: Option<String>,
+    pub name: &'static str,
+    pub value: Value,
+}
+
+/// Every key the rules check, under each rule it is checked by, for the
+/// test that checks the rules against git.
+pub fn keys() -> Vec<Key> {
+    let mut keys = Vec::new();
+    for rule in table::RULES {
+        let listed: Vec<(&'static str, Value)> = match rule.check {
+            Check::Strict(keys) | Check::Partial(keys) => keys.to_vec(),
+            Check::Every(kind, name) => vec![(name, kind)],
+            Check::Refused => Vec::new(),
+        };
+        for subsection in rule.names.examples() {
+            // A subsection an earlier rule takes is that rule's to try.
+            if !self::rule(rule.section, subsection.as_deref())
+                .is_some_and(|r| std::ptr::eq(r, rule))
+            {
+                continue;
+            }
+            keys.extend(listed.iter().map(|&(name, value)| Key {
+                section: rule.section,
+                subsection: subsection.clone(),
+                name,
+                value,
+            }));
+        }
+    }
+    keys
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn check(text: &str) -> bool {
+        let config = gix::config::File::try_from(text).unwrap();
+        supported(&config)
+    }
+
+    #[test]
+    fn common_configuration_passes() {
+        let common = "\
+            [core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\
+            \tlogallrefupdates = true\n\tautocrlf = input\n\tfscache = true\n\tlongpaths\n\
+            \teditor = code --wait\n\tabbrev = 12\n\
+            [user]\n\tname = A U Thor\n\temail = a@example.com\n\
+            [init]\n\tdefaultBranch = main\n\
+            [pull]\n\trebase = true\n\
+            [credential]\n\thelper = manager\n\
+            [remote \"origin\"]\n\turl = https://example.com/x.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n\
+            [branch \"main\"]\n\tremote = origin\n\tmerge = refs/heads/main\n\
+            [alias]\n\tco = checkout\n\
+            [color]\n\tui = auto\n\
+            [color \"diff\"]\n\tmeta = yellow bold\n\told = red reverse\n\
+            [diff]\n\talgorithm = histogram\n\tcolorMoved = zebra\n\
+            [diff \"lfs\"]\n\ttextconv = cat\n\
+            [log]\n\tdate = iso\n\
+            [filter \"lfs\"]\n\tclean = git-lfs clean -- %f\n\trequired = true\n\
+            [push]\n\tdefault = simple\n\tautoSetupRemote = true\n\
+            [includeIf \"gitdir:~/work/\"]\n\tpath = ~/work.gitconfig\n";
+        assert!(check(common));
+    }
+
+    #[test]
+    fn what_git_rejects_or_we_do_not_know_falls_back() {
+        for text in [
+            "[core]\n\tabbrev = bogus\n",
+            "[core]\n\tabbrev = 08\n",
+            "[core]\n\tfilemode = 08\n",
+            "[core]\n\thookspath\n",
+            "[core]\n\tsomethingNew = 1\n",
+            "[extensions]\n\tpartialClone = origin\n",
+            "[log]\n\tdate = ISO\n",
+            "[log]\n\tdiffMerges = OFF\n",
+            "[diff]\n\tignoreSubmodules = ALL\n",
+            "[diff]\n\tsubmodule = LOG\n",
+            "[grep]\n\tpatternType = PERL\n",
+            "[color \"diff\"]\n\tmeta = brightnormal\n",
+            "[diff \"color\"]\n\tmeta = noreset\n",
+            "[user]\n\tname\n",
+            "[trace2]\n\teventTarget = 2\n",
+            "[includeIf \"hasconfig:remote.*.url:x\"]\n\tpath = y\n",
+            "[include]\n\tpath = ~nobody/x\n",
+            // An overridden value is still parsed.
+            "[core]\n\tabbrev = bogus\n\tabbrev = 12\n",
+            "[core]\n\tabbrev = bogus\n[core]\n\tabbrev = 12\n",
+        ] {
+            assert!(!check(text), "{text}");
+        }
+    }
+
+    #[test]
+    fn keys_are_tried_under_the_rule_that_checks_them() {
+        let keys: Vec<_> = keys()
+            .into_iter()
+            .map(|key| (key.section, key.subsection, key.name))
+            .collect();
+        let has = |section, subsection: Option<&str>, name| {
+            keys.contains(&(section, subsection.map(ToOwned::to_owned), name))
+        };
+        assert!(has("diff", None, "algorithm"));
+        assert!(has("diff", Some("x"), "textconv"));
+        assert!(has("diff", Some("color"), "meta"));
+        assert!(has("notes", None, "displayref"));
+        assert!(has("includeif", Some("onbranch:x"), "path"));
+        // `[diff]` is not a driver, nor `[diff "color"]`.
+        assert!(!has("diff", None, "textconv"));
+        assert!(!has("diff", Some("color"), "textconv"));
+        assert!(!keys.iter().any(|key| key.0 == "trace2"));
+    }
+}

@@ -86,12 +86,13 @@ export function createClient({ env = process.env, git = 'git', gitd = env.GITD_E
 // The directory git would run in, as the OS resolves `cwd`: on POSIX a
 // symbolic link is followed before `..`, so `link/..` is the link target's
 // parent; Windows takes `..` by the name. `undefined` if it cannot be
-// resolved; git then runs and reports it.
+// resolved, or if its bytes are not UTF-8 (a default decoding would put
+// U+FFFD in place of a byte and name another directory); git then runs.
 async function directory(cwd) {
   if (process.platform === 'win32') return resolve(cwd);
   try {
-    const dir = await realpath(cwd);
-    return dir.isWellFormed() ? dir : undefined;
+    const dir = await realpath(cwd, { encoding: 'buffer' });
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(dir);
   } catch {
     return undefined;
   }

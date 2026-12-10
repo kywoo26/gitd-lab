@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { chmod, lstat, mkdir, mkdtemp, rm, symlink } from 'node:fs/promises';
+import { chmod, lstat, mkdir, mkdtemp, rename, rm, symlink } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
@@ -66,6 +66,28 @@ test('real daemon on a protected Unix socket, and unavailable daemon', {
   t.after(() => chosen.close());
   const ran = await chosen.run(['rev-parse', 'HEAD'], { cwd });
   assert.deepEqual({ code: ran.code, route: ran.route, daemon: ran.daemon }, { code: 1, route: 'fallback', daemon: false });
+  // A link to a directory whose name is not UTF-8 is not sent: decoded with
+  // U+FFFD it would name another repository, the one created here.
+  const bad = Buffer.concat([Buffer.from(`${endpoint}/repo-`), Buffer.from([0xff])]);
+  const replaced = `${endpoint}/repo-\ufffd`;
+  for (const [dir, message] of [[bad, 'original'], [replaced, 'replacement']]) {
+    const made = resolve(endpoint, message);
+    await mkdir(made);
+    assert.equal((await runGit(['init', '-q'], { cwd: made, env })).code, 0);
+    assert.equal((await runGit([...identity, 'commit', '-q', '--allow-empty', '-m', message],
+      { cwd: made, env })).code, 0);
+    try {
+      await rename(made, dir);
+    } catch {
+      return t.skip('the file system takes only UTF-8 names');
+    }
+  }
+  await symlink(bad, resolve(endpoint, 'bad'));
+  const viaBad = resolve(endpoint, 'bad');
+  const original = await runGit(['rev-parse', 'HEAD'], { cwd: viaBad, env });
+  assert.notDeepEqual(original.stdout, (await runGit(['rev-parse', 'HEAD'], { cwd: replaced, env })).stdout);
+  assert.deepEqual(await client.run(['rev-parse', 'HEAD'], { cwd: viaBad }),
+    { ...original, route: 'fallback', daemon: false });
 });
 
 test('the compared environment', () => {

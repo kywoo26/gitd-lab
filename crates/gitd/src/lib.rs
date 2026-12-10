@@ -12,6 +12,12 @@ mod listener;
 mod native;
 mod serve;
 
+/// The configuration rules, for the test that checks them against git.
+#[doc(hidden)]
+pub mod config_rules {
+    pub use crate::native::config::{Key, Value, keys};
+}
+
 use std::io::{self, BufReader, Write};
 use std::sync::Arc;
 use std::thread;

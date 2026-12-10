@@ -1,0 +1,403 @@
+//! The rules: which sections and keys are checked, and how.
+//!
+//! The sections `rev-parse` and `log` parse are listed key by key (git
+//! 2.56 `environment.c`, `builtin/log.c`, `diff.c`, `grep.c`, `color.c`,
+//! `advice.c`, `repo-settings.c`, `setup.c`, `config.c`). Where these paths
+//! read a key or two of another command's section, those keys are listed
+//! and the rest pass. Sections not listed pass.
+
+use super::Value::{self, Abbrev, Bool, BoolOr, Color, ColorBool, Date, Int, OneOf, Path, Text};
+use super::{Check, Names, Rule};
+
+const INT: Value = Int(i32::MIN as i64, i32::MAX as i64);
+const COUNT: Value = Int(0, i32::MAX as i64);
+const SIZE: Value = Int(0, i64::MAX);
+
+const CORE: &[(&str, Value)] = &[
+    ("repositoryformatversion", Int(0, 1)),
+    ("filemode", Bool),
+    ("bare", Bool),
+    ("logallrefupdates", BoolOr(&["always"])),
+    ("ignorecase", Bool),
+    ("precomposeunicode", Bool),
+    ("symlinks", Bool),
+    ("autocrlf", BoolOr(&["input"])),
+    ("safecrlf", BoolOr(&["warn"])),
+    ("eol", OneOf(&["lf", "crlf", "native"])),
+    ("quotepath", Bool),
+    ("trustctime", Bool),
+    ("checkstat", OneOf(&["default", "minimal"])),
+    ("ignorestat", Bool),
+    ("abbrev", Abbrev),
+    ("compression", Int(-1, 9)),
+    ("loosecompression", Int(-1, 9)),
+    ("editor", Text),
+    ("pager", Text),
+    ("askpass", Text),
+    ("excludesfile", Path),
+    ("attributesfile", Path),
+    ("worktree", Text),
+    ("warnambiguousrefs", Bool),
+    ("commitgraph", Bool),
+    ("multipackindex", Bool),
+    ("usereplacerefs", Bool),
+    ("untrackedcache", BoolOr(&["keep"])),
+    ("splitindex", Bool),
+    ("preloadindex", Bool),
+    ("sparsecheckout", Bool),
+    ("sparsecheckoutcone", Bool),
+    ("protecthfs", Bool),
+    ("protectntfs", Bool),
+    ("maxtreedepth", COUNT),
+    ("packedgitlimit", SIZE),
+    ("packedgitwindowsize", SIZE),
+    ("deltabasecachelimit", SIZE),
+    ("bigfilethreshold", SIZE),
+    ("packedrefstimeout", INT),
+    ("filesreflocktimeout", INT),
+    // Read by every command, if only to check there is a value.
+    ("fsmonitor", Text),
+    ("hookspath", Text),
+    ("sshcommand", Text),
+    ("gitproxy", Text),
+    // Git for Windows.
+    ("fscache", Bool),
+    ("longpaths", Bool),
+    ("hidedotfiles", BoolOr(&["dotgitonly"])),
+    ("restrictinheritedhandles", BoolOr(&["auto"])),
+    ("unsetenvvars", Text),
+];
+
+const IDENT: &[(&str, Value)] = &[("name", Text), ("email", Text)];
+const USER: &[(&str, Value)] = &[
+    ("name", Text),
+    ("email", Text),
+    ("useconfigonly", Bool),
+    ("signingkey", Text),
+];
+
+const LOG: &[(&str, Value)] = &[
+    ("abbrevcommit", Bool),
+    ("date", Date),
+    ("decorate", Text),
+    (
+        "diffmerges",
+        OneOf(&[
+            "off",
+            "none",
+            "on",
+            "m",
+            "first-parent",
+            "1",
+            "separate",
+            "c",
+            "combined",
+            "cc",
+            "dense-combined",
+            "r",
+            "remerge",
+        ]),
+    ),
+    ("showroot", Bool),
+    ("follow", Bool),
+    ("mailmap", Bool),
+    ("showsignature", Bool),
+    ("excludedecoration", Text),
+    ("initialdecorationset", Text),
+    ("graphcolors", Text),
+];
+
+const DIFF: &[(&str, Value)] = &[
+    ("color", ColorBool),
+    (
+        "colormoved",
+        BoolOr(&[
+            "no",
+            "default",
+            "plain",
+            "blocks",
+            "zebra",
+            "dimmed-zebra",
+            "dimmed_zebra",
+        ]),
+    ),
+    ("context", COUNT),
+    ("interhunkcontext", COUNT),
+    ("renames", BoolOr(&["copy", "copies"])),
+    ("autorefreshindex", Bool),
+    ("mnemonicprefix", Bool),
+    ("noprefix", Bool),
+    ("relative", Bool),
+    ("trustexitcode", Bool),
+    ("suppressblankempty", Bool),
+    ("indentheuristic", Bool),
+    ("srcprefix", Text),
+    ("dstprefix", Text),
+    ("external", Text),
+    ("wordregex", Text),
+    ("orderfile", Path),
+    ("statnamewidth", INT),
+    ("statgraphwidth", INT),
+    ("renamelimit", INT),
+    (
+        "ignoresubmodules",
+        OneOf(&["none", "untracked", "dirty", "all"]),
+    ),
+    ("submodule", OneOf(&["short", "log", "diff"])),
+    (
+        "algorithm",
+        OneOf(&["myers", "default", "minimal", "patience", "histogram"]),
+    ),
+    ("tool", Text),
+    ("guitool", Text),
+];
+
+/// `[diff "<driver>"]`, read by `userdiff.c`.
+const DIFF_DRIVER: &[(&str, Value)] = &[
+    ("command", Text),
+    ("textconv", Text),
+    ("funcname", Text),
+    ("xfuncname", Text),
+    ("wordregex", Text),
+    ("binary", Bool),
+    ("cachetextconv", Bool),
+    (
+        "algorithm",
+        OneOf(&["myers", "default", "minimal", "patience", "histogram"]),
+    ),
+];
+
+/// `[color]`.
+const COLOR: &[(&str, Value)] = &[
+    ("ui", ColorBool),
+    ("diff", ColorBool),
+    ("grep", ColorBool),
+    ("advice", ColorBool),
+    ("pager", Bool),
+    ("branch", Text),
+    ("status", Text),
+    ("interactive", Text),
+    ("showbranch", Text),
+    ("remote", Text),
+    ("transport", Text),
+    ("push", Text),
+    ("decorate", Text),
+    ("blame", Text),
+];
+
+const GREP: &[(&str, Value)] = &[
+    ("extendedregexp", Bool),
+    ("linenumber", Bool),
+    ("column", Bool),
+    ("fullname", Bool),
+    ("fallbacktonoregex", Bool),
+    (
+        "patterntype",
+        OneOf(&["basic", "extended", "fixed", "perl", "default"]),
+    ),
+    ("threads", Text),
+];
+
+const FORMAT: &[(&str, Value)] = &[
+    // Checked by `log` even when `--format` overrides it.
+    (
+        "pretty",
+        OneOf(&[
+            "oneline",
+            "short",
+            "medium",
+            "full",
+            "fuller",
+            "reference",
+            "email",
+            "raw",
+            "mboxrd",
+        ]),
+    ),
+    ("subjectprefix", Text),
+    ("filenamemaxlength", INT),
+    ("encodeemailheaders", Bool),
+    ("signoff", Text),
+    ("thread", Text),
+    ("numbered", Text),
+    ("coverletter", Text),
+    ("outputdirectory", Text),
+    ("suffix", Text),
+    ("to", Text),
+    ("cc", Text),
+    ("headers", Text),
+    ("signature", Text),
+    ("attach", Text),
+    ("from", Text),
+];
+
+const NOTES: &[(&str, Value)] = &[
+    ("displayref", Text),
+    ("rewriteref", Text),
+    ("rewritemode", Text),
+    ("mergestrategy", Text),
+];
+
+const EXTENSIONS: &[(&str, Value)] = &[
+    ("objectformat", OneOf(&["sha1"])),
+    ("worktreeconfig", Bool),
+    ("preciousobjects", Bool),
+    ("noop", Text),
+];
+
+/// The first rule whose section and subsection match applies.
+pub(super) const RULES: &[Rule] = &[
+    rule("core", Names::None, Check::Strict(CORE)),
+    rule("user", Names::None, Check::Strict(USER)),
+    rule("author", Names::None, Check::Strict(IDENT)),
+    rule("committer", Names::None, Check::Strict(IDENT)),
+    rule(
+        "i18n",
+        Names::None,
+        Check::Strict(&[("commitencoding", Text), ("logoutputencoding", Text)]),
+    ),
+    // Every key is a boolean to git (`advice.c`).
+    rule("advice", Names::None, Check::Every(Bool, "detachedhead")),
+    rule("log", Names::None, Check::Strict(LOG)),
+    rule("diff", Names::None, Check::Strict(DIFF)),
+    rule(
+        "diff",
+        Names::These(&["color"]),
+        Check::Every(Color, "meta"),
+    ),
+    rule(
+        "color",
+        Names::These(&["diff"]),
+        Check::Every(Color, "meta"),
+    ),
+    rule(
+        "color",
+        Names::These(&["decorate"]),
+        Check::Every(Color, "branch"),
+    ),
+    rule(
+        "color",
+        Names::These(&["grep"]),
+        Check::Every(Color, "match"),
+    ),
+    rule(
+        "color",
+        Names::These(&["advice"]),
+        Check::Every(Color, "hint"),
+    ),
+    // `[diff "<driver>"]`, read by `userdiff.c`.
+    rule("diff", Names::Any, Check::Strict(DIFF_DRIVER)),
+    rule("color", Names::None, Check::Strict(COLOR)),
+    // Slots of other commands' colors.
+    rule("color", Names::Any, Check::Partial(&[])),
+    rule("grep", Names::None, Check::Strict(GREP)),
+    rule("format", Names::None, Check::Strict(FORMAT)),
+    // `pretty.<name>` aliases.
+    rule("pretty", Names::None, Check::Every(Text, "x")),
+    rule("notes", Names::Any, Check::Strict(NOTES)),
+    rule(
+        "mailmap",
+        Names::None,
+        Check::Strict(&[("file", Path), ("blob", Text)]),
+    ),
+    rule("extensions", Names::None, Check::Strict(EXTENSIONS)),
+    rule(
+        "commitgraph",
+        Names::None,
+        Check::Strict(&[
+            ("generationversion", Int(1, 2)),
+            ("readchangedpaths", Bool),
+            ("changedpathsversion", Int(-1, 2)),
+            ("maxnewfilters", INT),
+        ]),
+    ),
+    rule(
+        "feature",
+        Names::None,
+        Check::Strict(&[("manyfiles", Bool), ("experimental", Bool)]),
+    ),
+    rule("include", Names::None, Check::Strict(&[("path", Path)])),
+    // gix and git disagree on `hasconfig:`; the others are the same.
+    rule(
+        "includeif",
+        Names::Prefixed(&["gitdir:", "gitdir/i:", "onbranch:"]),
+        Check::Strict(&[("path", Path)]),
+    ),
+    rule("includeif", Names::Any, Check::Refused),
+    // trace2 can make git write to stdout or stderr.
+    rule("trace2", Names::Any, Check::Refused),
+    rule(
+        "branch",
+        Names::None,
+        Check::Partial(&[
+            ("autosetupmerge", BoolOr(&["always", "inherit", "simple"])),
+            (
+                "autosetuprebase",
+                OneOf(&["never", "local", "remote", "always"]),
+            ),
+        ]),
+    ),
+    rule(
+        "push",
+        Names::None,
+        Check::Partial(&[(
+            "default",
+            OneOf(&[
+                "nothing", "matching", "simple", "upstream", "tracking", "current",
+            ]),
+        )]),
+    ),
+    rule("attr", Names::None, Check::Partial(&[("tree", Text)])),
+    rule(
+        "sparse",
+        Names::None,
+        Check::Partial(&[("expectfilesoutsideofpatterns", Bool)]),
+    ),
+    rule("pager", Names::None, Check::Partial(&[("color", Bool)])),
+    rule(
+        "pack",
+        Names::None,
+        Check::Partial(&[
+            ("packsizelimit", SIZE),
+            ("compression", Int(-1, 9)),
+            ("usesparse", Bool),
+            ("usepathwalk", Bool),
+            ("readreverseindex", Bool),
+            ("usebitmapboundarytraversal", Bool),
+        ]),
+    ),
+    rule(
+        "gc",
+        Names::None,
+        Check::Partial(&[("writecommitgraph", Bool)]),
+    ),
+    rule(
+        "fetch",
+        Names::None,
+        Check::Partial(&[
+            ("writecommitgraph", Bool),
+            (
+                "negotiationalgorithm",
+                OneOf(&["consecutive", "skipping", "noop", "default"]),
+            ),
+        ]),
+    ),
+    rule(
+        "index",
+        Names::None,
+        Check::Partial(&[("sparse", Bool), ("skiphash", Bool), ("version", Int(2, 4))]),
+    ),
+    rule(
+        "safe",
+        Names::None,
+        Check::Partial(&[("barerepository", OneOf(&["all", "explicit"]))]),
+    ),
+];
+
+const fn rule(section: &'static str, names: Names, check: Check) -> Rule {
+    Rule {
+        section,
+        names,
+        check,
+    }
+}

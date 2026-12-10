@@ -57,8 +57,9 @@ fn absolute(path: &str) -> bool {
 }
 
 /// Without `HOME`, Git for Windows takes `HOMEDRIVE` and `HOMEPATH` for the
-/// home directory and gix takes `USERPROFILE`. They must agree, or neither
-/// be needed.
+/// home directory and gix takes `USERPROFILE`. They must be the same
+/// string, or neither be needed: a directory may tell `PROFILE` from
+/// `Profile` (a case-sensitive share or directory).
 fn same_windows_home(env: &Env) -> bool {
     if !cfg!(windows) || env.contains_key("HOME") {
         return true;
@@ -69,9 +70,7 @@ fn same_windows_home(env: &Env) -> bool {
         env.get("USERPROFILE"),
     ) {
         (None, None, _) => true,
-        (Some(drive), Some(path), Some(profile)) => {
-            format!("{drive}{path}").eq_ignore_ascii_case(profile)
-        }
+        (Some(drive), Some(path), Some(profile)) => format!("{drive}{path}") == *profile,
         _ => false,
     }
 }
@@ -137,6 +136,11 @@ mod tests {
     fn without_home_the_windows_homes_must_agree() {
         let profile = ("USERPROFILE", "C:\\Users\\u");
         assert!(reproducible(&env(&[
+            profile,
+            ("HOMEDRIVE", "C:"),
+            ("HOMEPATH", "\\Users\\u")
+        ])));
+        assert!(!reproducible(&env(&[
             profile,
             ("HOMEDRIVE", "C:"),
             ("HOMEPATH", "\\Users\\U")

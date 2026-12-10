@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { existsSync } from 'node:fs';
+import { delimiter, resolve } from 'node:path';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
 import { runGit } from '../../clients/node/gitd-client.mjs';
@@ -63,3 +64,44 @@ test('rotating replay agrees across spawn, socket and real stdio helper', async 
     assert.equal(result.valid, true);
   });
 });
+
+// A git given by path, as the bench is run, must still reach the daemon:
+// the calls it answers in-process show as native, none bypassing it.
+test('calls the daemon answers in-process are native in every connected mode', async t => {
+  await mkdir('.scratch', { recursive: true });
+  const dir = await mkdtemp(resolve('.scratch/native-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const cwd = resolve(dir, 'repo');
+  const home = resolve(dir, 'home');
+  await mkdir(cwd);
+  await mkdir(home);
+  const env = Object.fromEntries(Object.entries(process.env)
+    .filter(([key]) => !/^(git|xdg_config_home$)/i.test(key)));
+  Object.assign(env, { HOME: home, GIT_CONFIG_NOSYSTEM: '1' });
+  const git = gitInPath(env);
+  const gitd = resolve('target/debug', process.platform === 'win32' ? 'gitd.exe' : 'gitd');
+  assert.equal((await runGit(['init', '-q'], { cwd, env })).code, 0);
+  const identity = ['-c', 'user.name=T', '-c', 'user.email=t@example.invalid'];
+  assert.equal((await runGit([...identity, 'commit', '-q', '--allow-empty', '-m', 'x'], { cwd, env })).code, 0);
+  const argv = [['rev-parse', 'HEAD'], ['log', '-n', '1', '--format=%H']];
+  const comparisons = modes([git]);
+  const rounds = await runSessions(comparisons, { argv, cwd, gitd, env, sessions: 1 });
+  const connected = rounds[0].filter(run => run.id !== 'C0');
+  assert.ok(connected.length >= 1);
+  for (const { id, calls } of connected) {
+    for (const call of calls) {
+      assert.deepEqual({ route: call.route, daemon: call.daemon, equal: call.equal },
+        { route: 'native', daemon: true, equal: true }, `${id}: ${call.argv.join(' ')}`);
+    }
+  }
+  const summary = summarize(rounds, comparisons.map(mode => mode.id));
+  assert.equal(summary.valid, true);
+});
+
+function gitInPath(env) {
+  const key = Object.keys(env).find(name => name.toUpperCase() === 'PATH');
+  const name = process.platform === 'win32' ? 'git.exe' : 'git';
+  const found = env[key].split(delimiter).map(dir => resolve(dir, name)).find(path => existsSync(path));
+  assert.ok(found, 'git in PATH');
+  return found;
+}
