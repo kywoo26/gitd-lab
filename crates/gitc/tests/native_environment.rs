@@ -112,3 +112,40 @@ fn a_promisor_remote_keeps_object_reads_with_git() {
         h.assert(&["config", "--get", &key], Expect::Native);
     }
 }
+
+#[test]
+fn mixed_subsection_syntax_falls_back_before_using_the_repository() {
+    let mut h = Harness::new(Fixture::Clean);
+    drop(h.connect());
+    h.env
+        .push(("GIT_SSH_COMMAND".into(), "caller-marker".into()));
+    let path = h.repo.path();
+    let config = path.join(".git/config");
+    let base = std::fs::read_to_string(&config).unwrap();
+    std::fs::write(
+        &config,
+        format!("{base}\n[remote.origin \"sub\"]\n\tpromisor = true\n"),
+    )
+    .unwrap();
+    let get = &["config", "--get", "remote.origin.sub.promisor"];
+    let git = h.git(get);
+    assert_eq!(git.stdout, b"true\n");
+    h.assert_route(get, Expect::Fallback, Some(git));
+    h.assert(&["cat-file", "-s", "HEAD:tracked.txt"], Expect::Fallback);
+
+    std::fs::write(
+        &config,
+        format!("{base}\n[diff.custom \"sub\"]\n\ttextconv = sh .git/convert\n"),
+    )
+    .unwrap();
+    std::fs::write(path.join(".gitattributes"), "tracked.txt diff=custom.sub\n").unwrap();
+    std::fs::write(
+        path.join(".git/convert"),
+        "printf '%s\\n' \"$GIT_SSH_COMMAND\"\n",
+    )
+    .unwrap();
+    let show = &["show", "--textconv", "HEAD:tracked.txt"];
+    let git = h.git(show);
+    assert!(git.stdout.starts_with(b"caller-marker"), "{git:?}");
+    h.assert_route(show, Expect::Fallback, Some(git));
+}
