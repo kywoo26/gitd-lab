@@ -43,7 +43,11 @@ export async function withAgent(profile, preload, gitd, env, run) {
       if (error.code === 'ENOENT') return '';
       throw error;
     })).trimEnd().split('\n');
-    const starts = counters.filter(line => line.startsWith('P ')).length;
+    const images = counters.filter(line => line.startsWith('P '))
+      .map(line => basename(line.replace(/^P \d+ /, '')));
+    const starts = images.length;
+    const started = Object.create(null);
+    for (const image of images) started[image] = (started[image] ?? 0) + 1;
     const counts = { open: 0, stat: 0, agent_unavailable: 0 };
     for (const line of counters.filter(line => line.startsWith('O '))) {
       const fields = line.split(' ');
@@ -56,7 +60,7 @@ export async function withAgent(profile, preload, gitd, env, run) {
     }
     const missing = Math.max(0, starts - (summary.counts_by_kind.PROC_START?.requests ?? 0));
     return { ...result, agent: {
-      profile: basename(profile, extname(profile)), summary, ...counts,
+      profile: basename(profile, extname(profile)), summary, started, ...counts,
       missing_proc_start: missing, valid: starts > 0 && counts.agent_unavailable === 0 && missing === 0,
     } };
   } finally {

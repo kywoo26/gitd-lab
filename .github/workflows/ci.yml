@@ -37,6 +37,12 @@ jobs:
           node-version: 'lts/*'
       - run: cargo build -p gitd -p gitc -p gitd-probe
       - run: node --test clients/node bench/node/replay.test.mjs
+      - name: Replay the app baseline against Git
+        shell: bash
+        run: |
+          ext=
+          if [ "$RUNNER_OS" = Windows ]; then ext=.exe; fi
+          node bench/node/app-baseline.mjs --gitd "target/debug/gitd$ext" --out .scratch/app-baseline --sessions 1
       - name: Check out cargo for the probe A/B check
         uses: actions/checkout@v7
         with:
