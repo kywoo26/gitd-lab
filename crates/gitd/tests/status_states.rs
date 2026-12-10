@@ -49,6 +49,21 @@ const FORMS: &[&[&str]] = &[
     &["status", "--porcelain=v2", "-z", "-unormal"],
     &["status", "-z", "-uall"],
     &["status", "-z"],
+    &[
+        "status",
+        "--porcelain=v1",
+        "-z",
+        "-uall",
+        "--ignore-submodules=dirty",
+    ],
+    &[
+        "status",
+        "--porcelain=v2",
+        "-z",
+        "-uall",
+        "--ignore-submodules=none",
+    ],
+    &["status", "--porcelain", "--ignore-submodules=none"],
     DIFF,
 ];
 const DIFF: &[&str] = &["diff", "--name-status", "-z", "--diff-filter=ADMR", "--"];
