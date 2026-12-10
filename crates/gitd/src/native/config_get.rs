@@ -110,9 +110,11 @@ fn last_value(section: &SectionRef<'_>, name: &str) -> Option<Found> {
 /// continuations to read, and no NUL, at which git's string ends. gix has
 /// already left out the space around it and a comment after it, as git
 /// does. A key without `=` is an empty value here; git prints a bare
-/// newline for both.
+/// newline for both. A tab or carriage return inside it is a space to git
+/// 2.44 and itself to later versions, so it is not plain either.
 fn plain(raw: &BStr) -> Option<&BStr> {
-    (!raw.contains(&b'"') && !raw.contains(&b'\\') && !raw.contains(&0)).then_some(raw)
+    let unread = |byte: &u8| matches!(byte, b'"' | b'\\' | 0 | b'\t' | b'\r');
+    (!raw.iter().any(unread)).then_some(raw)
 }
 
 #[cfg(test)]
@@ -133,7 +135,7 @@ mod tests {
             ("[c]\n\tK = v\n", Some("v")),
             ("[c]\n\tk = a\n\tk = b\n", Some("b")),
             ("[c]\n\tk = a\n\tother = b\n", Some("a")),
-            ("[c]\n\tk = a  b\t c  \n", Some("a  b\t c")),
+            ("[c]\n\tk = a  b c  \t\n", Some("a  b c")),
             ("[c]\n\tk = v ; comment\n", Some("v")),
             ("[c]\n\tk = v# comment\n", Some("v")),
             ("[c]\n\tk\n", Some("")),
@@ -151,6 +153,9 @@ mod tests {
             "[c]\n\tk = a\\tb\n",
             "[c]\n\tk = a\\\n b\n",
             "[c]\n\tk = b\n\tk = \"a\"\n",
+            // A space to git 2.44, itself to later versions.
+            "[c]\n\tk = a\tb\n",
+            "[c]\n\tk = in\rner\n",
         ] {
             assert_eq!(value(text, "k"), Found::Other, "{text:?}");
         }

@@ -3,7 +3,7 @@
 
 use std::io::{self, BufRead, Read, Write};
 use std::process::{Command, ExitStatus, Stdio};
-use std::sync::{Mutex, PoisonError};
+use std::sync::mpsc::{SyncSender, sync_channel};
 use std::thread;
 
 use gitd_proto::frame::{self, Route, Stream};
@@ -21,38 +21,48 @@ const RUN_GIT_ENV: &str = "GITD_RUN_GIT";
 /// Answers requests from `input` and writes response frames to `out` until
 /// `input` ends between requests. A request that ends without its newline is
 /// not run: the caller was cut off.
-pub(crate) fn stream(
+pub(crate) fn stream(input: impl BufRead, mut out: impl Write) -> io::Result<()> {
+    requests(input, None, |request| respond(request, &mut out))
+}
+
+pub(crate) fn requests(
     mut input: impl BufRead,
-    mut out: impl Write + Send,
     activity: Option<&Activity>,
+    mut respond: impl FnMut(Result<Request, RequestError>) -> io::Result<()>,
 ) -> io::Result<()> {
     while let Some(request) = request::read(&mut input)? {
         let _in_flight = activity.map(Activity::begin);
-        // After an error the input may be out of step, so the stream ends.
-        match request {
-            Ok(request) => respond(&request, &mut out)?,
-            Err(RequestError::UnsupportedVersion) => {
-                let message = format!("this gitd speaks protocol version {}", gitd_proto::VERSION);
-                return frame::write_error(&mut out, frame::ERROR_UNSUPPORTED_VERSION, &message);
-            }
-            Err(RequestError::Malformed(why)) => {
-                return frame::write_error(&mut out, frame::ERROR_BAD_REQUEST, &why);
-            }
+        let close = request.is_err();
+        respond(request)?;
+        if close {
+            // The input may be out of step after a malformed request.
+            break;
         }
     }
     Ok(())
 }
 
-/// Answers in-process or hands the request back. Nothing is written before
-/// that is decided.
-fn respond(request: &Request, out: &mut (impl Write + Send)) -> io::Result<()> {
-    match native::answer(request) {
+pub(crate) fn respond(
+    request: Result<Request, RequestError>,
+    out: &mut impl Write,
+) -> io::Result<()> {
+    let request = match request {
+        Ok(request) => request,
+        Err(RequestError::UnsupportedVersion) => {
+            let message = format!("this gitd speaks protocol version {}", gitd_proto::VERSION);
+            return frame::write_error(out, frame::ERROR_UNSUPPORTED_VERSION, &message);
+        }
+        Err(RequestError::Malformed(why)) => {
+            return frame::write_error(out, frame::ERROR_BAD_REQUEST, &why);
+        }
+    };
+    match native::answer(&request) {
         Answer::Native(reply) => {
             frame::write_data(out, Stream::Stdout, &reply.stdout)?;
             frame::write_exit(out, reply.code, Route::Native)
         }
         Answer::Fallback if std::env::var_os(RUN_GIT_ENV).is_some_and(|on| on == "1") => {
-            run_git(request, out)
+            run_git(&request, out)
         }
         Answer::Fallback => frame::write_fallback(out),
     }
@@ -60,7 +70,7 @@ fn respond(request: &Request, out: &mut (impl Write + Send)) -> io::Result<()> {
 
 /// Runs the real git and streams its output back as frames. git's stdin is
 /// closed: requests carry no input.
-fn run_git(request: &Request, out: &mut (impl Write + Send)) -> io::Result<()> {
+fn run_git(request: &Request, out: &mut impl Write) -> io::Result<()> {
     let mut command = Command::new("git");
     #[cfg(windows)]
     {
@@ -88,41 +98,50 @@ fn run_git(request: &Request, out: &mut (impl Write + Send)) -> io::Result<()> {
             return Err(error);
         }
     };
-    let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
-    // Both pipes are drained at once, so git never blocks on a full one.
-    let pumped = {
-        let out = Mutex::new(&mut *out);
-        thread::scope(|scope| {
-            let stderr = scope.spawn(|| pump(stderr, Stream::Stderr, &out));
-            let stdout = pump(stdout, Stream::Stdout, &out);
-            let stderr = stderr.join();
-            stdout.and(stderr.unwrap_or_else(|_| Err(io::Error::other("stderr thread panicked"))))
-        })
-    };
-    let status = child.wait()?;
+    // Bound queued output and let the writer stop waiting for readers on
+    // failure. A descendant can still have one of git's output pipes open.
+    let (send, receive) = sync_channel(2);
+    let stdout = child.stdout.take();
+    let stderr = child.stderr.take();
+    let stdout_send = send.clone();
+    thread::spawn(move || pump(stdout, Stream::Stdout, &stdout_send));
+    thread::spawn(move || pump(stderr, Stream::Stderr, &send));
+
+    let pumped = receive.into_iter().try_for_each(|chunk| {
+        let (stream, bytes) = chunk?;
+        frame::write_data(out, stream, &bytes)?;
+        out.flush()
+    });
+    if pumped.is_err() {
+        let _ = child.kill();
+    }
+    let status = child.wait();
     pumped?;
-    frame::write_exit(out, exit_code(status), Route::Git)
+    frame::write_exit(out, exit_code(status?), Route::Git)
 }
 
-fn pump<W: Write>(
+fn pump(
     source: Option<impl Read>,
     stream: Stream,
-    out: &Mutex<&mut W>,
-) -> io::Result<()> {
+    send: &SyncSender<io::Result<(Stream, Vec<u8>)>>,
+) {
     let Some(mut source) = source else {
-        return Ok(());
+        return;
     };
     let mut buffer = vec![0; 64 * 1024];
     loop {
         match source.read(&mut buffer) {
-            Ok(0) => return Ok(()),
+            Ok(0) => return,
             Ok(read) => {
-                let mut out = out.lock().unwrap_or_else(PoisonError::into_inner);
-                frame::write_data(&mut **out, stream, &buffer[..read])?;
-                out.flush()?;
+                if send.send(Ok((stream, buffer[..read].to_vec()))).is_err() {
+                    return;
+                }
             }
             Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-            Err(error) => return Err(error),
+            Err(error) => {
+                let _ = send.send(Err(error));
+                return;
+            }
         }
     }
 }
@@ -149,14 +168,14 @@ mod tests {
             env: Some(gitd_proto::env::Env::new()),
         };
         let mut out = Vec::new();
-        stream(request.to_line().as_bytes(), &mut out, None).unwrap();
+        stream(request.to_line().as_bytes(), &mut out).unwrap();
         assert_eq!(out, b"{\"fallback\":true}\n");
     }
 
     #[test]
     fn eof_between_requests_exits_cleanly() {
         let mut out = Vec::new();
-        stream(&b""[..], &mut out, None).unwrap();
+        stream(&b""[..], &mut out).unwrap();
         assert_eq!(out, b"");
     }
 
@@ -177,7 +196,7 @@ mod tests {
         for (input, expected_code, remaining) in cases {
             let mut cursor = input;
             let mut out = Vec::new();
-            stream(&mut cursor, &mut out, None).unwrap();
+            stream(&mut cursor, &mut out).unwrap();
             assert_eq!(
                 cursor, remaining,
                 "second line must remain unread after error"
@@ -199,7 +218,6 @@ mod tests {
         let err = stream(
             &b"{\"v\":2,\"cwd\":\"/\",\"argv\":[\"--version\"]}"[..],
             &mut out,
-            None,
         )
         .unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::UnexpectedEof);

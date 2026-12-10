@@ -9,11 +9,13 @@
 
 mod cat_file;
 mod config_get;
+mod diff;
 mod for_each_ref;
 mod log;
 mod ls_files;
 mod rev_parse;
 mod show;
+mod status;
 mod submodule_status;
 mod tree_path;
 
@@ -21,6 +23,7 @@ pub use config_get::ConfigGet;
 pub use for_each_ref::{Atom, ForEachRef};
 pub use log::{Ending, Log, Part};
 pub use ls_files::LsFiles;
+pub use status::{Format, Status, Untracked};
 pub use tree_path::{Rev, TreePath};
 
 /// A call the daemon may answer in-process.
@@ -38,6 +41,10 @@ pub enum Form {
     /// `git show --textconv <rev>:<path>`, with `-c i18n.logOutputEncoding=UTF-8`
     /// before `show` if the caller sets it.
     Show(TreePath),
+    /// `git status --porcelain=v2` and its switches, and `git status -z`.
+    Status(Status),
+    /// `git diff --name-status -z --diff-filter=ADMR --`
+    DiffNameStatus,
     ForEachRef(ForEachRef),
     /// `git config --get <key>`
     ConfigGet(ConfigGet),
@@ -49,15 +56,19 @@ pub enum Form {
 /// not one the daemon answers; the real git has to run.
 ///
 /// A leading `--no-pager` is accepted: requests never go to a terminal, so
-/// it changes nothing. So is `-c i18n.logOutputEncoding=UTF-8` before `show`,
-/// which has no effect on what `show` prints of a blob; before any other
-/// command it is not accepted.
+/// it changes nothing. So is `--no-optional-locks`: it keeps git from
+/// writing the index it refreshed, which the daemon never does. So is
+/// `-c i18n.logOutputEncoding=UTF-8` before `log` or `show`, which has no
+/// effect on what `show` prints of a blob; before any other command it is
+/// not accepted.
 pub fn parse(argv: &[String]) -> Option<Form> {
     let mut rest = argv;
     let mut encoding = false;
     loop {
         match rest {
-            [flag, tail @ ..] if flag == "--no-pager" => rest = tail,
+            [flag, tail @ ..] if flag == "--no-pager" || flag == "--no-optional-locks" => {
+                rest = tail;
+            }
             [flag, setting, tail @ ..]
                 if flag == "-c" && setting == "i18n.logOutputEncoding=UTF-8" && !encoding =>
             {
@@ -76,6 +87,8 @@ pub fn parse(argv: &[String]) -> Option<Form> {
         "for-each-ref" => for_each_ref::parse(rest).map(Form::ForEachRef),
         "cat-file" => cat_file::parse(rest),
         "ls-files" => ls_files::parse(rest),
+        "status" => status::parse(rest).map(Form::Status),
+        "diff" => diff::parse(rest),
         "config" => config_get::parse(rest).map(Form::ConfigGet),
         "submodule" => submodule_status::parse(rest),
         _ => None,
@@ -99,6 +112,18 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
     };
     let files = LsFiles {
         paths: vec!["tracked.txt".to_owned()],
+    };
+    let status = Status {
+        format: Format::V2,
+        branch: true,
+        nul: false,
+        untracked: None,
+    };
+    let status_v1 = Status {
+        format: Format::V1,
+        branch: false,
+        nul: true,
+        untracked: Some(Untracked::All),
     };
     let log_template = Log {
         max_count: 1,
@@ -137,6 +162,9 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
         Form::LsFilesStage(files),
         Form::Show(size),
         Form::Log(log_template),
+        Form::Status(status),
+        Form::Status(status_v1),
+        Form::DiffNameStatus,
         Form::ConfigGet(config_get),
         Form::ForEachRef(refs),
         Form::ForEachRef(objects),
@@ -159,6 +187,9 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
             Form::CatFileSize(_) => &["cat-file", "-s", "HEAD:tracked.txt"],
             Form::LsFilesStage(_) => &["ls-files", "--stage", "--", "tracked.txt"],
             Form::Show(_) => &["show", "--textconv", "HEAD:tracked.txt"],
+            Form::Status(status) if status.format == Format::V1 => &["status", "-z", "-uall"],
+            Form::Status(_) => &["status", "--porcelain=v2", "-b"],
+            Form::DiffNameStatus => &["diff", "--name-status", "-z", "--diff-filter=ADMR", "--"],
             Form::ConfigGet(_) => &["config", "--get", "core.bare"],
             Form::ForEachRef(refs) if refs.atoms.contains(&Atom::PeeledObjectName) => object_query,
             Form::SubmoduleStatus => &["submodule", "status"],
@@ -255,8 +286,28 @@ mod tests {
                 &["-c", "i18n.logOutputEncoding=UTF-8", "rev-parse", "HEAD"],
                 None,
             ),
+            (
+                &["--no-optional-locks", "rev-parse", "HEAD"],
+                Some(Form::RevParseHead),
+            ),
+            (
+                &["--no-optional-locks", "status", "--porcelain=2", "-z"],
+                Some(Form::Status(Status {
+                    format: Format::V2,
+                    branch: false,
+                    nul: true,
+                    untracked: None,
+                })),
+            ),
+            (
+                &["diff", "--name-status", "-z", "--diff-filter=ADMR", "--"],
+                Some(Form::DiffNameStatus),
+            ),
+            (&["diff"], None),
             (&[], None),
             (&["--no-pager"], None),
+            (&["--no-optional-locks"], None),
+            (&["status", "--no-optional-locks", "--porcelain=v2"], None),
             (&["-c", "x.y=z", "rev-parse", "HEAD"], None),
             (&["--git-dir=.git", "rev-parse", "HEAD"], None),
             (&["status"], None),

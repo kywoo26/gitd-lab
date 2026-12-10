@@ -150,7 +150,16 @@ pub fn read_frame(input: &mut impl BufRead) -> io::Result<Frame> {
             let len = len.filter(|&len| len <= MAX_DATA_BYTES);
             let len = len.ok_or_else(|| invalid("data frame without a len within the limit"))?;
             let mut bytes = vec![0; len];
-            input.read_exact(&mut bytes)?;
+            input.read_exact(&mut bytes).map_err(|error| {
+                if error.kind() == io::ErrorKind::UnexpectedEof {
+                    io::Error::new(
+                        error.kind(),
+                        "the daemon closed the connection before the response was complete",
+                    )
+                } else {
+                    error
+                }
+            })?;
             Ok(Frame::Data(stream, bytes))
         }
     }

@@ -77,6 +77,22 @@ impl Daemon {
         connect(&self.socket)
     }
 
+    fn wait_for_idle(&mut self, timeout: Duration) {
+        let deadline = Instant::now() + timeout;
+        loop {
+            if let Some(status) = self.child.try_wait().unwrap() {
+                assert!(status.success(), "{status}");
+                break;
+            }
+            assert!(Instant::now() < deadline, "the daemon is still running");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(
+            cfg!(windows) || !self.socket.exists(),
+            "socket file left behind"
+        );
+    }
+
     fn request(&self, argv: &[&str]) -> Vec<u8> {
         request(self.dir.path(), argv)
     }
@@ -179,19 +195,66 @@ fn exits_when_idle_but_not_during_a_request() {
         Frame::Exit { code, route }
     );
 
-    let deadline = Instant::now() + Duration::from_secs(10);
-    let status = loop {
-        if let Some(status) = daemon.child.try_wait().unwrap() {
-            break status;
-        }
-        assert!(Instant::now() < deadline, "the daemon is still running");
-        std::thread::sleep(Duration::from_millis(20));
+    daemon.wait_for_idle(Duration::from_secs(10));
+}
+
+#[test]
+fn a_connection_open_at_idle_exit_can_fall_back() {
+    use gitd_proto::client::exchange;
+
+    let mut daemon = Daemon::start("idle-before-write", "800");
+    let conn = daemon.connect();
+    daemon.wait_for_idle(Duration::from_secs(5));
+
+    let request = Request {
+        cwd: daemon.dir.path().to_str().unwrap().to_owned(),
+        argv: vec!["--version".to_owned()],
+        env: None,
     };
-    assert!(status.success());
-    assert!(
-        cfg!(windows) || !daemon.socket.exists(),
-        "socket file left behind"
+    let outcome = exchange(
+        &mut &conn,
+        &mut BufReader::new(&conn),
+        &request,
+        &mut std::io::sink(),
+        &mut std::io::sink(),
     );
+    assert!(outcome.unwrap_err().can_fallback);
+}
+
+#[test]
+fn a_stalled_or_disconnected_reader_does_not_keep_the_daemon_alive() {
+    let dir = tempfile::tempdir().unwrap();
+    let git = |args: &[&str]| {
+        let output = Command::new("git")
+            .args(args)
+            .current_dir(dir.path())
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    git(&["init", "-q"]);
+    std::fs::write(dir.path().join("blob"), vec![b'x'; 8 << 20]).unwrap();
+    let oid = git(&["hash-object", "-w", "blob"]);
+    let request = request(dir.path(), &["cat-file", "blob", oid.trim()]);
+
+    for (name, disconnect) in [("stalled", false), ("disconnected", true)] {
+        let mut daemon = Daemon::start(name, "1000");
+        let conn = daemon.connect();
+        (&conn).write_all(&request).unwrap();
+        let mut reader = BufReader::new(conn);
+        assert!(matches!(
+            read_frame(&mut reader).unwrap(),
+            Frame::Data(Stream::Stdout, _)
+        ));
+        if disconnect {
+            drop(reader);
+            daemon.wait_for_idle(Duration::from_secs(20));
+        } else {
+            daemon.wait_for_idle(Duration::from_secs(20));
+            drop(reader);
+        }
+    }
 }
 
 /// Starts eight daemons on one socket at once. Exactly one may stay, and it

@@ -6,7 +6,7 @@ use gix::{ObjectId, Repository, bstr::ByteSlice};
 
 use super::{history::History, valid_name};
 
-pub(super) fn check_remotes(repo: &Repository) -> Option<()> {
+pub(in crate::native) fn check_remotes(repo: &Repository) -> Option<()> {
     let config = repo.config_snapshot();
     if config
         .string("transfer.credentialsInUrl")

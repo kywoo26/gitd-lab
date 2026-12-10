@@ -104,6 +104,21 @@ fn commands_match_git() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn gitc_receives_the_signal_exit_code_of_daemon_git() {
+    use std::os::unix::process::ExitStatusExt as _;
+
+    let harness = Harness::new("signalled");
+    let args = ["-c", "alias.terminate=!kill -TERM \"$PPID\"", "terminate"];
+    let git = harness.repo.git(&args).unwrap();
+    assert_eq!(git.status.signal(), Some(15), "{git:?}");
+    let gitc = harness.gitc(&args).output().unwrap();
+    assert_eq!(gitc.status.code(), Some(143), "{gitc:?}");
+    assert_eq!(gitc.stdout, git.stdout);
+    assert_eq!(gitc.stderr, git.stderr);
+}
+
 #[test]
 fn starts_the_daemon_when_none_is_running() {
     let harness = Harness::new("start");
@@ -241,17 +256,19 @@ with socket.socket(socket.AF_UNIX) as server:
 /// Returns git's result for `git log`, `gitc`'s, and how many requests the
 /// stand-in received.
 #[cfg(unix)]
-fn gitc_against(name: &'static str, response: &[u8]) -> (Output, Output, usize) {
+fn gitc_against(name: &'static str, response: &[u8], forced: bool) -> (Output, Output, usize) {
     use std::io::{BufRead as _, BufReader, Write as _};
     use std::os::unix::net::{UnixListener, UnixStream};
     use std::process::Stdio;
 
     let harness = Harness::new(name);
-    let args = ["log", "--format=%s"];
+    let args = ["log", "-n", "1", "--format=%H"];
     let listener = UnixListener::bind(&harness.socket).unwrap();
     listener.set_nonblocking(true).unwrap();
     let mut gitc = harness.gitc(&args);
-    gitc.stdout(Stdio::piped()).stderr(Stdio::piped());
+    gitc.env("GITC_FORCE_DAEMON", if forced { "1" } else { "0" })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     let mut gitc = gitc.spawn().unwrap();
     let mut requests = 0;
     let mut serve = |conn: UnixStream| {
@@ -271,24 +288,28 @@ fn gitc_against(name: &'static str, response: &[u8]) -> (Output, Output, usize) 
     (git, gitc.wait_with_output().unwrap(), requests)
 }
 
-/// The command may have run, so `gitc` must neither repeat the request nor
-/// run git itself. An exit frame without its newline is as cut as any other.
 #[cfg(unix)]
 #[test]
-fn a_cut_connection_fails_without_a_second_try() {
-    let cases: [(&str, &[u8], &[u8]); 2] = [
-        (
-            "cut",
-            b"{\"stream\":\"stdout\",\"len\":8}\npartial\n",
-            b"partial\n",
-        ),
-        ("no-lf", b"{\"exit\":0,\"route\":\"git\"}", b""),
+fn a_lost_response_falls_back_only_before_output_and_outside_forced_mode() {
+    let partial = b"{\"stream\":\"stdout\",\"len\":8}\npartial\n{\"exit\":";
+    let cut_body = b"{\"stream\":\"stdout\",\"len\":8}\npart";
+    let cut_exit = b"{\"exit\":0,\"route\":\"native\"}";
+    let cases = [
+        ("no-answer", &b""[..], false, None),
+        ("cut-data", cut_body, false, None),
+        ("cut-exit", cut_exit, false, None),
+        ("partial", partial, false, Some(&b"partial\n"[..])),
+        ("forced", b"", true, Some(&b""[..])),
     ];
-    for (name, response, stdout) in cases {
-        let (_, gitc, requests) = gitc_against(name, response);
-        assert_eq!(gitc.status.code(), Some(255), "{name}");
-        assert_eq!(gitc.stdout, stdout, "{name}");
+    for (name, response, forced, failed_output) in cases {
+        let (git, gitc, requests) = gitc_against(name, response, forced);
         assert_eq!(requests, 1, "{name}");
+        if let Some(stdout) = failed_output {
+            assert_eq!(gitc.status.code(), Some(255), "{name}");
+            assert_eq!(gitc.stdout, stdout, "{name}");
+        } else {
+            assert_git_eq(name, &["log", "-n", "1", "--format=%H"], &git, &gitc);
+        }
     }
 }
 
@@ -302,7 +323,7 @@ fn a_refusal_hands_the_command_to_real_git() {
         ("refuse", &refusal[..]),
         ("fallback", b"{\"fallback\":true}\n"),
     ] {
-        let (git, gitc, requests) = gitc_against(name, response);
+        let (git, gitc, requests) = gitc_against(name, response, true);
         assert_git_eq(name, &["log"], &git, &gitc);
         assert_eq!(requests, 1, "{name}");
     }

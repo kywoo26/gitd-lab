@@ -1,0 +1,186 @@
+//! `git status --porcelain=v2` and `git status -z`.
+//!
+//! 1. arguments: `form::Status`: the format, the branch lines, `-z`, the
+//!    untracked mode.
+//! 2. repository: a state in which git's lines are known (`supported`,
+//!    `branch::branch`, `collect::changes`). Anything else is git's.
+//! 3. output: the branch lines, a line per changed path, a line per
+//!    untracked path (`v2`, `v1`).
+//!
+//! `git diff` compares the index with the work tree the same way, so its
+//! module takes that half from here (`unstaged`, `worktree_supported`).
+
+mod branch;
+mod collect;
+mod distance;
+mod rules;
+mod staged;
+mod untracked;
+mod v1;
+mod v2;
+mod worktree;
+
+use std::path::Path;
+
+use gitd_proto::form::{Format, Status, Untracked};
+use gitd_proto::request::Request;
+
+pub(super) fn answer(
+    status: &Status,
+    repo: &gix::Repository,
+    request: &Request,
+) -> Option<Vec<u8>> {
+    let config = repo.config_snapshot();
+    let untracked = supported(status, repo, &config, Path::new(&request.cwd))?;
+    // git looks HEAD up in the commit graph, and says so if it cannot
+    // load one.
+    super::commit_graph::load(repo).ok()?;
+    let head = super::head(repo)?;
+    let head_tree = repo.find_commit(head).ok()?.tree_id().ok()?.detach();
+    let layout = v2::Layout {
+        nul: status.nul,
+        quote_high: config.boolean("core.quotePath").unwrap_or(true),
+    };
+    let mut out = Vec::new();
+    if status.branch {
+        v2::header(head, &branch::branch(repo, head)?, layout, &mut out);
+    }
+    let copies = ["status.renames", "diff.renames"]
+        .into_iter()
+        .find_map(|key| config.string(key))
+        .is_some_and(|value| value == "copy" || value == "copies");
+    let changes = collect::changes(repo, head_tree, untracked, copies, refreshes(request)?)?;
+    match status.format {
+        Format::V1 => v1::body(&changes, &mut out),
+        Format::V2 => v2::body(&changes, layout, &mut out),
+    }
+    Some(out)
+}
+
+pub(super) use collect::unstaged;
+
+/// What git keeps in its directory while one of these is under way.
+const UNDER_WAY: [&str; 7] = [
+    "MERGE_HEAD",
+    "CHERRY_PICK_HEAD",
+    "REVERT_HEAD",
+    "BISECT_LOG",
+    "rebase-merge",
+    "rebase-apply",
+    "sequencer",
+];
+/// The values of a boolean setting the configuration rules let through.
+const BOOLEAN: [&str; 9] = ["", "true", "false", "yes", "no", "on", "off", "1", "0"];
+
+/// The untracked mode to use, or `None` under conditions that change what
+/// git prints in ways this module does not follow:
+///
+/// - without `-z`, a directory below the top of the work tree: paths are
+///   then relative to it;
+/// - `status.showStash`: a line with the number of stashes;
+/// - a merge, rebase, cherry-pick, revert or bisect under way: git reads
+///   its state, and names the upstream of a detached HEAD from it;
+/// - `diff.orderFile`, which git reads, and dies if it cannot;
+/// - what `worktree_supported` lists.
+fn supported(
+    status: &Status,
+    repo: &gix::Repository,
+    config: &gix::config::Snapshot<'_>,
+    cwd: &Path,
+) -> Option<Untracked> {
+    let at_top = repo.workdir().is_some_and(|workdir| workdir == cwd);
+    let under_way = |name: &&str| repo.git_dir().join(name).symlink_metadata().is_ok();
+    let refused = (!status.nul && !at_top)
+        || config.string("diff.orderFile").is_some()
+        || config.boolean("status.showStash").unwrap_or(false)
+        || UNDER_WAY.iter().any(under_way);
+    if refused || !worktree_supported(config) {
+        return None;
+    }
+    status.untracked.or_else(|| {
+        let configured = config.string("status.showUntrackedFiles");
+        match configured.as_ref().map(|mode| mode.as_slice()) {
+            None | Some(b"normal") => Some(Untracked::Normal),
+            Some(b"no") => Some(Untracked::No),
+            Some(b"all") => Some(Untracked::All),
+            Some(_) => None,
+        }
+    })
+}
+
+/// Whether git and gix look at the same files of the work tree. Not with:
+///
+/// - sparse checkout: git looks at files the index says to skip;
+/// - an ignore or attributes file given by a relative path, which git
+///   takes from the caller's directory and gix from the daemon's;
+/// - `core.fsmonitor` naming a hook, which git would run.
+pub(super) fn worktree_supported(config: &gix::config::Snapshot<'_>) -> bool {
+    let relative = |key: &str| {
+        config.string(key).is_some_and(|path| {
+            let home = path.starts_with(b"~/");
+            !home && !gix::path::from_bstr(path).is_ok_and(|path| path.is_absolute())
+        })
+    };
+    let hook = config
+        .string("core.fsmonitor")
+        .is_some_and(|value| !BOOLEAN.iter().any(|word| value == *word));
+    let sparse = config.boolean("core.sparseCheckout").unwrap_or(false);
+    !(hook || sparse || relative("core.excludesFile") || relative("core.attributesFile"))
+}
+
+/// Whether the caller's git would write the index it refreshed
+/// (`builtin/commit.c`, `cmd_status`). `--no-optional-locks` sets
+/// `GIT_OPTIONAL_LOCKS` to 0 whatever it was. Without it git reads the
+/// variable as a boolean, true when unset, and dies of a value that is
+/// none: `None` for any but the plain spellings of one.
+fn refreshes(request: &Request) -> Option<bool> {
+    if request.argv.iter().any(|arg| arg == "--no-optional-locks") {
+        return Some(false);
+    }
+    let value = request.env.as_ref()?.get("GIT_OPTIONAL_LOCKS");
+    match value.map(String::as_str) {
+        None | Some("1" | "true" | "yes" | "on") => Some(true),
+        Some("0" | "false" | "no" | "off") => Some(false),
+        Some(_) => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_index_is_refreshed_unless_optional_locks_are_off() {
+        let cases: &[(&[&str], Option<&str>, Option<bool>)] = &[
+            (&["status"], None, Some(true)),
+            (&["status"], Some("1"), Some(true)),
+            (&["status"], Some("true"), Some(true)),
+            (&["status"], Some("on"), Some(true)),
+            (&["status"], Some("0"), Some(false)),
+            (&["status"], Some("false"), Some(false)),
+            (&["status"], Some("no"), Some(false)),
+            // git reads these too, or dies of them.
+            (&["status"], Some(""), None),
+            (&["status"], Some("junk"), None),
+            (&["status"], Some("2"), None),
+            (&["status"], Some("TRUE"), None),
+            // The switch replaces whatever the variable says.
+            (&["--no-optional-locks", "status"], None, Some(false)),
+            (&["--no-optional-locks", "status"], Some("1"), Some(false)),
+            (
+                &["--no-optional-locks", "status"],
+                Some("junk"),
+                Some(false),
+            ),
+        ];
+        for &(argv, value, expected) in cases {
+            let value = value.map(|value| ("GIT_OPTIONAL_LOCKS".to_owned(), value.to_owned()));
+            let request = Request {
+                cwd: String::new(),
+                argv: argv.iter().map(|&arg| arg.to_owned()).collect(),
+                env: Some(value.into_iter().collect()),
+            };
+            assert_eq!(refreshes(&request), expected, "{argv:?} {:?}", request.env);
+        }
+    }
+}

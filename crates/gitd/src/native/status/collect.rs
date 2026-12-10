@@ -1,0 +1,140 @@
+//! What changed: HEAD against the index, the index against the work tree,
+//! and what the work tree has that the index does not.
+//!
+//! gix does the comparing; this module asks for it the way `git status`
+//! asks (`wt-status.c`, `wt_status_collect`) and refuses every state in
+//! which the two are not known to agree.
+//!
+//! git refreshes the index before it compares and writes it back when it
+//! may. The daemon never writes it. An entry as new as the index itself
+//! (racy) is compared by content on every call, as git does. An entry
+//! whose stat data no longer matches a file that is unchanged is left to
+//! git when the caller's git would write the refreshed index: the next
+//! call is then cheap. Otherwise it too is compared by content.
+
+use std::collections::BTreeMap;
+
+use gitd_proto::form::Untracked;
+use gix::bstr::BString;
+use gix::index::entry::{Flags, Mode};
+
+use super::worktree::{Compare, compared};
+
+/// A blob as a tree or the index records it.
+pub(super) type Side = Option<(Mode, gix::ObjectId)>;
+
+/// The work tree's side of a path that is in the index.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Worktree {
+    Unchanged,
+    Deleted,
+    /// Content, mode or type differ; the mode is the one the file has now.
+    Changed(Mode),
+}
+
+/// A path that differs between HEAD and the index, or between the index
+/// and the work tree.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Entry {
+    pub(super) head: Side,
+    pub(super) index: Side,
+    pub(super) worktree: Worktree,
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(super) struct Changes {
+    /// In git's order: by the bytes of the path.
+    pub(super) tracked: BTreeMap<BString, Entry>,
+    /// Sorted, a directory with a `/` at its end.
+    pub(super) untracked: Vec<BString>,
+}
+
+/// The changes of `repo` whose HEAD commit has the tree `head_tree`, or
+/// `None` if this is a state for git:
+///
+/// - the index is sparse, or has unmerged, intent-to-add, skip-worktree
+///   or assume-unchanged entries;
+/// - a submodule is checked out, or its directory is gone, or the index
+///   has one and `.gitmodules` is not a file git reads without a word;
+/// - HEAD and the index differ in a submodule, or by an addition together
+///   with a deletion (or with anything, when copies are looked for): git
+///   would look for renames;
+/// - a tracked path is now a directory with a repository in it, or neither
+///   a file nor a symbolic link;
+/// - a file that had to be read has a configured filter, `ident` or an
+///   encoding, or attributes from a file git would complain about;
+/// - an ignore file that git would warn about (`rules`);
+/// - a directory could not be read (git warns), or holds something that
+///   is neither file, link nor directory;
+/// - an untracked name is not git's to list plainly (`listed`);
+/// - `refresh`, and an unchanged file has stale stat data.
+pub(super) fn changes(
+    repo: &gix::Repository,
+    head_tree: gix::ObjectId,
+    untracked: Untracked,
+    copies: bool,
+    refresh: bool,
+) -> Option<Changes> {
+    let index = plain_index(repo)?;
+    let mut tracked = super::staged::staged(repo, &head_tree, &index, copies)?;
+    let seen = compared(repo, &index, untracked, Compare::SizeFirst, refresh)?;
+    for (path, mode, id, state) in seen.changed {
+        let same = Some((mode, id));
+        let entry = tracked.entry(path).or_insert(Entry {
+            head: same,
+            index: same,
+            worktree: Worktree::Unchanged,
+        });
+        entry.worktree = state;
+    }
+    let ignore_case = repo.filesystem_options().ok()?.ignore_case;
+    let fold = untracked == Untracked::Normal;
+    let untracked = super::untracked::listed(&index, seen.untracked, fold, ignore_case)?;
+    Some(Changes { tracked, untracked })
+}
+
+/// The paths of the index whose file differs, in git's order, each with
+/// the letter `git diff` gives the difference: `M`, `D` or `T`. `None` in
+/// the states `changes` lists for the index and the work tree; a file with
+/// stale stat data is always one, since `git diff` writes the index it
+/// refreshed whatever it is told about locks (`builtin/diff.c`,
+/// `refresh_index_quietly`).
+pub(in crate::native) fn unstaged(repo: &gix::Repository) -> Option<Vec<(BString, u8)>> {
+    let index = plain_index(repo)?;
+    let seen = compared(repo, &index, Untracked::No, Compare::Content, true)?;
+    let mut changed: Vec<(BString, u8)> = seen
+        .changed
+        .into_iter()
+        .filter_map(|(path, mode, _, state)| match state {
+            Worktree::Unchanged => None,
+            Worktree::Deleted => Some((path, b'D')),
+            Worktree::Changed(now) => Some((path, change(mode, now))),
+        })
+        .collect();
+    changed.sort();
+    Some(changed)
+}
+
+/// `T` when a file became a link or the reverse, `M` otherwise.
+pub(super) fn change(from: Mode, to: Mode) -> u8 {
+    if (from == Mode::SYMLINK) == (to == Mode::SYMLINK) {
+        b'M'
+    } else {
+        b'T'
+    }
+}
+
+/// The index, unless it is sparse or has an entry that is unmerged,
+/// intent-to-add, skip-worktree, assume-unchanged or of an unknown kind.
+fn plain_index(repo: &gix::Repository) -> Option<gix::worktree::Index> {
+    let index = repo.index_or_empty().ok()?;
+    let refused = Flags::ASSUME_VALID | Flags::SKIP_WORKTREE | Flags::INTENT_TO_ADD;
+    let plain = index.entries().iter().all(|entry| {
+        let known = matches!(
+            entry.mode,
+            Mode::FILE | Mode::FILE_EXECUTABLE | Mode::SYMLINK | Mode::COMMIT
+        );
+        known && entry.stage_raw() == 0 && !entry.flags.intersects(refused)
+    });
+    (!index.is_sparse() && plain).then_some(index)
+}

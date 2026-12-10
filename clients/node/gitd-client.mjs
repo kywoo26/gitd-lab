@@ -42,6 +42,7 @@ export function createClient({ env = process.env, git = 'git', gitd = env.GITD_E
   function close() {
     connection?.close();
     connection = undefined;
+    read = undefined;
   }
   return { close, async run(argv, { cwd = process.cwd(), input } = {}) {
     if (busy) throw new Error('gitd requests on one client must be sequential');
@@ -70,8 +71,15 @@ export function createClient({ env = process.env, git = 'git', gitd = env.GITD_E
         if (!connection) return await fallback();
         read = responseReader(connection.readable);
       }
-      await new Promise((ok, fail) => connection.writable.write(request, error => error ? fail(error) : ok()));
-      const result = await read();
+      let result;
+      try {
+        await new Promise((ok, fail) => connection.writable.write(request, error => error ? fail(error) : ok()));
+        result = await read();
+      } catch {
+        // No daemon bytes reach the caller before the terminal frame.
+        close();
+        return await fallback(true);
+      }
       if (result.close) close();
       return result.fallback ? await fallback(true) : result;
     } catch (error) {

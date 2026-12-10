@@ -7,6 +7,7 @@
 //! (`native`); every other request is handed back to the caller, who runs
 //! the real git. See `docs/DESIGN.md`.
 
+mod connection;
 mod idle;
 mod listener;
 mod native;
@@ -18,18 +19,25 @@ pub mod config_rules {
     pub use crate::native::config::{Key, Value, keys};
 }
 
-use std::io::{self, BufReader, Write};
+use std::io::{self, Write};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use gitd_proto::request::Request;
 
-use interprocess::local_socket::traits::ListenerExt as _;
+#[cfg(unix)]
+use interprocess::local_socket::traits::Listener as _;
 
 /// Serves until idle. Returns at once if another daemon already owns the socket.
 pub fn run() -> io::Result<()> {
     let path = gitd_proto::socket::path()?;
+    #[cfg(windows)]
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_io()
+        .enable_time()
+        .build()?;
     // `bound` lives as long as the process: it holds the daemon's turn.
     let Some(bound) = listener::open(&path)? else {
         return Ok(());
@@ -39,25 +47,28 @@ pub fn run() -> io::Result<()> {
         let activity = Arc::clone(&activity);
         thread::spawn(move || idle::exit_when_idle(&activity, idle::limit(), &path));
     }
-    for client in bound.listener.incoming() {
-        match client {
+    loop {
+        match bound.listener.accept() {
             Ok(client) => {
                 let activity = Arc::clone(&activity);
                 // A failed connection only ends that client.
-                thread::spawn(move || {
-                    serve::stream(BufReader::new(&client), &client, Some(&activity))
-                });
+                #[cfg(unix)]
+                thread::spawn(move || connection::serve(&client, &activity));
+                #[cfg(windows)]
+                {
+                    let runtime = runtime.handle().clone();
+                    thread::spawn(move || connection::serve(client, &activity, &runtime));
+                }
             }
             Err(_) => thread::sleep(Duration::from_millis(10)),
         }
     }
-    Ok(())
 }
 
 /// Serves requests from stdin and writes response frames to stdout until
 /// stdin ends. Does not open a socket or run an idle timer.
 pub fn run_stdio() -> io::Result<()> {
-    serve::stream(io::stdin().lock(), io::stdout(), None)
+    serve::stream(io::stdin().lock(), io::stdout())
 }
 
 /// Answers `argv` in the current directory `count` times in this process,

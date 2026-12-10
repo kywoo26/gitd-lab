@@ -4,6 +4,9 @@ inputs:
   target-sha:
     description: Commit of rust-lang/cargo to check out.
     required: true
+  checkout-status:
+    description: Record the Linux status-only comparison before settling the index.
+    default: 'false'
 runs:
   using: composite
   steps:
@@ -23,6 +26,29 @@ runs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release --workspace
         shell: bash
+      - name: Status immediately after checkout
+        if: inputs.checkout-status == 'true'
+        shell: bash
+        run: |
+          for condition in p0 p0x; do
+            shim=()
+            if [ "$condition" = p0x ]; then
+              shim=(--profile bench/profiles/p0x.toml --preload target/release/libspawn_tax.so)
+            fi
+            target/release/gitd-bench --repo .scratch/cargo --variants a0 --runs 11 \
+              --scenarios bench/status-scenario.toml --out "out/checkout-status/$condition" "${shim[@]}"
+          done
+          printf '\n### Status with the checkout index\n' >> "$GITHUB_STEP_SUMMARY"
+          for condition in p0 p0x; do
+            printf '\n%s\n\n' "$condition" >> "$GITHUB_STEP_SUMMARY"
+            cat "out/checkout-status/$condition/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          done
+      - name: Settle target index
+        shell: bash
+        run: |
+          py=python3
+          if [ "$RUNNER_OS" = Windows ]; then py=python; fi
+          "$py" bench/prepare-repo.py .scratch/cargo out/repo-preparation.json
       - name: Locate git, compare wrapper and real exe (windows)
         if: runner.os == 'Windows'
         shell: pwsh

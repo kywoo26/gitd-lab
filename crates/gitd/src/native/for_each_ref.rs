@@ -17,6 +17,8 @@ mod history;
 mod objects;
 mod upstream;
 
+pub(super) use upstream::check_remotes;
+
 type Refs<'repo> = BTreeMap<String, gix::Reference<'repo>>;
 
 pub(super) fn answer(form: &ForEachRef, repo: &Repository) -> Option<Vec<u8>> {

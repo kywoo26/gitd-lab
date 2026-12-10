@@ -225,16 +225,77 @@ mod tests {
     }
 
     #[test]
-    fn only_the_forms_that_read_them_select_submodule_keys_and_index_threads() {
-        let submodule = |key: &Key| key.section == "submodule";
-        let threads = |key: &Key| key.section == "index" && key.name == "threads";
+    fn unknown_keys_pass_and_config_get_reads_only_what_starts_git() {
+        let examples = gitd_proto::form::examples();
+        let passes =
+            |form: &Form, text: &str| supported(form, &gix::config::File::try_from(text).unwrap());
+        for (form, argv) in &examples {
+            // Unknown keys of sections git reads are passed over.
+            for text in ["[mailmap]\n\tfoo = x\n", "[log]\n\tfoo = x\n\tFoo\n"] {
+                assert!(passes(form, text), "{argv:?} {text}");
+            }
+            // A known key git cannot parse.
+            let valueless = "[mailmap]\n\tfile\n";
+            let config_get = matches!(form, Form::ConfigGet(_));
+            assert_eq!(passes(form, valueless), config_get, "{argv:?} {valueless}");
+            for text in ["[core]\n\tabbrev = bogus\n", "[core]\n\tsomethingNew = 1\n"] {
+                assert_eq!(passes(form, text), config_get, "{argv:?} {text}");
+            }
+            for text in [
+                "[core]\n\trepositoryformatversion = bogus\n",
+                "[core]\n\tbare = bogus\n",
+                "[core]\n\tprecomposeUnicode = bogus\n",
+                "[extensions]\n\tsomethingNew = 1\n",
+                "[trace2]\n\teventTarget = 2\n",
+                "[Include]\n\tpath\n",
+            ] {
+                assert!(!passes(form, text), "{argv:?} {text}");
+            }
+        }
+    }
+
+    #[test]
+    fn only_forms_that_read_the_index_select_submodule_keys_and_index_threads() {
+        let extra = |key: &Key| {
+            key.section == "submodule" || key.section == "index" && key.name == "threads"
+        };
         for (form, _) in gitd_proto::form::examples() {
-            let indexed = matches!(form, Form::SubmoduleStatus | Form::LsFilesStage(_));
-            assert_eq!(
-                keys(&form).iter().any(submodule),
-                form == Form::SubmoduleStatus
+            let reads = matches!(
+                form,
+                Form::SubmoduleStatus
+                    | Form::Status(_)
+                    | Form::DiffNameStatus
+                    | Form::LsFilesStage(_)
             );
-            assert_eq!(keys(&form).iter().any(threads), indexed);
+            assert_eq!(keys(&form).iter().any(extra), reads, "{form:?}");
+        }
+    }
+
+    /// A value only `status` rejects is no reason for another form to
+    /// leave its answer to git.
+    #[test]
+    fn what_only_status_parses_stops_only_status() {
+        for text in [
+            "[status]\n\tshowUntrackedFiles = bogus\n",
+            "[status]\n\tbranch = bogus\n",
+            "[status \"color\"]\n\tadded = bogus\n",
+            "[color \"status\"]\n\tchanged = bogus\n",
+            "[color]\n\tstatus = bogus\n",
+            "[column]\n\tstatus = bogus\n",
+        ] {
+            let config = gix::config::File::try_from(text).unwrap();
+            for (form, _) in gitd_proto::form::examples() {
+                let status = matches!(form, Form::Status(_));
+                assert_eq!(supported(&form, &config), !status, "{text} {form:?}");
+            }
+        }
+        // What every form but `config --get` checks, `status` checks too.
+        for text in ["[color]\n\tui = bogus\n", "[core]\n\tabbrev = bogus\n"] {
+            let config = gix::config::File::try_from(text).unwrap();
+            for (form, _) in gitd_proto::form::examples() {
+                let config_get = matches!(form, Form::ConfigGet(_));
+                assert_eq!(supported(&form, &config), config_get, "{text} {form:?}");
+            }
         }
     }
 
