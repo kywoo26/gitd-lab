@@ -1,0 +1,205 @@
+//! The calls the daemon answers in-process, against the real git.
+//!
+//! For every fixture and every argument line: `gitc`'s output is git's, and
+//! the daemon's own answer is either the native one with git's exact bytes
+//! or a fallback, as the table expects. To cover a case, add a line.
+
+mod common;
+
+use std::io::{BufReader, Write as _};
+use std::process::{Output, Stdio};
+
+use common::{Expect, Harness, gitd};
+use gitd_proto::client::{self, Outcome};
+use gitd_proto::frame::Route;
+use testkit::{Fixture, assert_git_eq};
+
+use Expect::{Fallback, Native};
+
+/// Argument lines, and whether they are `rev-parse HEAD`, a `log` form, or
+/// not a form at all.
+#[derive(Clone, Copy)]
+enum Kind {
+    RevParse,
+    Log,
+    Other,
+}
+
+const ARGS: &[(Kind, &[&str])] = &[
+    (Kind::RevParse, &["rev-parse", "HEAD"]),
+    (Kind::Log, &["log", "-n", "3", "--format=%H"]),
+    (Kind::Log, &["log", "-n", "100", "--format=%H"]),
+    (Kind::Log, &["log", "-n", "0", "--format=%H"]),
+    (Kind::Log, &["log", "-n1", "--format=%H"]),
+    (Kind::Log, &["log", "-2", "--format=%H"]),
+    (Kind::Log, &["log", "--max-count=2", "--format=%H"]),
+    (Kind::Log, &["log", "--max-count", "2", "--format=%H"]),
+    (Kind::Log, &["log", "--format=%H", "-n", "4"]),
+    (Kind::Log, &["log", "-n", "5", "--format=tformat:%H"]),
+    (Kind::Log, &["log", "-n", "5", "--pretty=%H"]),
+    (Kind::Log, &["log", "-n", "5", "--pretty=tformat:%H"]),
+    (Kind::Log, &["log", "-n", "5", "--format=format:%H"]),
+    (Kind::Log, &["log", "-n", "5", "--pretty=format:%H"]),
+    // Not forms. git also accepts these; the daemon hands them back.
+    (Kind::Other, &["rev-parse", "--verify", "HEAD"]),
+    (Kind::Other, &["log", "-n", "3", "--format=%h"]),
+    (Kind::Other, &["log", "-n", "-1", "--format=%H"]),
+    (Kind::Other, &["log", "-n", " 1", "--format=%H"]),
+];
+
+/// Every fixture, and what the daemon does with `rev-parse HEAD` and with
+/// the `log` forms there.
+const FIXTURES: &[(Fixture, Expect, Expect)] = &[
+    (Fixture::Clean, Native, Native),
+    (Fixture::Modified, Native, Native),
+    (Fixture::Staged, Native, Native),
+    (Fixture::Untracked, Native, Native),
+    (Fixture::Deleted, Native, Native),
+    (Fixture::Renamed, Native, Native),
+    (Fixture::DetachedHead, Native, Native),
+    (Fixture::AheadBehind, Native, Native),
+    (Fixture::MergeConflict, Native, Native),
+    (Fixture::SpecialPaths, Native, Native),
+    (Fixture::SubmoduleClean, Native, Native),
+    (Fixture::SubmoduleModified, Native, Native),
+    (Fixture::SparseIndex, Native, Native),
+    (Fixture::Merges, Native, Native),
+    (Fixture::PackedRefs, Native, Native),
+    (Fixture::LinkedWorktree, Native, Native),
+    // HEAD has no commit: git fails with a message.
+    (Fixture::Unborn, Fallback, Fallback),
+    // gix cannot read reftable.
+    (Fixture::Reftable, Fallback, Fallback),
+    // git warns on stderr that HEAD is ambiguous.
+    (Fixture::AmbiguousHead, Fallback, Fallback),
+    // HEAD is HEAD, but log sees a different history.
+    (Fixture::Shallow, Native, Fallback),
+    (Fixture::Replaced, Native, Fallback),
+];
+
+#[test]
+fn forms_match_git_in_every_fixture() {
+    for &(fixture, rev_parse, log) in FIXTURES {
+        if let Some(reason) = fixture.skip_reason() {
+            let mut stderr = std::io::stderr().lock();
+            writeln!(stderr, "skipping {fixture:?}: {reason}").unwrap();
+            continue;
+        }
+        let harness = Harness::new(fixture);
+        for &(kind, args) in ARGS {
+            let expect = match kind {
+                Kind::RevParse => rev_parse,
+                Kind::Log => log,
+                Kind::Other => Fallback,
+            };
+            harness.assert(args, expect);
+        }
+    }
+}
+
+/// The daemon reads the repository afresh for every request.
+#[test]
+fn a_commit_by_git_shows_at_once() {
+    let harness = Harness::new(Fixture::Clean);
+    let forms: [&[&str]; 2] = [&["rev-parse", "HEAD"], &["log", "-n", "5", "--format=%H"]];
+    let before = harness.repo.git(forms[0]).unwrap();
+    for _ in 0..2 {
+        let commit = ["commit", "--allow-empty", "--no-gpg-sign", "-qm", "next"];
+        assert!(harness.repo.git(&commit).unwrap().status.success());
+        for args in forms {
+            harness.assert(args, Native);
+        }
+    }
+    let after = harness.repo.git(forms[0]).unwrap();
+    assert_ne!(before.stdout, after.stdout);
+}
+
+/// The helper answers in-process through the same function as the socket.
+#[test]
+fn the_stdio_helper_answers_in_process() {
+    let harness = Harness::new(Fixture::Merges);
+    let args = ["log", "-n", "10", "--format=%H"];
+    let mut helper = harness.command(gitd());
+    helper
+        .arg("--stdio")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped());
+    let mut helper = helper.spawn().unwrap();
+    let mut stdin = helper.stdin.take().unwrap();
+    let mut from_helper = BufReader::new(helper.stdout.take().unwrap());
+    let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+    let request = harness.request(&args);
+    let outcome = client::exchange(
+        &mut stdin,
+        &mut from_helper,
+        &request,
+        &mut stdout,
+        &mut stderr,
+    );
+    let (code, route) = (0, Route::Native);
+    assert_eq!(outcome.unwrap(), Outcome::Exit { code, route });
+    drop(stdin);
+    assert!(helper.wait().unwrap().success());
+    let git = harness.repo.git(&args).unwrap();
+    let native = Output {
+        status: git.status,
+        stdout,
+        stderr,
+    };
+    assert_git_eq(&harness.name, &args, &git, &native);
+}
+
+/// `gitd repeat` answers in-process without a transport and prints what
+/// git prints.
+#[test]
+fn repeat_runs_the_same_answer_in_process() {
+    let harness = Harness::new(Fixture::Merges);
+    let args = ["log", "-n", "3", "--format=%H"];
+    let mut repeat = harness.command(gitd());
+    let repeated = repeat.arg("repeat").arg("5").args(args).output().unwrap();
+    let git = harness.repo.git(&args).unwrap();
+    assert!(repeated.status.success(), "{repeated:?}");
+    assert_eq!(repeated.stdout, git.stdout);
+    let timing = String::from_utf8(repeated.stderr).unwrap();
+    assert!(
+        timing.starts_with("{\"calls\":5,\"native\":5,\"elapsed_ns\":"),
+        "{timing}"
+    );
+
+    // A call that is not answered in-process is reported as a failure.
+    let mut repeat = harness.command(gitd());
+    let repeated = repeat.args(["repeat", "2", "status"]).output().unwrap();
+    assert!(!repeated.status.success());
+    assert_eq!(repeated.stdout, b"");
+}
+
+/// Every form reaches its answer through both tables: `gitd_proto::form`,
+/// which the client and the daemon parse with, and the daemon's `native`.
+#[test]
+fn every_form_is_answered_in_process() {
+    let harness = Harness::new(Fixture::Merges);
+    for (form, args) in gitd_proto::form::examples() {
+        assert!(
+            gitd_proto::policy::is_native(&args.iter().map(|&a| a.to_owned()).collect::<Vec<_>>()),
+            "{form:?}"
+        );
+        harness.assert(args, Native);
+    }
+}
+
+/// `gitc` sends the directory the OS resolved, so `link/..` is the parent
+/// of the link's target, as for git.
+#[cfg(unix)]
+#[test]
+fn a_symbolic_link_in_the_directory_is_followed_as_git_follows_it() {
+    let mut harness = Harness::new(Fixture::Clean);
+    let other = Harness::new(Fixture::Merges);
+    let target = other.repo.path().join("sub");
+    std::fs::create_dir(&target).unwrap();
+    std::os::unix::fs::symlink(&target, harness.repo.path().join("link")).unwrap();
+    harness.cwd = harness.repo.path().join("link/..");
+    let args = ["rev-parse", "HEAD"];
+    let git = harness.git(&args);
+    assert_eq!(git.stdout, other.git(&args).stdout);
+    assert_git_eq(&harness.name, &args, &git, &harness.gitc(&args));
+}

@@ -1,5 +1,5 @@
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { basename, delimiter, dirname, resolve } from 'node:path';
 import { createClient, runGit } from '../../clients/node/gitd-client.mjs';
 import { connectSocket } from '../../clients/node/socket.mjs';
 import { connectStdio } from '../../clients/node/stdio.mjs';
@@ -22,6 +22,10 @@ export function modes(gits, { allowUnverifiedPipe = false } = {}) {
 export async function withMode({ git, connect }, { gitd, env }, replay) {
   if (!connect) return replay((args, cwd) => runGit(args, { cwd, env, git }));
 
+  // The client runs a git other than `git` itself and never sends it to the
+  // daemon; so `git` is found first in PATH instead, by the fallback, the
+  // daemon and the helper alike.
+  env = gitFirst(env, git);
   const socket = connect === connectSocket;
   let endpoint, client;
   const children = [];
@@ -36,7 +40,7 @@ export async function withMode({ git, connect }, { gitd, env }, replay) {
       env = { ...env, GITD_IDLE_MS: '10000', GITD_SOCKET: resolve(endpoint, 's') };
     }
     const unsafeBenchUnverifiedPipe = connect === connectUnverifiedPipe;
-    client = createClient({ env, gitd, git,
+    client = createClient({ env, gitd,
       connect: options => connect({ ...options, onLaunch, unsafeBenchUnverifiedPipe }) });
     return await replay((args, cwd) => client.run(args, { cwd }));
   } finally {
@@ -48,4 +52,10 @@ export async function withMode({ git, connect }, { gitd, env }, replay) {
     }
     if (endpoint) await rm(endpoint, { recursive: true, force: true });
   }
+}
+
+function gitFirst(env, git) {
+  if (basename(git) === git) return env;
+  const key = Object.keys(env).find(name => name.toUpperCase() === 'PATH') ?? 'PATH';
+  return { ...env, [key]: [dirname(git), env[key]].filter(Boolean).join(delimiter) };
 }

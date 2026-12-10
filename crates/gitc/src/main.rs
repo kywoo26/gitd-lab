@@ -7,7 +7,7 @@
 mod git;
 
 use std::ffi::OsString;
-use std::io::{self, BufReader, Write as _};
+use std::io::{self, BufReader, IsTerminal as _, Write as _};
 
 use gitd_proto::client::{self, Outcome};
 use gitd_proto::policy::{self, Plan};
@@ -61,7 +61,14 @@ fn daemon_request(raw: &[OsString]) -> Option<(Request, Plan)> {
     if plan == Plan::Git {
         return None;
     }
+    // The daemon answers in-process only for a caller whose environment is
+    // the same as its own. Output to a terminal may go through git's pager,
+    // which only git starts.
+    let env = gitd_proto::env::compared(std::env::vars_os());
+    if plan == Plan::Daemon && (env.is_none() || io::stdout().is_terminal()) {
+        return None;
+    }
     let cwd = std::env::current_dir().ok()?.into_os_string();
     let cwd = cwd.into_string().ok()?;
-    Some((Request { cwd, argv }, plan))
+    Some((Request { cwd, argv, env }, plan))
 }
