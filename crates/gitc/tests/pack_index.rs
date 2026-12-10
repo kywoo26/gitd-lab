@@ -24,9 +24,14 @@ fn forms(h: &Harness, objects: Expect, graph: bool) {
             Form::ConfigGet(_)
             | Form::RevParseHead
             | Form::DiffNameStatus
+            | Form::LsFilesStage(_)
             | Form::SubmoduleStatus => Native,
             Form::Log(log) if log.hash_only() && graph => Native,
-            Form::Log(_) | Form::ForEachRef(_) | Form::Status(_) => objects,
+            Form::Log(_)
+            | Form::ForEachRef(_)
+            | Form::Status(_)
+            | Form::CatFileSize(_)
+            | Form::Show(_) => objects,
         };
         h.assert(args, route);
     }

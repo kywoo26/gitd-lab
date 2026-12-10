@@ -437,7 +437,13 @@ pub(super) const RULES: &[Rule] = &[
     rule(
         "index",
         Names::None,
-        Check::Partial(&[("sparse", Bool), ("skiphash", Bool), ("version", Int(2, 4))]),
+        Check::Partial(&[
+            ("sparse", Bool),
+            ("skiphash", Bool),
+            ("version", Int(2, 4)),
+            // Read by every command, with the others.
+            ("maxpathlen", COUNT),
+        ]),
     ),
     rule(
         "safe",
@@ -486,21 +492,27 @@ const SUBMODULE_RULES: &[Rule] = &[
         Names::Any,
         Check::Partial(&[("active", Bool), ("url", Text)]),
     ),
-    rule(
-        "index",
-        Names::None,
-        Check::Partial(&[
-            ("sparse", Bool),
-            ("skiphash", Bool),
-            ("version", Int(2, 4)),
-            ("threads", Value::BoolOrInt(0, i32::MAX as i64)),
-        ]),
-    ),
 ];
 
 // remote.c validates recognized values when expanding upstream atoms. Other
 // remote metadata is ignored. Push mappings are parsed for validity, even
 // though they are never used to resolve the fetch upstream.
+/// What `cat-file` and `ls-files` read of the diff drivers: `userdiff.c`
+/// parses every `[diff "<driver>"]` key as the configuration is read.
+const DRIVER_RULES: &[Rule] = &[rule("diff", Names::Named, Check::Strict(DIFF_DRIVER))];
+/// `[index]` for the forms that read the index (`submodule status`,
+/// `ls-files`): `index.threads` too.
+const INDEX_RULES: &[Rule] = &[rule(
+    "index",
+    Names::None,
+    Check::Partial(&[
+        ("sparse", Bool),
+        ("skiphash", Bool),
+        ("version", Int(2, 4)),
+        ("maxpathlen", COUNT),
+        ("threads", Value::BoolOrInt(0, i32::MAX as i64)),
+    ]),
+)];
 const UPSTREAM_RULES: &[Rule] = &[
     rule(
         "branch",
@@ -576,20 +588,26 @@ pub(super) fn rules(form: &Form) -> impl Iterator<Item = &'static Rule> {
     // `config --get` parses no value it is not asked for: only what git
     // reads to start up, and which files it reads.
     let config_get = matches!(form, Form::ConfigGet(_));
-    // Log templates share the log rules. Submodule status keeps the checks
-    // it had before the rules were scoped by form.
-    let log = matches!(form, Form::Log(_) | Form::SubmoduleStatus);
+    // Log templates and `show`, which reads the same configuration, share the
+    // log rules. Submodule status keeps the checks it had before the rules
+    // were scoped by form.
+    let log = matches!(form, Form::Log(_) | Form::SubmoduleStatus | Form::Show(_));
+    // `cat-file` reads the diff drivers' keys as the configuration is read.
+    let drivers = matches!(form, Form::CatFileSize(_));
     // `status` reads the index, the submodules and, for its branch lines,
     // the remotes; its diff settings are those of `diff`.
     // `diff` reads the first two as well.
     let status = matches!(form, Form::Status(_));
     let diff = matches!(form, Form::DiffNameStatus);
     let submodule = status || diff || matches!(form, Form::SubmoduleStatus);
+    // The forms that read the index with threads check `[index]`.
+    let index = submodule || matches!(form, Form::LsFilesStage(_));
     let upstream = matches!(form, Form::Status(status) if status.branch)
         || matches!(form, Form::ForEachRef(refs) if refs.atoms.contains(&Atom::Track));
     (CONFIG_GET_RULES.iter().filter(move |_| config_get))
         .chain(STATUS_RULES.iter().filter(move |_| status))
         .chain(SUBMODULE_RULES.iter().filter(move |_| submodule))
+        .chain(INDEX_RULES.iter().filter(move |_| index))
         .chain(RULES.iter().filter(move |rule| {
             !config_get
                 && match rule.section {
@@ -598,6 +616,7 @@ pub(super) fn rules(form: &Form) -> impl Iterator<Item = &'static Rule> {
                     _ => true,
                 }
         }))
+        .chain(DRIVER_RULES.iter().filter(move |_| drivers))
         .chain(UPSTREAM_RULES.iter().filter(move |_| upstream))
 }
 

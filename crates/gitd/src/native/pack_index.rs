@@ -1,5 +1,6 @@
 //! Check Git's load-time conditions before a command can look up objects.
-//! Ref-only and index-only reads skip this. A log walk can stay entirely
+//! Ref-only and index-only reads such as `ls-files --stage` skip this.
+//! `cat-file -s` and `show` look up trees and blobs. A log walk can stay entirely
 //! in the commit graph, but formatting commit text needs object data.
 //! Diff can read attributes from the index, and submodule describe uses
 //! the child's object database. Neither pack contents nor the index

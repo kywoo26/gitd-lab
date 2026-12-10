@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 gitd-proto = { path = "../gitd-proto" }
 gix = { version = "0.91.0", default-features = false, features = ["sha1", "index", "status", "parallel"] }
+filetime = "0.2.30"
 interprocess = "2.4.11"
 
 [target.'cfg(unix)'.dependencies]
