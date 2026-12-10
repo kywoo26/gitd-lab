@@ -36,23 +36,20 @@ jobs:
           git -C .scratch/git remote set-url --push origin DISABLED_no_push
           git -C .scratch/cargo switch -c status-profile
           git -C .scratch/git switch -c status-profile
-          build() {
-            cargo build --locked --release -p gitd-bench --example status-profile --features status-profile
-          }
-          build
-          cp target/release/examples/status-profile.exe .scratch/status-profile-before.exe
           python - <<'PYTHON'
           import os, shutil
           from pathlib import Path
           registry = Path(os.environ.get('CARGO_HOME', Path.home()/'.cargo'))/'registry/src'
-          dirs = Path('.scratch/deps')
-          for crate in ('gix-status-0.38.0', 'gix-dir-0.33.0'):
-              shutil.copytree(next(registry.glob('*/' + crate)), dirs/crate)
+          dest = Path('.scratch/gix-status')
+          shutil.copytree(next(registry.glob('*/gix-status-0.38.0')), dest)
+          p = dest/'src/fscache.rs'
+          key = '    for entry in std::fs::read_dir(dir).ok()? {'
+          s = p.read_text()
+          assert s.count(key) == 1
+          p.write_text(s.replace(key, '    gix_trace::info!("tracked directory enumeration");\n'+key))
           PYTHON
-          git apply --directory=.scratch/deps bench/status-sharing.patch
-          cfg=(--config 'patch.crates-io.gix-dir.path=".scratch/deps/gix-dir-0.33.0"' --config 'patch.crates-io.gix-status.path=".scratch/deps/gix-status-0.38.0"')
-          cargo build --offline --release -p gitd-bench --example status-profile --features status-profile "${cfg[@]}"
-          cargo build --locked --offline --release -p gitd "${cfg[@]}"
+          cargo build --offline --release -p gitd-bench --example status-profile --features status-profile --config 'patch.crates-io.gix-status.path=".scratch/gix-status"'
+          python bench/prepare-repo.py .scratch/git out/git-preparation.json
           python bench/status-sharing-fixture.py prepare
           python bench/prepare-repo.py .scratch/sharing-fixture out/fixture-preparation.json
       - name: Run paired profiles in both protection states
@@ -73,7 +70,7 @@ jobs:
               "Defender real-time protection: $active; path exclusions: $remaining"
               if (!$active -or $remaining) { throw 'Defender did not re-enable without exclusions' }
             }
-            foreach ($repo in 'sharing-fixture') {
+            foreach ($repo in 'cargo', 'git', 'sharing-fixture') {
               if (Test-Path .scratch/status-profile-before.exe) {
                 python bench/status-profile.py ".scratch/$repo" .scratch/status-profile-before.exe "out/before/$condition/$repo"
                 if ($LASTEXITCODE) { throw "Baseline profile failed for $condition/$repo" }
@@ -82,8 +79,6 @@ jobs:
               if ($LASTEXITCODE) { throw "Profile failed for $condition/$repo" }
             }
           }
-      - name: Compare changes and directory errors on a persistent connection
-        run: python bench/status-sharing-fixture.py parity
       - uses: actions/upload-artifact@v7
         if: always()
         with:

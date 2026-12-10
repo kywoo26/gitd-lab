@@ -98,13 +98,7 @@ def missing_link_diff():
             saved.rename(path)
 
 
-report = {}
 for name, args in (("status", status), ("all", ["status", "--porcelain=v2", "-z", "-uall"])):
-    expected, ms = measure(name, args)
-    plain = run(git, ["status", "--porcelain=v2", "-z", "-uall"])
-    assert (plain.returncode, plain.stdout, plain.stderr) == (0, b"", b""), plain
-    sample = native(name, args, expected)
-    assert isinstance(sample, float), sample
-    report[name] = {"git_ms": ms, "native_ms": sample}
-(out / "status.json").write_text(json.dumps(report, indent=2))
-print(json.dumps(report))
+    reference = run(git, args)
+    assert reference.returncode == 0 and not reference.stderr
+    assert trace(name, args, reference)
