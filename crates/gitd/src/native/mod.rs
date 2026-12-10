@@ -15,6 +15,7 @@ pub(crate) mod config;
 mod environment;
 mod for_each_ref;
 mod log;
+mod packed_refs;
 mod rev_parse;
 
 use std::path::Path;
@@ -39,7 +40,7 @@ pub(crate) fn answer(request: &Request) -> Answer {
         .then(|| form::parse(&request.argv))
         .flatten()
         .and_then(|form| {
-            let repo = open(Path::new(&request.cwd))?;
+            let repo = open(Path::new(&request.cwd), &form)?;
             match form {
                 Form::RevParseHead => rev_parse::answer(&repo),
                 Form::ForEachRef(form) => for_each_ref::answer(&form, &repo),
@@ -66,7 +67,7 @@ fn same_environment(request: &Request) -> bool {
 /// a work tree (`safe.bareRepository` may refuse a bare one), SHA-1 objects,
 /// files refs (gix cannot read reftable), no alternates (git reports a
 /// missing one on stderr), and configuration git accepts (`config`).
-fn open(cwd: &Path) -> Option<gix::Repository> {
+fn open(cwd: &Path, form: &Form) -> Option<gix::Repository> {
     let repo = gix::discover(cwd).ok()?;
     let config = repo.config_snapshot();
     let files_refs = config
@@ -79,7 +80,8 @@ fn open(cwd: &Path) -> Option<gix::Repository> {
         && files_refs
         && !alternates.exists()
         && found_as_git_finds_it(cwd, repo.workdir()?)
-        && config::supported(config.plumbing());
+        && packed_refs::supported(repo.common_dir())
+        && config::supported(form, config.plumbing());
     supported.then_some(repo)
 }
 

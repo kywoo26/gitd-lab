@@ -12,6 +12,8 @@
 mod table;
 mod value;
 
+use gitd_proto::form::Form;
+
 pub use value::Value;
 
 /// The subsections a rule covers.
@@ -68,19 +70,17 @@ struct Rule {
     check: Check,
 }
 
-fn rule(section: &str, subsection: Option<&str>) -> Option<&'static Rule> {
-    table::RULES
-        .iter()
-        .find(|rule| rule.section == section && rule.names.cover(subsection))
+fn rule(form: &Form, section: &str, subsection: Option<&str>) -> Option<&'static Rule> {
+    table::rules(form).find(|rule| rule.section == section && rule.names.cover(subsection))
 }
 
 /// Whether every value in `config` passes.
-pub(super) fn supported(config: &gix::config::File) -> bool {
+pub(super) fn supported(form: &Form, config: &gix::config::File) -> bool {
     config.sections().all(|section| {
         let header = section.header();
         let name = header.name().to_string().to_ascii_lowercase();
         let subsection = header.subsection_name().map(ToString::to_string);
-        let Some(rule) = rule(&name, subsection.as_deref()) else {
+        let Some(rule) = rule(form, &name, subsection.as_deref()) else {
             return true;
         };
         let body = section.body();
@@ -123,9 +123,9 @@ pub struct Key {
 
 /// Every key the rules check, under each rule it is checked by, for the
 /// test that checks the rules against git.
-pub fn keys() -> Vec<Key> {
+pub fn keys(form: &Form) -> Vec<Key> {
     let mut keys = Vec::new();
-    for rule in table::RULES {
+    for rule in table::rules(form) {
         let listed: Vec<(&'static str, Value)> = match rule.check {
             Check::Strict(keys) | Check::Partial(keys) => keys.to_vec(),
             Check::Every(kind, name) => vec![(name, kind)],
@@ -133,7 +133,7 @@ pub fn keys() -> Vec<Key> {
         };
         for subsection in rule.names.examples() {
             // A subsection an earlier rule takes is that rule's to try.
-            if !self::rule(rule.section, subsection.as_deref())
+            if !self::rule(form, rule.section, subsection.as_deref())
                 .is_some_and(|r| std::ptr::eq(r, rule))
             {
                 continue;
@@ -153,9 +153,16 @@ pub fn keys() -> Vec<Key> {
 mod tests {
     use super::*;
 
+    fn log() -> Form {
+        Form::Log(gitd_proto::form::Log {
+            max_count: 1,
+            ending: gitd_proto::form::Ending::Terminator,
+        })
+    }
+
     fn check(text: &str) -> bool {
         let config = gix::config::File::try_from(text).unwrap();
-        supported(&config)
+        supported(&log(), &config)
     }
 
     #[test]
@@ -212,7 +219,7 @@ mod tests {
 
     #[test]
     fn keys_are_tried_under_the_rule_that_checks_them() {
-        let keys: Vec<_> = keys()
+        let keys: Vec<_> = keys(&log())
             .into_iter()
             .map(|key| (key.section, key.subsection, key.name))
             .collect();

@@ -91,11 +91,14 @@ const CASES: &[Case] = &[
         |h| config(h, &[("core.abbrev", "bogus")]),
         Fallback,
     ),
-    case(
-        "log.diffMerges",
-        |h| config(h, &[("log.diffMerges", "bogus")]),
-        Fallback,
-    ),
+    Case {
+        rev_parse: Native,
+        ..case(
+            "log.diffMerges",
+            |h| config(h, &[("log.diffMerges", "bogus")]),
+            Fallback,
+        )
+    },
     case(
         "core.warnAmbiguousRefs",
         |h| config(h, &[("core.warnAmbiguousRefs", "bogus")]),
@@ -111,21 +114,30 @@ const CASES: &[Case] = &[
         |h| config(h, &[("extensions.worktreeConfig", "bogus")]),
         Fallback,
     ),
-    case(
-        "log.mailmap",
-        |h| config(h, &[("log.mailmap", "bogus")]),
-        Fallback,
-    ),
-    case(
-        "log.showRoot",
-        |h| config(h, &[("log.showRoot", "bogus")]),
-        Fallback,
-    ),
-    case(
-        "diff.algorithm",
-        |h| config(h, &[("diff.algorithm", "bogus")]),
-        Fallback,
-    ),
+    Case {
+        rev_parse: Native,
+        ..case(
+            "log.mailmap",
+            |h| config(h, &[("log.mailmap", "bogus")]),
+            Fallback,
+        )
+    },
+    Case {
+        rev_parse: Native,
+        ..case(
+            "log.showRoot",
+            |h| config(h, &[("log.showRoot", "bogus")]),
+            Fallback,
+        )
+    },
+    Case {
+        rev_parse: Native,
+        ..case(
+            "diff.algorithm",
+            |h| config(h, &[("diff.algorithm", "bogus")]),
+            Fallback,
+        )
+    },
     case(
         "color.ui",
         |h| config(h, &[("color.ui", "bogus")]),

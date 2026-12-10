@@ -29,6 +29,7 @@ fn upstream_format_through_gitc_and_daemon() {
         (Fixture::Clean, Native),
         (Fixture::AheadBehind, Native),
         (Fixture::PackedRefs, Native),
+        (Fixture::PackedRefsCrlf, Fallback),
         (Fixture::DetachedHead, Native),
         (Fixture::Unborn, Native),
         (Fixture::LinkedWorktree, Fallback),
@@ -137,6 +138,133 @@ fn git_does_not_precompose_ref_names_off_macos() {
     compare_stdio(&harness, &[(&args, Some(Native))]);
     git_ok(&harness, &["config", "core.precomposeUnicode", "true"]);
     compare_stdio(&harness, &[(&args, Some(Fallback))]);
+}
+
+#[test]
+fn only_the_upstream_format_validates_remote_config() {
+    let harness = Harness::new(Fixture::AheadBehind);
+    let tracking = ["for-each-ref", "--format", TRACK];
+    let rev = ["rev-parse", "HEAD"];
+    let log = ["log", "-n", "1", "--format=%H"];
+    let native = [
+        (&rev[..], Some(Native)),
+        (&log[..], Some(Native)),
+        (&tracking[..], Some(Native)),
+    ];
+    for (key, value) in [
+        ("gh-resolved", "base"),
+        ("promisor", "true"),
+        ("partialclonefilter", "blob:none"),
+        ("push", "refs/heads/*:refs/heads/*"),
+        ("pushurl", "file:///unused"),
+        ("lfsurl", "https://example.invalid/lfs"),
+        ("tagOpt", "--no-tags"),
+        ("prune", "yes"),
+    ] {
+        git_ok(
+            &harness,
+            &["config", &format!("remote.origin.{key}"), value],
+        );
+    }
+    compare_stdio(&harness, &native);
+    git_ok(
+        &harness,
+        &[
+            "config",
+            "remote.origin.push",
+            "refs/heads/*:refs/heads/main",
+        ],
+    );
+    compare_stdio(
+        &harness,
+        &[native[0], native[1], (&tracking, Some(Fallback))],
+    );
+}
+
+#[test]
+fn normal_single_and_split_graphs_allow_tracking() {
+    for split in [false, true] {
+        let harness = Harness::new(Fixture::AheadBehind);
+        let mut write = vec!["commit-graph", "write", "--reachable"];
+        if split {
+            write.push("--split=no-merge");
+        }
+        git_ok(&harness, &write);
+        let args = ["for-each-ref", "--format", TRACK, "refs/heads"];
+        compare_stdio(&harness, &[(&args, Some(Native))]);
+        git_ok(
+            &harness,
+            &["commit", "--allow-empty", "-qm", "not in the graph"],
+        );
+        compare_stdio(&harness, &[(&args, Some(Native))]);
+        if split {
+            git_ok(&harness, &write);
+            compare_stdio(&harness, &[(&args, Some(Native))]);
+        }
+    }
+}
+
+#[test]
+fn tracking_counts_one_exclusive_commit_with_five_thousand_ancestors() {
+    use std::io::Write as _;
+
+    let harness = Harness::new(Fixture::AheadBehind);
+    let mut import = harness
+        .command("git")
+        .args(["fast-import", "--quiet"])
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = import.stdin.take().unwrap();
+    for index in 1..=5000 {
+        write!(
+            stdin,
+            "commit refs/heads/long\ncommitter t <t@t> {index} +0000\ndata 0\n\n"
+        )
+        .unwrap();
+    }
+    drop(stdin);
+    assert!(import.wait().unwrap().success());
+    git_ok(
+        &harness,
+        &["update-ref", "refs/remotes/origin/long", "long~1"],
+    );
+    git_ok(
+        &harness,
+        &["branch", "--set-upstream-to=origin/long", "long"],
+    );
+    let args = ["for-each-ref", "--format", TRACK, "refs/heads/long"];
+    compare_stdio(&harness, &[(&args, Some(Native))]);
+    git_ok(&harness, &["commit-graph", "write", "--reachable"]);
+    compare_stdio(&harness, &[(&args, Some(Native))]);
+}
+
+#[test]
+fn packed_refs_variants_use_the_common_repository_gate() {
+    let harness = Harness::new(Fixture::PackedRefs);
+    let packed = harness.repo.path().join(".git/packed-refs");
+    let original = fs::read_to_string(&packed).unwrap();
+    let [header, first, second, peel]: [&str; 4] =
+        original.lines().collect::<Vec<_>>().try_into().unwrap();
+    let tracking = ["for-each-ref", "--format", TRACK];
+    for (contents, expected) in [
+        (format!("{first}\n{second}\n{peel}\n"), Native),
+        (format!("{header}\n{first}\n{second}\n{peel}\r\n"), Fallback),
+        (format!("# unknown\n{first}\n{second}\n{peel}\n"), Fallback),
+        (format!("{header}\n{first}\n\n{second}\n{peel}\n"), Fallback),
+        (format!("{header}\n{second}\n{peel}\n{first}\n"), Fallback),
+        (format!("{header}\n{first}\n{second}\n{peel} \n"), Fallback),
+    ] {
+        fs::write(&packed, contents).unwrap();
+        compare_stdio(
+            &harness,
+            &[
+                (&tracking, Some(expected)),
+                (&["rev-parse", "HEAD"], Some(expected)),
+                (&["log", "-n", "1", "--format=%H"], Some(expected)),
+            ],
+        );
+    }
 }
 
 const UPSTREAMS: &[(&str, &str, &str, Option<Expect>)] = &[

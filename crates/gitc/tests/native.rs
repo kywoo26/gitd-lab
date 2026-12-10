@@ -67,6 +67,7 @@ const FIXTURES: &[(Fixture, Expect, Expect)] = &[
     (Fixture::SparseIndex, Native, Native),
     (Fixture::Merges, Native, Native),
     (Fixture::PackedRefs, Native, Native),
+    (Fixture::PackedRefsCrlf, Fallback, Fallback),
     (Fixture::LinkedWorktree, Native, Native),
     // HEAD has no commit: git fails with a message.
     (Fixture::Unborn, Fallback, Fallback),

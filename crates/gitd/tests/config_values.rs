@@ -3,8 +3,8 @@
 //! Every key the rules check (`gitd::config_rules::keys`) is set, one at a
 //! time, to each value of a corpus for its kind: the spellings the kind
 //! accepts and near misses (case, leading zeros, bases, units, ranges,
-//! spaces, prefixes, missing and empty values). For each, every form is
-//! sent to `gitd --stdio`. A fallback is always right; an in-process answer
+//! spaces, prefixes, missing and empty values). Each form is sent to
+//! `gitd --stdio` for the keys it checks. An in-process answer
 //! must be what git prints, with nothing on stderr and exit code 0.
 //! A key added to the rules is tried here without a change to this file.
 
@@ -253,31 +253,29 @@ impl Worker {
     }
 
     /// Tries every value of `key`. Returns what was tried and what differed.
-    fn try_key(&mut self, key: &Key) -> (usize, usize, Vec<String>) {
+    fn try_key(&mut self, argv: &[&str], key: &Key) -> (usize, usize, Vec<String>) {
         let (mut tried, mut native, mut wrong) = (0, 0, Vec::new());
         for value in corpus(key.value) {
             self.set(key, value.as_deref());
-            for (_, argv) in form::examples() {
-                tried += 1;
-                let Some(stdout) = self.ask(argv) else {
-                    continue;
-                };
-                native += 1;
-                let git = self.git(argv);
-                if git.status.code() != Some(0) || !git.stderr.is_empty() || git.stdout != stdout {
-                    let place = key
-                        .subsection
-                        .as_ref()
-                        .map_or(String::new(), |s| format!(" \"{s}\""));
-                    wrong.push(format!(
-                        "[{}{place}] {} = {value:?}, git {}: code {:?}, stderr {:?}",
-                        key.section,
-                        key.name,
-                        argv.join(" "),
-                        git.status.code(),
-                        String::from_utf8_lossy(&git.stderr),
-                    ));
-                }
+            tried += 1;
+            let Some(stdout) = self.ask(argv) else {
+                continue;
+            };
+            native += 1;
+            let git = self.git(argv);
+            if git.status.code() != Some(0) || !git.stderr.is_empty() || git.stdout != stdout {
+                let place = key
+                    .subsection
+                    .as_ref()
+                    .map_or(String::new(), |s| format!(" \"{s}\""));
+                wrong.push(format!(
+                    "[{}{place}] {} = {value:?}, git {}: code {:?}, stderr {:?}",
+                    key.section,
+                    key.name,
+                    argv.join(" "),
+                    git.status.code(),
+                    String::from_utf8_lossy(&git.stderr),
+                ));
             }
         }
         (tried, native, wrong)
@@ -298,7 +296,10 @@ impl Drop for Worker {
 )]
 fn every_checked_key_and_value_matches_git_or_falls_back() {
     let start = Instant::now();
-    let keys = keys();
+    let keys: Vec<_> = form::examples()
+        .into_iter()
+        .flat_map(|(form, argv)| keys(&form).into_iter().map(move |key| (argv, key)))
+        .collect();
     assert!(keys.len() > 100, "{} keys", keys.len());
     let workers = std::thread::available_parallelism()
         .map_or(4, usize::from)
@@ -311,8 +312,8 @@ fn every_checked_key_and_value_matches_git_or_falls_back() {
                 scope.spawn(move || {
                     let mut worker = Worker::new();
                     let mut total = (0, 0, Vec::new());
-                    for key in keys {
-                        let (tried, native, wrong) = worker.try_key(key);
+                    for (argv, key) in keys {
+                        let (tried, native, wrong) = worker.try_key(argv, key);
                         total.0 += tried;
                         total.1 += native;
                         total.2.extend(wrong);

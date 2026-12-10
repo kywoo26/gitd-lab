@@ -48,12 +48,18 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
         max_count: 1,
         ending: Ending::Terminator,
     };
-    let (refs, args) = for_each_ref::example();
-    vec![
-        (Form::RevParseHead, &["rev-parse", "HEAD"]),
-        (Form::Log(log), &["log", "-n", "1", "--format=%H"]),
-        (Form::ForEachRef(refs), args),
-    ]
+    let (refs, tracking) = for_each_ref::example();
+    [Form::RevParseHead, Form::Log(log), Form::ForEachRef(refs)]
+        .into_iter()
+        .map(|form| {
+            let argv: &'static [&'static str] = match &form {
+                Form::RevParseHead => &["rev-parse", "HEAD"],
+                Form::Log(_) => &["log", "-n", "1", "--format=%H"],
+                Form::ForEachRef(_) => tracking,
+            };
+            (form, argv)
+        })
+        .collect()
 }
 
 #[cfg(test)]

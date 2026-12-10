@@ -6,6 +6,8 @@
 //! read a key or two of another command's section, those keys are listed
 //! and the rest pass. Sections not listed pass.
 
+use gitd_proto::form::{Atom, Form};
+
 use super::Value::{self, Abbrev, Bool, BoolOr, Color, ColorBool, Date, Int, OneOf, Path, Text};
 use super::{Check, Names, Rule};
 
@@ -348,41 +350,6 @@ pub(super) const RULES: &[Rule] = &[
             ]),
         )]),
     ),
-    rule(
-        "branch",
-        Names::Any,
-        Check::Partial(&[("remote", Text), ("merge", Text), ("pushremote", Text)]),
-    ),
-    rule(
-        "remote",
-        Names::Any,
-        Check::Strict(&[
-            ("pushdefault", Text),
-            ("url", Text),
-            ("pushurl", Text),
-            ("fetch", Text),
-            ("mirror", Bool),
-            ("skipdefaultupdate", Bool),
-            ("skipfetchall", Bool),
-            ("prune", Bool),
-            ("prunetags", Bool),
-            ("tagopt", OneOf(&["--tags", "--no-tags"])),
-            (
-                "followremotehead",
-                OneOf(&["never", "create", "warn", "always"]),
-            ),
-        ]),
-    ),
-    rule(
-        "url",
-        Names::Any,
-        Check::Partial(&[("insteadof", Text), ("pushinsteadof", Text)]),
-    ),
-    rule(
-        "transfer",
-        Names::None,
-        Check::Partial(&[("credentialsinurl", OneOf(&["allow", "warn", "die"]))]),
-    ),
     rule("attr", Names::None, Check::Partial(&[("tree", Text)])),
     rule(
         "sparse",
@@ -429,6 +396,68 @@ pub(super) const RULES: &[Rule] = &[
         Check::Partial(&[("barerepository", OneOf(&["all", "explicit"]))]),
     ),
 ];
+
+// remote.c validates recognized values when expanding upstream atoms. Other
+// remote metadata is ignored. Push mappings are parsed for validity, even
+// though they are never used to resolve the fetch upstream.
+const UPSTREAM_RULES: &[Rule] = &[
+    rule(
+        "branch",
+        Names::Any,
+        Check::Partial(&[("remote", Text), ("merge", Text), ("pushremote", Text)]),
+    ),
+    rule(
+        "remote",
+        Names::Any,
+        Check::Partial(&[
+            ("pushdefault", Text),
+            ("url", Text),
+            ("pushurl", Text),
+            ("push", Text),
+            ("fetch", Text),
+            ("mirror", Bool),
+            ("skipdefaultupdate", Bool),
+            ("skipfetchall", Bool),
+            ("prune", Bool),
+            ("prunetags", Bool),
+            ("tagopt", Text),
+            ("proxy", Text),
+            ("proxyauthmethod", Text),
+            ("vcs", Text),
+            ("receivepack", Text),
+            ("uploadpack", Text),
+            ("serveroption", Text),
+            ("negotiationrestrict", Text),
+            ("negotiationinclude", Text),
+            (
+                "followremotehead",
+                OneOf(&["never", "create", "warn", "always"]),
+            ),
+        ]),
+    ),
+    rule(
+        "url",
+        Names::Any,
+        Check::Partial(&[("insteadof", Text), ("pushinsteadof", Text)]),
+    ),
+    rule(
+        "transfer",
+        Names::None,
+        Check::Partial(&[("credentialsinurl", OneOf(&["allow", "warn", "die"]))]),
+    ),
+];
+
+pub(super) fn rules(form: &Form) -> impl Iterator<Item = &'static Rule> {
+    let log = matches!(form, Form::Log(_));
+    let upstream = matches!(form, Form::ForEachRef(refs) if refs.atoms.contains(&Atom::Track));
+    RULES
+        .iter()
+        .filter(move |rule| match rule.section {
+            "log" | "diff" | "grep" | "format" | "pretty" | "notes" | "mailmap" => log,
+            _ => true,
+        })
+        .chain(UPSTREAM_RULES.iter().filter(move |_| upstream))
+}
 
 const fn rule(section: &'static str, names: Names, check: Check) -> Rule {
     Rule {

@@ -11,6 +11,7 @@ use gix::{
     refs::TargetRef,
 };
 
+mod history;
 mod upstream;
 
 type Refs<'repo> = BTreeMap<String, gix::Reference<'repo>>;
@@ -64,12 +65,13 @@ pub(super) fn answer(form: &ForEachRef, repo: &Repository) -> Option<Vec<u8>> {
         .map(|name| Some((name.as_str(), resolve(&refs, name)?)))
         .collect::<Option<_>>()?;
     upstream::check_remotes(repo)?;
+    let history = history::History::new(repo);
     let mut out = Vec::new();
     for (&name, &id) in &ids {
         if !form.patterns.is_empty() && !form.patterns.iter().any(|p| matches(p, name)) {
             continue;
         }
-        let [short, track, remote, merge] = upstream::fields(repo, &ids, name, id)?;
+        let [short, track, remote, merge] = upstream::fields(repo, &history, &ids, name, id)?;
         for (index, atom) in form.atoms.iter().enumerate() {
             if index != 0 {
                 out.push(0);
