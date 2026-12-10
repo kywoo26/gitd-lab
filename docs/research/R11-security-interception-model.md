@@ -589,21 +589,22 @@ P2로 예측한 작은 git 1회는 다음과 같다(추정 계산). 반복 실�
 
 ### 5.9 사내 측정으로 보정하는 법
 
-사내 PC에서 `gitd-probe`(일반 사용자 권한, `crates/gitd-probe`)를 돌린 결과를 다음처럼 매개변수에 대응시킨다. 같은 프로브를 러너(P1 조건)와 Linux 모사(각 프로파일)에서도 돌려 세 결과를 나란히 놓는다.
+사내 PC에서 `gitd-probe`(일반 사용자 권한, `crates/gitd-probe`)를 돌린 결과를 다음처럼 매개변수에 대응시킨다. 같은 프로브를 러너(P1 조건)와 Linux 모사(각 프로파일)에서도 돌려 세 결과를 나란히 놓는다. 실행 순서와 결과 전달은 [사내 측정 안내](../FIELD-GUIDE.md)를 따른다.
 
 | 프로브 행 | 대응 매개변수 | 계산 |
 |---|---|---|
 | `self` 반복 중앙값(사내) − `self`(Linux P0) − Windows 기본 생성비(러너 기본 상태 `self`) | `proc_sync_us + inject_* + 이미지 적중 × req_fixed_us` | 이미지 수는 사내 PC에서 `tasklist /m`이나 Procmon으로 센다 |
-| `self x4 wall` ÷ `self` | `workers`의 하한 | 4개 동시 실행이 4배에 가까우면 직렬화(작업자 1)에 가깝다 |
+| `self x4 wall/child`, `self x8 wall/child` ÷ `self x1 wall/child` | `workers`의 하한 추정 | 건당 시간이 순차 실행에 가까우면 직렬화에 가깝고, 동시 실행 수에 반비례하면 병렬화에 가깝다 |
 | `copied exe` 첫 회 − 이후 | `image_fixed_us + exe 크기/scan_mbps + untrusted_image_ms` | 크기를 바꾼 사본 여러 개로 회귀하면 항을 나눌 수 있다(프로브 확장 필요) |
 | `changed exe` 첫 회 | 위와 같음(신원이 바뀜) | 캐시 무효화가 내용 기준인지 확인 |
 | `create/write/close` | `req_fixed_us + scan_fixed_us + 크기/scan_mbps`(`on_close`일 때) | `open/read/close`와 비교해 `write_scan` 시점을 판정 |
-| `open/read/close`(쓰기 뒤) | 적중이면 `req_fixed_us + drm_open_us` | 첫 열기가 비싸면 `on_next_open` |
+| 크기별 `first open`과 `second open` | 적중이면 `req_fixed_us + drm_open_us` | 쓰고 닫은 직후 첫 열기와 둘째 열기의 차이를 비교한다. 차이가 파일 크기에 따라 늘면 `on_next_open`의 크기 항을 추정한다 |
+| `IPC connect + verify`, `IPC new verified round trip`, `IPC reused round trip` | `pipe_us` | 새 연결의 왕복에서 재사용 왕복을 뺀 값과 연결·신원 확인 단독 행을 대조한다 |
 | `stat`, `enumerate directory` | `stat_us` | 0에 가까우면 기본 0 유지 |
 | `lock/write/rename` | 위 쓰기 비용 + `rename_us` | rename만 따로 비싸면 `rename_us`를 쓴다 |
 | `pwsh` | P2 전체 점검용 | 모사에는 pwsh가 없으므로 정합성 점검만 한다 |
 
-- 이 대응에는 프로브 확장이 필요하다. 크기가 다른 사본, 쓰기 직후의 첫 열기와 두 번째 열기의 분리가 그것이다. 별도 이슈로 낸다.
+- `gitd-probe calibrate`는 1 KiB부터 64 MiB까지 새 데이터 파일을 재고, `ab`는 실제 Git 요청의 출력 일치와 방식별 벽시계를 비교한다. `copied exe`의 크기 회귀에는 크기가 다른 실행 파일이 더 필요하다.
 - 사내 PC에서 성능 분석기를 쓸 수 있으면(Defender가 주 백신일 때만, 관리자 권한) §6.2 절차로 바로 나눌 수 있다. 서드파티 제품이면 xperf `minifilterdelay`나 Procmon의 Duration 열을 쓴다(R4 §1.1).
 
 ### 5.10 상수 지연(v1)과 무엇이 달라지나: 예측
