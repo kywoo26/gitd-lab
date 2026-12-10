@@ -1,0 +1,24 @@
+name: defender-calibration
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [39-defender-calibration]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Probe
+        shell: pwsh
+        run: ./bench/windows/probe.ps1 -Out out/probe
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: probe
+          path: out/
