@@ -88,14 +88,16 @@ UTF-8 JSON 객체 한 줄이고 LF(`\n`)로 끝난다. LF를 포함한 줄 전�
 
 ### 환경 일치 확인 (`env`)
 
-데몬은 처음 띄운 호출자의 환경으로 살고, 직접 처리할 때 그 환경으로 설정을 읽는다. 그래서 환경이 다른 호출자에게 직접 답하면 안 된다. 클라이언트는 아래 변수 가운데 **설정돼 있는 것을 모두**(빈 값 포함) `env`에 싣는다. 데몬은 자기 프로세스의 같은 목록과 비교해, 변수 하나라도 있고 없음이나 값이 다르면 fallback으로 답한다.
+데몬은 처음 띄운 호출자의 환경으로 살고, 직접 처리할 때 그 환경으로 설정을 읽는다. 클라이언트는 아래 변수 가운데 **설정돼 있는 것을 모두**(빈 값 포함) `env`에 싣는다. 데몬은 자기 프로세스의 같은 목록과 비교해, 아래 예외 외에 변수의 있고 없음이나 값이 다르면 fallback으로 답한다.
 
 - 이름 전체로: `HOME`, `XDG_CONFIG_HOME`, `USERPROFILE`, `HOMEDRIVE`, `HOMEPATH`, `TZ`, `LANG`, `LANGUAGE`
 - 이 접두사로 시작하는 모든 변수: `GIT_`, `LC_`
 - Windows에서는 이름을 대문자로 바꿔 싣는다(Windows의 환경 변수 이름은 대소문자를 가리지 않는다). 다른 플랫폼에서는 그대로 싣는다.
 - 목록에 드는 변수의 이름이나 값이 UTF-8이 아니면 `env`를 만들 수 없다. 그 호출은 보내지 않는다.
 
-같아도 데몬이 직접 처리하지 않는 경우가 있다. 직접 처리하는 엔진이 git과 같게 따르지 못하는 `GIT_*` 변수(예: `GIT_CONFIG_PARAMETERS`, `GIT_TRACE`, 저장소 위치 변수)가 있거나, 설정 파일 위치를 정하는 변수(`GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM`, `HOME`, `XDG_CONFIG_HOME`, `USERPROFILE`)가 상대 경로나 빈 값이거나, `GIT_CONFIG_NOSYSTEM`이 `0`, `1`, `true`, `false`가 아니거나, Windows에서 `HOME` 없이 `HOMEDRIVE`+`HOMEPATH`와 `USERPROFILE`이 정확히 같은 문자열이 아니면 데몬은 fallback으로 답한다. 상대 경로는 같은 문자열이어도 호출자와 데몬의 작업 디렉터리에 따라 다른 파일이기 때문이다. 이 판정은 데몬 구현에 있고(`gitd`의 `native::environment`) 클라이언트는 몰라도 된다.
+로컬 읽기에서는 `GIT_ASKPASS`, `GIT_TERMINAL_PROMPT`, `GIT_SSH`, `GIT_SSH_COMMAND`, `GIT_SSH_VARIANT`가 한쪽에만 있거나 값이 달라도 직접 처리할 수 있다. Git 2.44와 2.56에서 이 변수들은 프롬프트 입력이 필요하거나 SSH 연결을 만들 때 읽는다. 누락 객체를 가져올 수 있는 partial clone에서의 객체 읽기는 fallback한다. 이 예외는 데몬이 판정하며 클라이언트는 변수와 값을 그대로 싣는다.
+
+값이 같아도 데몬이 직접 처리하지 않는 경우가 있다. 직접 처리하는 엔진이 git과 같게 따르지 못하는 `GIT_*` 변수(예: `GIT_CONFIG_PARAMETERS`, `GIT_TRACE`, 저장소 위치 변수)가 있거나, 설정 파일 위치를 정하는 변수(`GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM`, `HOME`, `XDG_CONFIG_HOME`, `USERPROFILE`)가 상대 경로나 빈 값이거나, `GIT_CONFIG_NOSYSTEM`이 `0`, `1`, `true`, `false`가 아니거나, Windows에서 `HOME` 없이 `HOMEDRIVE`+`HOMEPATH`와 `USERPROFILE`이 정확히 같은 문자열이 아니면 데몬은 fallback으로 답한다. 상대 경로는 같은 문자열이어도 호출자와 데몬의 작업 디렉터리에 따라 다른 파일이기 때문이다. 이 판정은 데몬 구현에 있고(`gitd`의 `native::environment`) 클라이언트는 몰라도 된다.
 
 - **LF가 와야 요청이다.** 데몬은 LF를 받기 전에는 아무것도 실행하지 않는다. LF 없이 연결이 끝나면 클라이언트가 중간에 끊긴 것으로 보고 응답 없이 연결을 닫는다.
 - **상한을 넘는 줄.** 1 MiB 안에 LF가 없으면 데몬은 `bad-request` 오류 프레임으로 답하고 연결을 닫는다. 클라이언트는 그런 요청을 만들었으면 보내지 않고 진짜 git을 실행한다(1절).

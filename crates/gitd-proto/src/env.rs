@@ -1,6 +1,6 @@
 //! The part of the caller's environment that can change what git prints.
-//! A client sends it with each request; the daemon answers in-process only
-//! when its own is the same, because it answers with its own environment.
+//! A client sends it with each request; the daemon checks that the variables
+//! relevant to the in-process answer match its own environment.
 //! The list is in `docs/PROTOCOL.md`, section 3.
 
 use std::collections::BTreeMap;

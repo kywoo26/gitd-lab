@@ -1,10 +1,12 @@
 //! Whether gix read the same configuration files as git, in the same order,
 //! and git read them without a word on stderr.
 //!
-//! Three places where they part:
+//! Places where they part:
 //!
 //! - include sections: git takes `[Include]` and `[includeif "…"]` in any
 //!   case, gix only `include` and `includeIf` as spelled;
+//! - mixed subsection syntax: git reads `[remote.origin "sub"]` as the
+//!   subsection `origin.sub` of `remote`; gix keeps `remote.origin` apart;
 //! - the system and global files: git reads each it is given, gix skips a
 //!   path it has read already (`GIT_CONFIG_SYSTEM=$HOME/.gitconfig`);
 //! - files that exist but cannot be read (a directory, no permission, a
@@ -29,7 +31,7 @@ pub(super) fn read_as_git(repo: &gix::Repository) -> bool {
     let config = repo.config_snapshot();
     let sections: Vec<SectionRef<'_>> = config.plumbing().sections().collect();
     let worktree_config = config.boolean("extensions.worktreeConfig").unwrap_or(false);
-    sections.iter().all(include_spelled_for_gix)
+    sections.iter().all(section_spelled_for_gix)
         && gitdir_conditions_agree(repo, &sections)
         && base_files_distinct()
         && base_files().iter().all(|path| readable_or_missing(path))
@@ -112,12 +114,13 @@ pub(super) fn includes_more_than_one(section: &SectionRef<'_>) -> bool {
     includes && section.values("path").len() > 1
 }
 
-/// A section git includes from is one gix includes from too.
-fn include_spelled_for_gix(section: &SectionRef<'_>) -> bool {
+/// A section has the same name and include behavior in git and gix.
+fn section_spelled_for_gix(section: &SectionRef<'_>) -> bool {
     let name = section.header().name();
     let differs =
         |spelled: &str| name.eq_ignore_ascii_case(spelled.as_bytes()) && name != spelled.as_bytes();
-    !differs("include") && !differs("includeIf")
+    // For legacy [section.subsection], gix already splits off the dot.
+    !name.contains(&b'.') && !differs("include") && !differs("includeIf")
 }
 
 fn env(name: &str) -> Option<std::ffi::OsString> {
@@ -203,19 +206,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn include_sections_in_another_case_are_not_for_gix() {
-        let text = "[include]\n\tpath = a\n[includeIf \"onbranch:x\"]\n\tpath = b\n[o]\n\tk = v\n";
+    fn section_names_and_includes_must_agree() {
+        let text = "[include]\n\tpath = a\n[includeIf \"onbranch:x\"]\n\tpath = b\n[remote.origin.sub]\n[remote \"origin.sub\"]\n";
         let file = gix::config::File::try_from(text).unwrap();
-        assert!(file.sections().all(|s| include_spelled_for_gix(&s)));
+        assert!(file.sections().all(|s| section_spelled_for_gix(&s)));
         for text in [
             "[Include]\n",
             "[INCLUDE]\n",
             "[includeif \"onbranch:x\"]\n",
             "[IncludeIf \"x\"]\n",
+            "[remote.origin \"sub\"]\n",
         ] {
             let file = gix::config::File::try_from(text).unwrap();
             assert!(
-                !file.sections().all(|s| include_spelled_for_gix(&s)),
+                !file.sections().all(|s| section_spelled_for_gix(&s)),
                 "{text}"
             );
         }
