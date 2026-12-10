@@ -378,6 +378,17 @@ jobs:
               cat out/rust/summary.md >> "$GITHUB_STEP_SUMMARY"
               ;;
           esac
+          # Hosted VMs differ substantially in git status and filesystem cost.
+          # Pair each calibrated profile with controls on its own runner.
+          case "$CONDITION" in
+            p1|p1b|p2)
+              target/release/gitd-bench --repo .scratch/cargo --variants a0 --out out/baseline/rust
+              target/release/gitd-bench --repo .scratch/cargo --variants a0 --out out/baseline/p0x \
+                --profile bench/profiles/p0x.toml --preload "$preload"
+              node bench/node/replay.mjs --repo .scratch/cargo --calls bench/node/calls-agent-loop.json \
+                --gitd "$PWD/target/release/gitd" --git "$(command -v git)" --sessions 3 --out out/baseline/node
+              ;;
+          esac
           for concurrency in 1 4 8; do
             out="out/node-$concurrency"
             node bench/node/replay.mjs --repo .scratch/cargo --calls bench/node/calls-agent-loop.json \
@@ -387,7 +398,11 @@ jobs:
             cat "$out/summary.md" >> "$GITHUB_STEP_SUMMARY"
           done
           case "$CONDITION" in
-            p0|p1|p2) node bench/node/sim-experiments.mjs .scratch/cargo "$CONDITION" out/experiments ;;
+            p0) node bench/node/sim-experiments.mjs .scratch/cargo p0 out/experiments ;;
+            p1|p2)
+              node bench/node/sim-experiments.mjs .scratch/cargo p0 out/baseline/experiments
+              node bench/node/sim-experiments.mjs .scratch/cargo "$CONDITION" out/experiments
+              ;;
           esac
       - uses: actions/upload-artifact@v7
         if: always()
