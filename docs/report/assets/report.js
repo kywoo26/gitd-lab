@@ -131,7 +131,7 @@
         rows: rows.map(row => ({
           label: MODES[row.mode] ?? row.mode, code: false,
           sub: (({ native, fallback, git }) => `직접 ${native} · 넘김 ${fallback} · git ${git}`)(perSession(row)),
-          values: { ms: row.session_ms.median },
+          values: { ms: (row.session_ms?.median ?? null) },
         })),
       });
     },
@@ -164,7 +164,7 @@
           key: mode, label: MODES[mode],
           values: delays.map(delay => {
             const hit = rows.find(row => row.subject.mode === mode && row.delay_ms === delay);
-            return hit ? hit.ms.median / 1000 : null;
+            return (hit?.ms?.median ?? null) === null ? null : hit.ms.median / 1000;
           }),
         })),
       });
@@ -180,7 +180,7 @@
         rows: profiles.map(id => ({
           label: PROFILE_NAMES[id] ?? id, code: false,
           values: Object.fromEntries(modes.map(mode => [mode,
-            rows.find(row => profileId(row.profile) === id && row.subject.mode === mode)?.ms.median ?? null])),
+            rows.find(row => profileId(row.profile) === id && row.subject.mode === mode)?.ms?.median ?? null])),
         })),
       });
     },
@@ -203,7 +203,7 @@
           values: Object.fromEntries(series.map(item => {
             const hit = rows.find(row => row.concurrency === level && (item.key === 'C0'
               ? row.mode === 'C0' : row.mode === 'C2' && `C2-${row.helpers}` === item.key));
-            return [item.key, hit?.session_ms.median ?? null];
+            return [item.key, hit?.session_ms?.median ?? null];
           })),
         })),
       });
@@ -259,7 +259,7 @@
       const match = row => row.os === os && String(row.defender ?? 'none') === defender && row.repo === repo;
       let value = null;
       if (kind === 'form') value = median(forms.find(row => match(row) && row.form === name)?.variants[key]);
-      if (kind === 'session') value = sequential(sessions.filter(match)).find(row => row.mode === name)?.session_ms.median ?? null;
+      if (kind === 'session') value = sequential(sessions.filter(match)).find(row => row.mode === name)?.session_ms?.median ?? null;
       if (kind === 'procs') {
         const audit = sessionProcs(os, name, defender === 'none' ? null : defender, repo);
         value = audit ? audit.total * (48 / (audit.n_calls ?? 48)) : null;
@@ -270,7 +270,7 @@
     for (const node of document.querySelectorAll('[data-sim]')) {
       const hit = simulator.find(row => row.model === 'v1' && row.delay_ms === 1000 && row.subject.kind === 'session'
         && row.subject.calls === 'read-loop' && row.subject.mode === node.dataset.sim);
-      node.textContent = num(hit ? hit.ms.median / 1000 : null);
+      node.textContent = num((hit?.ms?.median ?? null) === null ? null : hit.ms.median / 1000);
     }
   }
 
@@ -288,10 +288,11 @@
         const row = base.find(item => item.mode === mode);
         // 프로세스 수는 호출 48건짜리 세션 하나로 맞춘다. conhost도 프로세스 하나로 센다.
         const audit = sessionProcs('windows', mode, 'off', 'cargo');
-        if (!row || !audit) continue;
+        const measured = row?.session_ms?.median ?? null;
+        if (measured === null || !audit) continue;
         const spawned = audit.total * (48 / (audit.n_calls ?? 48));
         const tr = document.createElement('tr');
-        const cells = [MODES[mode], num(spawned, true), num(row.session_ms.median, true), num((row.session_ms.median + spawned * tax) / 1000)];
+        const cells = [MODES[mode], num(spawned, true), num(measured, true), num((measured + spawned * tax) / 1000)];
         cells.forEach((text, i) => { const td = document.createElement('td'); if (i) td.className = 'num'; td.textContent = text; tr.append(td); });
         out.append(tr);
       }
