@@ -19,7 +19,7 @@ export function modes(gits, { allowUnverifiedPipe = false } = {}) {
   ];
 }
 
-export async function withMode({ git, connect }, { gitd, env }, replay) {
+export async function withMode({ git, connect }, { gitd, env, profile }, replay) {
   if (!connect) return replay((args, cwd) => runGit(args, { cwd, env, git }));
 
   // The client runs a git other than `git` itself and never sends it to the
@@ -37,7 +37,7 @@ export async function withMode({ git, connect }, { gitd, env }, replay) {
     if (socket) {
       await mkdir('.scratch', { recursive: true });
       endpoint = await mkdtemp(resolve('.scratch/n-'));
-      env = { ...env, GITD_IDLE_MS: '10000', GITD_SOCKET: resolve(endpoint, 's') };
+      env = { ...env, GITD_IDLE_MS: profile ? '1000' : '10000', GITD_SOCKET: resolve(endpoint, 's') };
     }
     const unsafeBenchUnverifiedPipe = connect === connectUnverifiedPipe;
     client = createClient({ env, gitd,
@@ -47,7 +47,7 @@ export async function withMode({ git, connect }, { gitd, env }, replay) {
     client?.close();
     for (const { child, closed } of children) {
       child.ref();
-      if (connect !== connectStdio) child.kill();
+      if (connect !== connectStdio && !profile) child.kill();
       await closed;
     }
     if (endpoint) await rm(endpoint, { recursive: true, force: true });
