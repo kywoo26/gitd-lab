@@ -17,7 +17,8 @@ const MAX_FILE: u64 = 100 * 1024 * 1024;
 /// Whether git opens every ignore file of a walk without a warning
 /// (`dir.c`, `add_patterns`): each `.gitignore` among `walked`, the paths of
 /// the index and what the walk found beside them, has to be a file that can
-/// be read, since git does not follow a link there, or be gone. So do the
+/// be read, or be gone. git does not follow a link there, and whether it
+/// can open a directory of that name depends on the system. So do the
 /// repository's and the user's exclude files, links followed.
 pub(super) fn ignore_files_quiet(
     repo: &gix::Repository,
@@ -25,10 +26,18 @@ pub(super) fn ignore_files_quiet(
 ) -> Option<()> {
     let workdir = repo.workdir()?;
     for path in walked {
+        // The name may be that of a directory above what was found.
         let path = path.as_ref().as_bstr();
-        if path == ".gitignore" || path.ends_with(b"/.gitignore") {
-            let file = workdir.join(gix::path::from_bstr(path).ok()?);
-            readable(&file, false)?;
+        let mut from = 0;
+        while let Some(at) = path[from..].find(b".gitignore") {
+            let (start, end) = (from + at, from + at + b".gitignore".len());
+            let whole = (start == 0 || path[start - 1] == b'/')
+                && matches!(path.get(end), None | Some(b'/'));
+            if whole {
+                let file = workdir.join(gix::path::from_bstr(path[..end].as_bstr()).ok()?);
+                readable(&file, false)?;
+            }
+            from = end;
         }
     }
     readable(&repo.common_dir().join("info/exclude"), true)?;

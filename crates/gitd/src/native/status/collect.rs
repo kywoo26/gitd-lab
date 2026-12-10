@@ -103,7 +103,8 @@ pub(super) fn changes(
     let mut tracked = super::staged::staged(repo, &head_tree, &index, copies)?;
 
     let every_file = gix::dir::walk::EmissionMode::Matching;
-    // Ignored names are asked for to learn of ignore files among them.
+    // Ignored names and empty directories are asked for to learn of
+    // ignore files among them.
     let dirwalk = if untracked == Untracked::No {
         None
     } else {
@@ -111,7 +112,8 @@ pub(super) fn changes(
         Some(
             options
                 .emit_untracked(every_file)
-                .emit_ignored(Some(every_file)),
+                .emit_ignored(Some(every_file))
+                .emit_empty_directories(true),
         )
     };
     let mut seen = Seen {
@@ -174,7 +176,8 @@ struct Seen {
     changed: Vec<(BString, Mode, gix::ObjectId, Worktree)>,
     /// Files, and repositories with a `/` at the end.
     untracked: Vec<BString>,
-    /// What the ignore rules hide, a directory as one name.
+    /// What git does not list: what the ignore rules hide, a directory as
+    /// one name, and directories without a file.
     ignored: Vec<BString>,
     /// Paths whose content was read and converted for the comparison.
     read: Vec<(BString, Mode)>,
@@ -253,7 +256,9 @@ impl Seen {
         match (entry.status, entry.disk_kind) {
             (Status::Untracked, Some(Kind::File | Kind::Symlink)) => {}
             (Status::Untracked, Some(Kind::Repository)) => path.push(b'/'),
-            (Status::Ignored(_), _) => return self.ignored.push(path),
+            (Status::Ignored(_), _) | (Status::Untracked, Some(Kind::Directory)) => {
+                return self.ignored.push(path);
+            }
             _ => {
                 self.refused = true;
                 return;
