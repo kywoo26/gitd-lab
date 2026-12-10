@@ -79,7 +79,7 @@ def native(name, args, expected, **env):
 
 files = run(git, ["ls-files", "-z"]).stdout.count(b"\0")
 config = {key: run(git, ["config", "--get", f"core.{key}"]).stdout.decode().strip()
-          for key in ("fscache", "autocrlf", "safecrlf", "preloadindex")}
+          for key in ("fscache", "autocrlf", "safecrlf", "preloadindex", "symlinks")}
 report = {"entries": files, "cpus": os.cpu_count(), "start_config": config}
 local_cache = run(git, ["config", "--local", "--get", "core.fscache"]).stdout.strip()
 for args, name in ((["rev-parse", "HEAD"], "rev-parse"), (diff, "diff"), (status, "status")):

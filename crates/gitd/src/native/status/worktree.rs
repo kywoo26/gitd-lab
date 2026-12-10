@@ -226,7 +226,12 @@ impl Seen {
         }
         let state = match status {
             EntryStatus::NeedsUpdate(now) => {
-                self.stale |= !now.matches(&entry.stat, self.stat);
+                let stale = !now.matches(&entry.stat, self.stat);
+                #[cfg(feature = "status-profile")]
+                if stale && !self.stale {
+                    gix::trace::info!(?path, mode = ?entry.mode, indexed = ?entry.stat, observed = ?now);
+                }
+                self.stale |= stale;
                 self.read.push((path.to_owned(), entry.mode));
                 return;
             }
