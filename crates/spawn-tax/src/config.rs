@@ -48,6 +48,25 @@ pub(crate) fn set_proc_config(cfg: ProcConfig) {
 }
 
 #[cfg(not(test))]
+pub(crate) fn write_scan() -> WriteScan {
+    match WRITE_SCAN.load(Ordering::Acquire) {
+        1 => WriteScan::OnNextOpen,
+        2 => WriteScan::Off,
+        _ => WriteScan::OnClose,
+    }
+}
+
+#[cfg(not(test))]
+pub(crate) fn stat_us() -> u64 {
+    STAT_US.load(Ordering::Acquire)
+}
+
+#[cfg(not(test))]
+pub(crate) fn rename_us() -> u64 {
+    RENAME_US.load(Ordering::Acquire)
+}
+
+#[cfg(not(test))]
 pub(crate) struct StartupConfig {
     pub(crate) proc_ms: u64,
     pub(crate) jitter_pct: u64,

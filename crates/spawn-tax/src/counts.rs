@@ -31,8 +31,20 @@ mod imp {
         OPEN.fetch_add(1, Ordering::Relaxed);
     }
 
+    pub(crate) fn inc_close() {
+        CLOSE.fetch_add(1, Ordering::Relaxed);
+    }
+
     pub(crate) fn inc_stat() {
         STAT.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub(crate) fn inc_rename() {
+        RENAME.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub(crate) fn inc_pipe() {
+        PIPE.fetch_add(1, Ordering::Relaxed);
     }
 
     pub(crate) fn inc_agent_unavailable() {
@@ -86,5 +98,6 @@ mod imp {
 
 #[cfg(not(test))]
 pub(crate) use imp::{
-    bye_counts, inc_agent_unavailable, inc_open, inc_stat, open, record_response, snapshot, stat,
+    bye_counts, inc_agent_unavailable, inc_close, inc_open, inc_pipe, inc_rename, inc_stat, open,
+    record_response, snapshot, stat,
 };

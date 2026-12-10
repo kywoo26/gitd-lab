@@ -214,14 +214,20 @@ pub(crate) unsafe fn statx_path(
     Some(statx_to_file_stat(&stx))
 }
 
+pub(crate) fn statx_fd(fd: c_int) -> Option<FileStat> {
+    // SAFETY: c"" is a static NUL-terminated string and AT_EMPTY_PATH inspects fd directly.
+    unsafe { statx_path(fd, c"".as_ptr(), libc::AT_EMPTY_PATH) }
+}
+
 #[cfg(test)]
 mod tests {
     use std::ffi::CString;
-    use std::fs;
+    use std::fs::{self, File};
+    use std::os::fd::AsRawFd as _;
     use std::os::linux::fs::MetadataExt as _;
     use std::os::unix::ffi::OsStrExt as _;
 
-    use super::statx_path;
+    use super::{statx_fd, statx_path};
 
     #[test]
     fn statx_path_matches_std_metadata_and_distinguishes_regular_files() {
@@ -250,5 +256,10 @@ mod tests {
             unsafe { statx_path(libc::AT_FDCWD, c"/nonexistent-spawn-tax-path".as_ptr(), 0) }
                 .is_none()
         );
+
+        let file = File::open(&exe).unwrap();
+        let fd_st = statx_fd(file.as_raw_fd()).unwrap();
+        assert_eq!(fd_st.is_reg, st.is_reg);
+        assert_eq!(fd_st.id, st.id);
     }
 }
