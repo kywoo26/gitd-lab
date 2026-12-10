@@ -2,6 +2,11 @@ name: bench
 
 on:
   workflow_dispatch:
+    inputs:
+      simulator_only:
+        type: boolean
+        description: Run only the simulator conditions
+        default: false
   push:
     branches: [main]
     paths: ["crates/**", "bench/**", "clients/**"]
@@ -15,6 +20,7 @@ env:
 
 jobs:
   bench:
+    if: inputs.simulator_only != true
     strategy:
       fail-fast: false
       matrix:
@@ -167,6 +173,7 @@ jobs:
 
   # Node replay (C0, C0w, C1, C2): the same call sequence in one Node process.
   node-ubuntu:
+    if: inputs.simulator_only != true
     name: node-ubuntu (${{ matrix.cond }})
     strategy:
       fail-fast: false
@@ -220,6 +227,7 @@ jobs:
           if-no-files-found: warn
 
   node-windows:
+    if: inputs.simulator_only != true
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -316,7 +324,7 @@ jobs:
 
   node-summary:
     needs: [node-ubuntu, node-windows]
-    if: always()
+    if: always() && inputs.simulator_only != true
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -354,6 +362,7 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           target-sha: ${{ env.TARGET_REPO_SHA }}
+          checkout-status: ${{ matrix.condition == 'p0' }}
       - name: Simulator measurements
         shell: bash
         env:

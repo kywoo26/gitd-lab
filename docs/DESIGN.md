@@ -121,7 +121,7 @@ Windows의 Node는 파이프 서버 신원을 확인할 수 없어 [공유 데�
 - 쓰기(넘김): `add` + `commit`(hook 유무), `stash` 왕복, 로컬 미러 `fetch`와 `pull`
 - 합성: 개발 루프(status → diff → add → commit → status), 에이전트 루프(읽기 명령 반복)
 
-수치는 진짜 git과 출력이 일치할 때만 유효하다.
+수치는 진짜 git과 출력이 일치할 때만 유효하다. 대상 저장소는 측정 전에 index를 정착시키고 정착 여부를 기록한다.
 
 ## crate
 

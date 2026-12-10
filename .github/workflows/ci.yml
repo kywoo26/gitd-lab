@@ -31,5 +31,24 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 'lts/*'
-      - run: cargo build -p gitd
+      - run: cargo build -p gitd -p gitc -p gitd-probe
       - run: node --test clients/node/client.test.mjs bench/node/replay.test.mjs
+      - name: Check out cargo for the probe A/B check
+        uses: actions/checkout@v7
+        with:
+          repository: rust-lang/cargo
+          ref: 63f1979ed782bd3b910ea8c9488db8ff1d472b59
+          path: .scratch/cargo
+          fetch-depth: 50
+          persist-credentials: false
+      - name: Verify probe A/B against a settled checkout
+        shell: bash
+        run: |
+          git -C .scratch/cargo remote set-url --push origin DISABLED_no_push
+          py=python3
+          ext=
+          if [ "$RUNNER_OS" = Windows ]; then py=python; ext=.exe; fi
+          "$py" bench/prepare-repo.py .scratch/cargo .scratch/repo-preparation.json
+          mkdir -p .scratch/probe
+          "target/debug/gitd-probe$ext" ab --repo .scratch/cargo --dir .scratch/probe --out .scratch/probe-ab.json \
+            --gitd "$PWD/target/debug/gitd$ext" --gitc "$PWD/target/debug/gitc$ext"
