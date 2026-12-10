@@ -89,14 +89,15 @@ Add-Summary $md
 Require-Level 'L1'
 $rec = [ordered]@{}
 $etl = Join-Path $tmp 'mp.etl'
-$job = Start-Recorder $etl 40
+$job = Start-Recorder $etl 50
 Start-Sleep -Seconds 8
 for ($i = 0; $i -lt 4; $i++) { foreach ($cmd in 'rev-parse', 'log', 'status') { foreach ($v in $variants) { [void](Invoke-Git $cmd $v) } } }
+for ($i = 0; $i -lt 2; $i++) { foreach ($v in $variants) { [void](Invoke-Git 'submodule' $v) } }
 $r = Stop-Recorder $job $etl "$Out/e1-report.json"
 $rec.recorder = $r
 if ($r.ok) {
   $rec.scans = Get-ScanSummary "$Out/e1-report.json" '*trace.json'
-  $md2 = "### E1 recorded pass (L1, 4 rounds x 3 cmds x 3 variants): scans of the trace file`n`nrows matching trace.json: $($rec.scans.path_match.n) $(($rec.scans.path_match.by_reason | ForEach-Object { "$($_.reason) n=$($_.n) median=$($_.median_ms) ms" }) -join '; ')"
+  $md2 = "### E1 recorded pass (L1, 4 rounds x 3 cmds x 3 variants, plus 2 rounds of submodule status): scans of the trace file`n`nrows matching trace.json: $($rec.scans.path_match.n) $(($rec.scans.path_match.by_reason | ForEach-Object { "$($_.reason) n=$($_.n) median=$($_.median_ms) ms" }) -join '; ')"
 } else { $md2 = "### E1 recorded pass`n`nNot measured: $($r.error)" }
 Add-Summary $md2
 Save-Json $rec "$Out/e1-recorded.json"
