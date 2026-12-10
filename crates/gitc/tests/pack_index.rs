@@ -196,3 +196,53 @@ fn diff_reads_pack_indexes_when_attributes_come_from_the_index() {
     .unwrap();
     h.assert(argv, Fallback);
 }
+
+#[test]
+fn worktree_diff_and_status_open_pack_indexes_when_needed() {
+    const DIFF: &[&str] = &["diff", "--name-status", "-z", "--diff-filter=ADMR", "--"];
+    let forms: &[(&[&str], Expect, Expect)] = &[
+        (DIFF, Native, Fallback),
+        (&["status", "--porcelain=v2"], Fallback, Fallback),
+        (&["status", "--porcelain=v2", "-b"], Fallback, Fallback),
+        (&["status", "--porcelain=v2", "-z"], Fallback, Fallback),
+        (&["status", "-z"], Fallback, Fallback),
+    ];
+    for damaged_midx in [true, false] {
+        let mut h = Harness::new(Fixture::Clean);
+        git(&h, &["config", "core.autocrlf", "false"]);
+        git(&h, &["gc"]);
+        git(&h, &["update-index", "--really-refresh"]);
+        let pack = h.repo.path().join(".git/objects/pack");
+        let damaged = if damaged_midx {
+            pack.join("multi-pack-index")
+        } else {
+            let idx = fs::read_dir(pack)
+                .unwrap()
+                .find_map(|entry| {
+                    let path = entry.unwrap().path();
+                    path.extension()
+                        .is_some_and(|ext| ext == "idx")
+                        .then_some(path)
+                })
+                .unwrap();
+            fs::rename(&idx, idx.with_extension("saved")).unwrap();
+            idx
+        };
+        fs::write(&damaged, b"bad").unwrap();
+        for (name, content) in [
+            ("clean", None),
+            ("same size", Some("modified\n")),
+            ("changed size", Some("more content\n")),
+        ] {
+            h.name = format!("{} {name}", damaged.display());
+            if let Some(content) = content {
+                fs::write(h.repo.path().join("tracked.txt"), content).unwrap();
+            }
+            for &(argv, clean, modified) in forms {
+                h.assert(argv, if content.is_some() { modified } else { clean });
+            }
+        }
+        git(&h, &["config", "diff.autoRefreshIndex", "false"]);
+        h.assert(DIFF, Native);
+    }
+}

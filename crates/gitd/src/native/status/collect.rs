@@ -102,6 +102,19 @@ pub(super) fn changes(
 pub(in crate::native) fn unstaged(repo: &gix::Repository) -> Option<Vec<(BString, u8)>> {
     let index = plain_index(repo)?;
     let seen = compared(repo, &index, Untracked::No, Compare::Content, true)?;
+    // diff_filespec_check_stat_unmatch reads the indexed size even for
+    // name-status, when both sides exist and the mode is the same.
+    if repo
+        .config_snapshot()
+        .boolean("diff.autoRefreshIndex")
+        .unwrap_or(true)
+        && seen
+            .changed
+            .iter()
+            .any(|(_, mode, _, state)| *state == Worktree::Changed(*mode))
+    {
+        super::super::pack_index::check(repo)?;
+    }
     let mut changed: Vec<(BString, u8)> = seen
         .changed
         .into_iter()
