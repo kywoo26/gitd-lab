@@ -52,7 +52,9 @@ jobs:
           git apply --directory=.scratch/deps bench/status-sharing.patch
           cfg=(--config 'patch.crates-io.gix-dir.path=".scratch/deps/gix-dir-0.33.0"' --config 'patch.crates-io.gix-status.path=".scratch/deps/gix-status-0.38.0"')
           cargo build --offline --release -p gitd-bench --example status-profile --features status-profile "${cfg[@]}"
-          python bench/prepare-repo.py .scratch/git out/git-preparation.json
+          cargo build --locked --offline --release -p gitd "${cfg[@]}"
+          python bench/status-sharing-fixture.py prepare
+          python bench/prepare-repo.py .scratch/sharing-fixture out/fixture-preparation.json
       - name: Run paired profiles in both protection states
         run: |
           $env:PATH = "$(Split-Path $env:GITD_BENCH_GIT);$env:PATH"
@@ -71,7 +73,7 @@ jobs:
               "Defender real-time protection: $active; path exclusions: $remaining"
               if (!$active -or $remaining) { throw 'Defender did not re-enable without exclusions' }
             }
-            foreach ($repo in 'cargo', 'git') {
+            foreach ($repo in 'sharing-fixture') {
               if (Test-Path .scratch/status-profile-before.exe) {
                 python bench/status-profile.py ".scratch/$repo" .scratch/status-profile-before.exe "out/before/$condition/$repo"
                 if ($LASTEXITCODE) { throw "Baseline profile failed for $condition/$repo" }
@@ -80,10 +82,8 @@ jobs:
               if ($LASTEXITCODE) { throw "Profile failed for $condition/$repo" }
             }
           }
-      - name: Check shared enumeration against Git across worktree state changes
-        shell: bash
-        run: |
-          cargo test --locked -p gitd --test status_states --config 'patch.crates-io.gix-dir.path=".scratch/deps/gix-dir-0.33.0"' --config 'patch.crates-io.gix-status.path=".scratch/deps/gix-status-0.38.0"'
+      - name: Compare changes and directory errors on a persistent connection
+        run: python bench/status-sharing-fixture.py parity
       - uses: actions/upload-artifact@v7
         if: always()
         with:
