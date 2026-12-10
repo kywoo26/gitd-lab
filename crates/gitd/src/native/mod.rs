@@ -15,11 +15,13 @@ pub(crate) mod config;
 mod config_files;
 mod environment;
 mod gitdir;
+mod loose_commit;
 mod mailmap_files;
 mod pack_index;
 mod packed_refs;
 mod quote;
 mod revision;
+mod revision_walk;
 mod tree_path;
 
 use std::path::Path;
