@@ -315,6 +315,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "gitd-probe"
+version = "0.0.0"
+dependencies = [
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "gitd-proto"
 version = "0.0.0"
 dependencies = [
