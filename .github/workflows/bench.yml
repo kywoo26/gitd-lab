@@ -2,11 +2,6 @@ name: bench
 
 on:
   workflow_dispatch:
-    inputs:
-      simulator_only:
-        type: boolean
-        description: Run only the simulator conditions
-        default: false
   push:
     branches: [main]
     paths: ["crates/**", "bench/**", "clients/**"]
@@ -20,7 +15,6 @@ env:
 
 jobs:
   bench:
-    if: inputs.simulator_only != true
     strategy:
       fail-fast: false
       matrix:
@@ -173,7 +167,6 @@ jobs:
 
   # Node replay (C0, C0w, C1, C2): the same call sequence in one Node process.
   node-ubuntu:
-    if: inputs.simulator_only != true
     name: node-ubuntu (${{ matrix.cond }})
     strategy:
       fail-fast: false
@@ -227,7 +220,6 @@ jobs:
           if-no-files-found: warn
 
   node-windows:
-    if: inputs.simulator_only != true
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -324,7 +316,7 @@ jobs:
 
   node-summary:
     needs: [node-ubuntu, node-windows]
-    if: always() && inputs.simulator_only != true
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -421,26 +413,6 @@ jobs:
               node bench/node/sim-experiments.mjs .scratch/cargo "$CONDITION" out/experiments
               ;;
           esac
-      - name: Issue 71 diagnostic ablations
-        if: matrix.condition == 'p0'
-        shell: bash
-        run: |
-          export CARGO_BUILD_JOBS=6
-          mkdir -p .scratch/71 out/issue71
-          git fetch --depth=1 origin b87820a3e5c2c1f113dbb53e194b8dc2575704f4
-          git clone --quiet --local --no-hardlinks .scratch/cargo .scratch/71/cargo
-          git -C .scratch/71/cargo remote set-url --push origin DISABLED_no_push
-          python3 - <<'PYCODE'
-          import os, subprocess
-          from pathlib import Path
-          repo = Path('.scratch/71/cargo')
-          for name in subprocess.check_output(['git','ls-files','-z'], cwd=repo).split(b'\0'):
-              if name and (file := repo / os.fsdecode(name)).is_file() and not file.is_symlink():
-                  os.utime(file, None)
-          PYCODE
-          python3 bench/issue71/build-ablations.py
-          python3 bench/issue71/measure.py | tee out/issue71/ablations.txt
-          sort .scratch/71/original.stderr | uniq -c > out/issue71/connections.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
