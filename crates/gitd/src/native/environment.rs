@@ -4,7 +4,7 @@
 use gitd_proto::env::Env;
 
 /// The caller still sends all `GIT_*` variables. These five are only read
-/// when Git connects over SSH (`connect.c`) or prompts for credentials
+/// when Git connects over SSH (`connect.c`) or prompts for input
 /// (`prompt.c`). The native forms neither connect nor prompt. `open`
 /// excludes repositories that could fetch missing objects during a read.
 fn irrelevant_to_local_reads(name: &str) -> bool {
