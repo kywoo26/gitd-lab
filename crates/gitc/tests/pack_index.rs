@@ -336,3 +336,92 @@ fn diff_opens_pack_indexes_to_compare_content() {
         }
     }
 }
+
+#[test]
+fn submodule_pack_indexes_match_git() {
+    const FORMS: &[&[&str]] = &[
+        &["status", "--porcelain=v2", "-b"],
+        &[
+            "--no-optional-locks",
+            "status",
+            "--untracked-files=all",
+            "--branch",
+            "--porcelain=2",
+            "-z",
+        ],
+        &["status", "-z"],
+        &["status", "-z", "-uall"],
+        &["diff", "--name-status", "-z", "--diff-filter=ADMR", "--"],
+    ];
+    let states = [
+        ("clean", Fixture::SubmoduleClean, false),
+        ("modified", Fixture::SubmoduleModified, false),
+        ("new commit", Fixture::SubmoduleClean, true),
+    ];
+    for (state, fixture, new_commit) in states {
+        for damaged_midx in [true, false] {
+            let label = format!(
+                "{state}, damaged {}",
+                if damaged_midx { "MIDX" } else { "idx" }
+            );
+            let mut h = Harness::new(fixture);
+            if new_commit {
+                let commit = [
+                    "-C",
+                    "module",
+                    "commit",
+                    "-q",
+                    "--no-gpg-sign",
+                    "--allow-empty",
+                    "-m",
+                    "more",
+                ];
+                git(&h, &commit);
+            }
+            git(&h, &["-C", "module", "gc"]);
+            if damaged_midx {
+                git(&h, &["-C", "module", "multi-pack-index", "write"]);
+            }
+            h.name = format!("submodule {label}, healthy");
+            for &argv in FORMS {
+                h.assert(argv, Native);
+            }
+            let pack = h.repo.path().join(".git/modules/module/objects/pack");
+            let damaged = if damaged_midx {
+                pack.join("multi-pack-index")
+            } else {
+                fs::read_dir(&pack)
+                    .unwrap()
+                    .find_map(|entry| {
+                        let path = entry.unwrap().path();
+                        path.extension()
+                            .is_some_and(|ext| ext == "idx")
+                            .then_some(path)
+                    })
+                    .unwrap()
+            };
+            fs::rename(&damaged, damaged.with_extension("saved")).unwrap();
+            fs::write(&damaged, b"bad").unwrap();
+            h.name = format!("submodule {label}");
+            for &argv in FORMS {
+                let git_reads = !(new_commit && argv[0] == "diff");
+                let result = h.git(argv);
+                assert_eq!(!result.stderr.is_empty(), git_reads, "{} {argv:?}", h.name);
+                if !damaged_midx && git_reads {
+                    assert!(!result.status.success(), "{} {argv:?}", h.name);
+                }
+                h.assert(argv, Fallback);
+            }
+            if damaged_midx {
+                git(
+                    &h,
+                    &["-C", "module", "config", "core.multiPackIndex", "false"],
+                );
+                h.name = format!("submodule {label}, core.multiPackIndex=false");
+                for &argv in FORMS {
+                    h.assert(argv, Native);
+                }
+            }
+        }
+    }
+}
