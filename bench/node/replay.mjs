@@ -10,7 +10,7 @@ import { writeResults } from './output.mjs';
 import { runSessions } from './run.mjs';
 
 const { values } = parseArgs({ options: {
-  ...Object.fromEntries(['repo', 'calls', 'gitd', 'out', 'sessions'].map(key => [key, { type: 'string' }])),
+  ...Object.fromEntries(['repo', 'calls', 'gitd', 'out', 'sessions', 'profile', 'preload', 'concurrency'].map(key => [key, { type: 'string' }])),
   git: { type: 'string', multiple: true },
   'allow-unverified-pipe': { type: 'boolean', default: false },
 } });
@@ -28,5 +28,12 @@ if (!Array.isArray(argv) || !argv.length || !argv.every(call =>
   throw new Error('Expected a nonempty array of git argument lists');
 }
 
-const rounds = await runSessions(comparisons, { argv, cwd, gitd, sessions });
-if (!await writeResults(values.out, { cwd, gitd, modes: comparisons, rounds })) process.exitCode = 1;
+const { profile } = values;
+const concurrency = Number(values.concurrency ?? 1);
+if (![1, 4, 8].includes(concurrency)) throw new Error('--concurrency must be 1, 4 or 8');
+if (profile && (process.platform !== 'linux' || !values.preload)) {
+  throw new Error('--profile requires Linux and --preload');
+}
+const preload = values.preload && resolve(values.preload);
+const rounds = await runSessions(comparisons, { argv, cwd, gitd, sessions, profile, preload, concurrency });
+if (!await writeResults(values.out, { cwd, gitd, modes: comparisons, rounds, concurrency })) process.exitCode = 1;

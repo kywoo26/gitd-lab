@@ -23,10 +23,11 @@ pub(crate) struct Scenario {
 }
 
 pub(crate) fn read(
+    scenarios: &Path,
     proc_counts: Option<&Path>,
 ) -> Result<(Variants, Scenarios, Option<ProcCounts>)> {
     let variants = toml::from_str(&fs::read_to_string("bench/variants.toml")?)?;
-    let scenarios = toml::from_str(&fs::read_to_string("bench/scenarios.toml")?)?;
+    let scenarios = toml::from_str(&fs::read_to_string(scenarios)?)?;
     let proc_counts = proc_counts
         .map(|path| -> Result<_> { Ok(serde_json::from_slice(&fs::read(path)?)?) })
         .transpose()?;

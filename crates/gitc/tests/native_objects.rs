@@ -1079,6 +1079,19 @@ mod ls_files_conditions {
         }
     }
 
+    /// `index.threads` is read with the index: a value git rejects costs
+    /// `ls-files` its answer and no other form.
+    #[test]
+    fn index_threads_costs_only_the_listing() {
+        let harness = lab();
+        git(&harness.repo, &["config", "index.threads", "bogus"]);
+        let mut probe = Probe::new(&harness);
+        probe.expect(&["ls-files", "--stage", "--", "a.txt"], Fallback);
+        probe.expect(&["rev-parse", "HEAD"], Native);
+        probe.expect(&["cat-file", "-s", "HEAD:tracked.txt"], Native);
+        probe.expect(&["log", "-n", "1", "--format=%H"], Native);
+    }
+
     /// The settings that matter to reading an index, and to listing it.
     #[test]
     fn configuration_that_the_listing_reads() {

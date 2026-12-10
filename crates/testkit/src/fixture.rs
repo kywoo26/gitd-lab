@@ -36,6 +36,8 @@ pub enum Fixture {
     Replaced,
     /// Every ref lives in `packed-refs` only.
     PackedRefs,
+    /// The packed records and header end with CRLF.
+    PackedRefsCrlf,
     /// `path()` is a linked worktree on a branch of its own.
     LinkedWorktree,
     /// Commits by four authors, each mapped by one form of `.mailmap` line.
@@ -145,10 +147,8 @@ impl Repo {
                 self.commit("second")?;
                 self.ok(&["replace", "--graft", "HEAD"])
             }
-            Fixture::PackedRefs => {
-                self.ok(&["tag", "-a", "-m", "tag", "v1"])?;
-                self.commit("second")?;
-                self.ok(&["pack-refs", "--all"])
+            Fixture::PackedRefs | Fixture::PackedRefsCrlf => {
+                self.packed_refs(matches!(fixture, Fixture::PackedRefsCrlf))
             }
             Fixture::LinkedWorktree => {
                 self.ok(&["worktree", "add", "-q", "-b", "linked", "../linked"])?;
@@ -204,6 +204,18 @@ impl Repo {
                 self.ok(&["sparse-checkout", "set", "--cone", "--sparse-index", "in"])
             }
         }
+    }
+
+    fn packed_refs(&self, crlf: bool) -> io::Result<()> {
+        self.ok(&["tag", "-a", "-m", "tag", "v1"])?;
+        self.commit("second")?;
+        self.ok(&["pack-refs", "--all"])?;
+        if crlf {
+            let packed = self.path.join(".git/packed-refs");
+            let contents = fs::read_to_string(&packed)?;
+            fs::write(packed, contents.replace('\n', "\r\n"))?;
+        }
+        Ok(())
     }
 
     fn ahead_behind(&self) -> io::Result<()> {

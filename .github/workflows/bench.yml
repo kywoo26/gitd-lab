@@ -339,3 +339,83 @@ jobs:
             echo "### windows"
             node bench/node/table.mjs out/node/node-windows
           } >> "$GITHUB_STEP_SUMMARY"
+
+  simulator:
+    name: simulator (${{ matrix.condition }})
+    runs-on: ubuntu-latest
+    # P2 can rescan thousands of files in each cold session on a fresh checkout.
+    timeout-minutes: ${{ matrix.condition == 'p2' && 40 || 20 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        condition: [p0, p0x, p1, p1b, p2, v1-100]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+        with:
+          target-sha: ${{ env.TARGET_REPO_SHA }}
+      - name: Simulator measurements
+        shell: bash
+        env:
+          CONDITION: ${{ matrix.condition }}
+        run: |
+          export SPAWN_TAX_JITTER_PCT=0
+          export GITD_BENCH_GITC="$PWD/target/release/gitc"
+          preload="$PWD/target/release/libspawn_tax.so"
+          node_args=()
+          runs=31
+          sessions=3
+          if [ "$CONDITION" = p2 ]; then
+            # An expensive checkout can take seconds per warmed status.
+            # Keep every call and every concurrency level in the sensitivity run.
+            runs=11
+            sessions=1
+          fi
+          case "$CONDITION" in
+            p0)
+              python3 bench/check-simulator.py .scratch/cargo out/checks
+              cat out/checks/checks.md >> "$GITHUB_STEP_SUMMARY"
+              ;;
+            v1-100)
+              export LD_PRELOAD="$preload" SPAWN_TAX_PROC_MS=100
+              ;;
+            *)
+              profile="bench/profiles/$CONDITION.toml"
+              node_args+=(--profile "$profile" --preload "$preload")
+              target/release/gitd-bench --repo .scratch/cargo --variants a0,b \
+                --out out/rust --profile "$profile" --preload "$preload" --runs "$runs"
+              cat out/rust/summary.md >> "$GITHUB_STEP_SUMMARY"
+              ;;
+          esac
+          # Hosted VMs differ substantially in git status and filesystem cost.
+          # Pair each calibrated profile with controls on its own runner.
+          case "$CONDITION" in
+            p1|p1b|p2)
+              target/release/gitd-bench --repo .scratch/cargo --variants a0 --out out/baseline/rust
+              target/release/gitd-bench --repo .scratch/cargo --variants a0 --out out/baseline/p0x \
+                --profile bench/profiles/p0x.toml --preload "$preload"
+              node bench/node/replay.mjs --repo .scratch/cargo --calls bench/node/calls-agent-loop.json \
+                --gitd "$PWD/target/release/gitd" --git "$(command -v git)" --sessions 3 --out out/baseline/node
+              ;;
+          esac
+          for concurrency in 1 4 8; do
+            out="out/node-$concurrency"
+            node bench/node/replay.mjs --repo .scratch/cargo --calls bench/node/calls-agent-loop.json \
+              --gitd "$PWD/target/release/gitd" --git "$(command -v git)" --sessions "$sessions" \
+              --concurrency "$concurrency" --out "$out" "${node_args[@]}"
+            printf '\n### %s / concurrency %s\n\n' "$CONDITION" "$concurrency" >> "$GITHUB_STEP_SUMMARY"
+            cat "$out/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          done
+          case "$CONDITION" in
+            p0) node bench/node/sim-experiments.mjs .scratch/cargo p0 out/experiments ;;
+            p1|p2)
+              node bench/node/sim-experiments.mjs .scratch/cargo p0 out/baseline/experiments
+              node bench/node/sim-experiments.mjs .scratch/cargo "$CONDITION" out/experiments
+              ;;
+          esac
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: simulator-${{ matrix.condition }}
+          path: out/
+          if-no-files-found: warn
