@@ -47,9 +47,9 @@ pub(crate) fn stream(
 /// that is decided.
 fn respond(request: &Request, out: &mut (impl Write + Send)) -> io::Result<()> {
     match native::answer(request) {
-        Answer::Native(stdout) => {
-            frame::write_data(out, Stream::Stdout, &stdout)?;
-            frame::write_exit(out, 0, Route::Native)
+        Answer::Native(reply) => {
+            frame::write_data(out, Stream::Stdout, &reply.stdout)?;
+            frame::write_exit(out, reply.code, Route::Native)
         }
         Answer::Fallback if std::env::var_os(RUN_GIT_ENV).is_some_and(|on| on == "1") => {
             run_git(request, out)
