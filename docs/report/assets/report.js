@@ -72,14 +72,22 @@
     set('git-ubuntu', meta.runners?.ubuntu?.git);
 
     // data-pick="form|windows|off|cargo|rev-parse HEAD|helper" 처럼 값을 짚어 넣는다.
+    // 종류: form(호출당 ms), formprocs(호출 하나의 프로세스 수), sub(서브모듈 측정, 넷째 칸은 상태),
+    // session(읽기 호출열 ms), session-s(같은 값을 초로), dev(쓰기 호출열 ms), procs(세션의 새 프로세스 수).
     for (const node of document.querySelectorAll('[data-pick]')) {
       const [kind, os, defender, repo, name, key] = node.dataset.pick.split('|');
-      const match = row => row.os === os && String(row.defender ?? 'none') === defender && row.repo === repo;
+      const here = row => row.os === os && String(row.defender ?? 'none') === defender;
+      const match = row => here(row) && row.repo === repo;
+      const session = () => D.sequential(D.sessions.filter(match)).find(row => row.mode === name)?.session_ms?.median ?? null;
       let value = null;
       if (kind === 'form') value = D.median(D.forms.find(row => match(row) && row.form === name)?.variants[key]);
-      if (kind === 'session') value = D.sequential(D.sessions.filter(match)).find(row => row.mode === name)?.session_ms?.median ?? null;
+      if (kind === 'formprocs') value = D.forms.find(row => match(row) && row.form === name)?.variants[key]?.processes ?? null;
+      if (kind === 'sub') value = D.median(D.submodules.find(row => here(row) && row.state === repo && row.form === name)?.variants[key]);
+      if (kind === 'session') value = session();
+      if (kind === 'session-s') value = session() === null ? null : session() / 1000;
+      if (kind === 'dev') value = D.sessions.find(row => match(row) && row.calls === 'dev-loop' && row.mode === name)?.session_ms?.median ?? null;
       if (kind === 'procs') value = D.sessionProcs(os, name, defender === 'none' ? null : defender, repo)?.total ?? null;
-      node.textContent = num(value, kind === 'procs' || kind === 'session');
+      node.textContent = num(value, ['procs', 'formprocs', 'session', 'dev'].includes(kind) || (typeof value === 'number' && value >= 100));
     }
     // data-sim="v1:delay-1000ms:C0": 모사기에서 읽기 호출열 세션의 초. 넷째 자리에 방식을 하나 더 적으면 두 방식의 차이.
     for (const node of document.querySelectorAll('[data-sim]')) {
@@ -103,6 +111,12 @@
       'session-n': D.sessions.map(row => row.session_ms?.n),
     };
     for (const node of document.querySelectorAll('[data-count]')) node.textContent = range(counts[node.dataset.count] ?? []);
+    // data-simfirst="v2:P2:C0": 모사기 세션에서 첫 호출의 초.
+    for (const node of document.querySelectorAll('[data-simfirst]')) {
+      const [model, profile, mode] = node.dataset.simfirst.split(':');
+      const value = D.simSession(model, profile, mode)?.first_ms;
+      node.textContent = num(typeof value === 'number' ? value / 1000 : null);
+    }
     // data-simform="v2:P1:rev-parse HEAD:git": 모사기에서 형태 하나의 호출당 ms(캐시가 찬 뒤의 반복 중앙값).
     for (const node of document.querySelectorAll('[data-simform]')) {
       const [model, profile, form, variant] = node.dataset.simform.split(':');
@@ -128,9 +142,11 @@
         const measured = row?.session_ms?.median ?? null;
         const procs = D.sessionProcs('windows', mode, 'off', 'cargo');
         if (measured === null || !procs) continue;
-        // 호출자가 실행한 명령: git으로 간 호출과, helper나 데몬을 띄운 한 번.
+        // 실행한 명령: 호출자가 git을 실행한 횟수, helper나 데몬을 띄운 한 번, 데몬이 기동하며 git을 실행한 횟수.
         const split = D.perSession(row);
-        const commands = split.git + split.fallback + (procs.by_image.gitd ? 1 : 0);
+        const byCaller = split.git + split.fallback;
+        const byDaemon = Math.max(0, (procs.by_image.git ?? 0) - byCaller * (mode === 'C0w' ? 2 : 1));
+        const commands = byCaller + (procs.by_image.gitd ? 1 : 0) + byDaemon;
         const tr = document.createElement('tr');
         const cells = [MODES[mode], num(commands, true), num(procs.total, true), num(measured, true),
           num((measured + commands * tax) / 1000), num((measured + procs.total * tax) / 1000)];
