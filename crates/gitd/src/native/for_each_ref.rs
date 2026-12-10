@@ -8,6 +8,8 @@ use gix::{
     ObjectId, Repository,
     bstr::ByteSlice,
     glob::{wildmatch, wildmatch::Mode},
+    objs::Kind,
+    odb::Header as _,
     refs::TargetRef,
 };
 
@@ -101,6 +103,10 @@ pub(super) fn answer(form: &ForEachRef, repo: &Repository) -> Option<Vec<u8>> {
         out.push(b'\n');
     }
     Some(out)
+}
+
+fn check_kind(repo: &Repository, id: ObjectId, kind: Kind) -> Option<()> {
+    (repo.objects.try_header(&id).ok()??.kind() == kind).then_some(())
 }
 
 fn matches(pattern: &str, name: &str) -> bool {
