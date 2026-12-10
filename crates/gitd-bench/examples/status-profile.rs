@@ -14,6 +14,13 @@ fn main() -> io::Result<ExitCode> {
         .next()
         .and_then(|count| count.parse().ok())
         .ok_or_else(|| io::Error::other("usage: status-profile <count> <git arguments>..."))?;
+    let args: Vec<_> = args.collect();
+    gitd::repeat(
+        1,
+        vec![String::from("rev-parse"), String::from("HEAD")],
+        &mut io::sink(),
+        &mut io::sink(),
+    )?;
     let _trace = if let Some(path) = std::env::var_os("GITD_STATUS_TRACE") {
         Some(
             tracing_subscriber::fmt()
@@ -29,7 +36,7 @@ fn main() -> io::Result<ExitCode> {
     };
     let native = gitd::repeat(
         count,
-        args.collect(),
+        args,
         &mut io::stdout().lock(),
         &mut io::stderr().lock(),
     )?;

@@ -16,11 +16,11 @@ runs = 21
 
 
 def run(exe, args, **env):
-    return subprocess.run([exe, *args], cwd=repo, capture_output=True, timeout=60, env={**os.environ, **env})
+    return subprocess.run([exe, *args], cwd=repo, capture_output=True, timeout=60, env={**os.environ, "GIT_OPTIONAL_LOCKS": "0", **env})
 
 
 def command(*args):
-    return run(git, args).check_returncode()  # Mutations only.
+    run(git, args, GIT_OPTIONAL_LOCKS="1").check_returncode()
 
 
 def repeat(args, count, **env):
@@ -100,8 +100,6 @@ if local_cache:
     command("config", "core.fscache", local_cache.decode())
 else:
     command("config", "--local", "--unset", "core.fscache")
-(out / "status.json").write_text(json.dumps(report, indent=2) + "\n")
-print(json.dumps(report, indent=2))
 
 # Exercise both metadata sources with a touched entry, modified entries,
 # and a same-size rewrite whose mtime still equals the index timestamp.
@@ -142,9 +140,14 @@ for safe in ("warn", "false"):
     result, ms = repeat(diff, runs)
     expected = run(git, diff)
     trace(f"diff-{safe}", diff, expected)
+    assert (expected.returncode, expected.stdout) == (0, b"M\0edit\0"), expected
     if expected.stderr:
         assert result.returncode == 1, (result, expected)
     else:
         assert same(result, expected), (result, expected)
-    print(f"fixture diff safecrlf={safe}: native={result.returncode == 0}, "
-          f"decision={ms:.3f} ms, git stderr={expected.stderr!r}")
+    report[f"fixture-diff-{safe}"] = {
+        "decision_ms": ms, "native": result.returncode == 0,
+        "git_stderr": expected.stderr.decode(errors="replace"),
+    }
+(out / "status.json").write_text(json.dumps(report, indent=2) + "\n")
+print(json.dumps(report, indent=2))
