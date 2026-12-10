@@ -516,3 +516,25 @@ fn tree_diff_repository_boundaries() {
     fs::write(index, bytes).unwrap();
     h.assert_route(&args, Fallback, None);
 }
+
+#[cfg(unix)]
+#[test]
+fn tree_diff_loose_replace_symlink_falls_back() {
+    let h = Harness::new(Fixture::Clean);
+    without_system_line_endings(&h);
+    side_branch(&h);
+    let head = h.git(&["rev-parse", "HEAD"]);
+    let oid = std::str::from_utf8(&head.stdout).unwrap().trim();
+    let replace = h.repo.path().join(".git/refs/replace");
+    fs::create_dir(&replace).unwrap();
+    std::os::unix::fs::symlink("../../refs/heads/side", replace.join(oid)).unwrap();
+    for (format, stdout) in [
+        ("--name-only", "side.txt\n"),
+        ("--name-status", "D\tside.txt\n"),
+    ] {
+        let args = ["diff", "--cached", format, "HEAD", "--"];
+        let oracle = h.git(&args);
+        assert_eq!(oracle.stdout, stdout.as_bytes());
+        h.assert_route(&args, Fallback, Some(oracle));
+    }
+}

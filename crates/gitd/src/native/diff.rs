@@ -61,19 +61,13 @@ pub(super) fn names(
     if !supported(&config)
         || config.string("diff.ignoreSubmodules").is_some()
         || config.string("core.maxTreeDepth").is_some()
-        || !super::revision_walk::absent(&repo.shallow_file().ok()?)
-        || !super::revision_walk::absent(&repo.common_dir().join("info/grafts"))
         || config.boolean("core.fsmonitor") == Some(true)
         || compare_worktree && config.boolean("diff.autoRefreshIndex") == Some(false)
         || !form.separator && !super::revision_walk::absent(&cwd.join(&form.base))
     {
         return None;
     }
-    super::pack_index::check(repo)?;
-    super::commit_graph::load(repo).ok()?;
-    if repo.references().ok()?.prefixed("refs/replace/").ok()?.next().is_some() {
-        return None;
-    }
+    super::revision_walk::History::new(repo)?;
     let base = if form.base == "HEAD" {
         super::revision::direct_head(repo)?
     } else {
