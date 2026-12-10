@@ -40,28 +40,30 @@ fn run() -> io::Result<i32> {
             return git::run(&args);
         }
     };
-    let (mut stdout, mut stderr) = (io::stdout().lock(), io::stderr().lock());
-    let mut from_daemon = BufReader::new(&conn);
-    match client::exchange(
+
+    let answer = client::exchange(
         &mut &conn,
-        &mut from_daemon,
+        &mut BufReader::new(&conn),
         &request,
-        &mut stdout,
-        &mut stderr,
-    )? {
-        Outcome::Exit { code, route } => {
+        &mut io::stdout().lock(),
+        &mut io::stderr().lock(),
+    );
+    drop(conn);
+    match answer {
+        Ok(Outcome::Exit { code, route }) => {
             let route = match route {
                 gitd_proto::frame::Route::Native => "native",
                 gitd_proto::frame::Route::Git => "daemon git",
             };
             report_route(trace, route);
-            Ok(code)
+            return Ok(code);
         }
-        Outcome::Fallback | Outcome::Refused(_) => {
-            report_route(trace, "fallback");
-            git::run(&args)
-        }
+        Ok(Outcome::Fallback | Outcome::Refused(_)) => {}
+        Err(failure) if failure.can_fallback && plan == Plan::Daemon => {}
+        Err(failure) => return Err(failure.error),
     }
+    report_route(trace, "fallback");
+    git::run(&args)
 }
 
 fn report_route(enabled: bool, route: &str) {
