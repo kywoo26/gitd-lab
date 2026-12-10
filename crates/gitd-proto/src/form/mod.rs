@@ -11,6 +11,7 @@ mod cat_file;
 mod log;
 mod ls_files;
 mod rev_parse;
+mod show;
 mod tree_path;
 
 pub use log::{Ending, Log};
@@ -28,17 +29,37 @@ pub enum Form {
     CatFileSize(TreePath),
     /// `git ls-files --stage -- <path>...`
     LsFilesStage(LsFiles),
+    /// `git show --textconv <rev>:<path>`, with `-c i18n.logOutputEncoding=UTF-8`
+    /// before `show` if the caller sets it.
+    Show(TreePath),
 }
 
 /// Recognizes `argv`, the arguments after `git`. `None` means the call is
 /// not one the daemon answers; the real git has to run.
 ///
 /// A leading `--no-pager` is accepted: requests never go to a terminal, so
-/// it changes nothing.
+/// it changes nothing. So is `-c i18n.logOutputEncoding=UTF-8` before `show`,
+/// which has no effect on what `show` prints of a blob; before any other
+/// command it is not accepted.
 pub fn parse(argv: &[String]) -> Option<Form> {
-    let start = argv.iter().take_while(|arg| *arg == "--no-pager").count();
-    let (command, rest) = argv[start..].split_first()?;
+    let mut rest = argv;
+    let mut encoding = false;
+    loop {
+        match rest {
+            [flag, tail @ ..] if flag == "--no-pager" => rest = tail,
+            [flag, setting, tail @ ..]
+                if flag == "-c" && setting == "i18n.logOutputEncoding=UTF-8" && !encoding =>
+            {
+                encoding = true;
+                rest = tail;
+            }
+            _ => break,
+        }
+    }
+    let (command, rest) = rest.split_first()?;
     match command.as_str() {
+        "show" => show::parse(rest),
+        _ if encoding => None,
         "rev-parse" => rev_parse::parse(rest),
         "log" => log::parse(rest).map(Form::Log),
         "cat-file" => cat_file::parse(rest),
@@ -66,8 +87,9 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
     [
         Form::RevParseHead,
         Form::Log(log),
-        Form::CatFileSize(size),
+        Form::CatFileSize(size.clone()),
         Form::LsFilesStage(files),
+        Form::Show(size),
     ]
     .into_iter()
     .map(|form| {
@@ -76,6 +98,7 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
             Form::Log(_) => &["log", "-n", "1", "--format=%H"],
             Form::CatFileSize(_) => &["cat-file", "-s", "HEAD:tracked.txt"],
             Form::LsFilesStage(_) => &["ls-files", "--stage", "--", "tracked.txt"],
+            Form::Show(_) => &["show", "--textconv", "HEAD:tracked.txt"],
         };
         (form, argv)
     })
@@ -104,6 +127,10 @@ mod tests {
             max_count: 1,
             ending: Ending::Terminator,
         });
+        let show = Form::Show(TreePath {
+            rev: Rev::Head,
+            path: "a".to_owned(),
+        });
         let cases: &[(&[&str], Option<Form>)] = &[
             (&["rev-parse", "HEAD"], Some(Form::RevParseHead)),
             (
@@ -115,9 +142,70 @@ mod tests {
                 &["--no-pager", "--no-pager", "log", "-1", "--format=%H"],
                 Some(log),
             ),
+            (&["show", "--textconv", "HEAD:a"], Some(show.clone())),
+            (
+                &[
+                    "-c",
+                    "i18n.logOutputEncoding=UTF-8",
+                    "show",
+                    "--textconv",
+                    "HEAD:a",
+                ],
+                Some(show.clone()),
+            ),
+            (
+                &[
+                    "--no-pager",
+                    "-c",
+                    "i18n.logOutputEncoding=UTF-8",
+                    "--no-pager",
+                    "show",
+                    "--textconv",
+                    "HEAD:a",
+                ],
+                Some(show),
+            ),
             (&[], None),
             (&["--no-pager"], None),
             (&["-c", "x.y=z", "rev-parse", "HEAD"], None),
+            (&["-c", "x.y=z", "show", "--textconv", "HEAD:a"], None),
+            (
+                &[
+                    "-c",
+                    "i18n.logOutputEncoding=utf-8",
+                    "show",
+                    "--textconv",
+                    "HEAD:a",
+                ],
+                None,
+            ),
+            (
+                &["-c", "i18n.logOutputEncoding=UTF-8", "rev-parse", "HEAD"],
+                None,
+            ),
+            (
+                &[
+                    "-c",
+                    "i18n.logOutputEncoding=UTF-8",
+                    "log",
+                    "-1",
+                    "--format=%H",
+                ],
+                None,
+            ),
+            (
+                &[
+                    "-c",
+                    "i18n.logOutputEncoding=UTF-8",
+                    "-c",
+                    "i18n.logOutputEncoding=UTF-8",
+                    "show",
+                    "--textconv",
+                    "HEAD:a",
+                ],
+                None,
+            ),
+            (&["-c", "i18n.logOutputEncoding=UTF-8"], None),
             (&["--git-dir=.git", "rev-parse", "HEAD"], None),
             (&["status"], None),
             (&["HEAD", "rev-parse"], None),

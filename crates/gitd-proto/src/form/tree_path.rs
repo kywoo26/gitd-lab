@@ -18,6 +18,14 @@ pub struct TreePath {
 }
 
 impl TreePath {
+    /// The argument it was parsed from.
+    pub fn name(&self) -> String {
+        match &self.rev {
+            Rev::Head => format!("HEAD:{}", self.path),
+            Rev::Id(id) => format!("{id}:{}", self.path),
+        }
+    }
+
     /// `HEAD:<path>` or `<40 hex>:<path>`, where `<path>` is only names, as
     /// stored in a tree. `./x` and `../x` are relative to the directory the
     /// call runs in, and `a//b`, `a/./b`, `a/` and the empty path are not
@@ -70,6 +78,17 @@ mod tests {
             parsed(&format!("{ID}:src/lib.rs")),
             path(Rev::Id(ID.to_owned()), "src/lib.rs")
         );
+    }
+
+    #[test]
+    fn the_name_is_what_was_parsed() {
+        let id = format!("{ID}:a/b");
+        for arg in ["HEAD:a", "HEAD:a/b c", id.as_str()] {
+            assert_eq!(
+                parsed(arg).map(|target| target.name()).as_deref(),
+                Some(arg)
+            );
+        }
     }
 
     #[test]

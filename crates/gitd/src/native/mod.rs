@@ -17,6 +17,7 @@ mod environment;
 mod log;
 mod ls_files;
 mod rev_parse;
+mod show;
 mod tree_path;
 
 use std::path::Path;
@@ -48,6 +49,7 @@ pub(crate) fn answer(request: &Request) -> Answer {
                 Form::Log(log) => log::answer(&log, &repo),
                 Form::CatFileSize(target) => cat_file::answer(&target, &repo),
                 Form::LsFilesStage(files) => ls_files::answer(&files, &repo, cwd),
+                Form::Show(target) => show::answer(&target, &repo, cwd),
             }
         });
     stdout.map_or(Answer::Fallback, Answer::Native)

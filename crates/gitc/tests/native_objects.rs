@@ -1212,3 +1212,385 @@ mod ls_files_conditions {
         }
     }
 }
+
+mod show {
+    use super::*;
+
+    /// A home of its own, so that nothing of the developer's own
+    /// `~/.config/git/attributes` is read.
+    fn isolate(harness: &mut Harness) -> std::path::PathBuf {
+        let home = harness.repo.path().with_file_name("home");
+        fs::create_dir_all(home.join(".config/git")).unwrap();
+        let home_text = home.to_str().unwrap().to_owned();
+        let xdg = home.join(".config").to_str().unwrap().to_owned();
+        harness.env.push(("HOME".to_owned(), home_text));
+        harness.env.push(("XDG_CONFIG_HOME".to_owned(), xdg));
+        home
+    }
+
+    /// The same call, without and with the encoding setting.
+    fn calls(name: &str) -> [Vec<String>; 2] {
+        let show = ["show", "--textconv", name].map(str::to_owned);
+        let utf8 = ["-c", "i18n.logOutputEncoding=UTF-8"].map(str::to_owned);
+        [show.to_vec(), utf8.into_iter().chain(show).collect()]
+    }
+
+    fn argv(call: &[String]) -> Vec<&str> {
+        call.iter().map(String::as_str).collect()
+    }
+
+    const FIXTURES: &[(Fixture, Expect)] = &[
+        (Fixture::Clean, Native),
+        (Fixture::Modified, Native),
+        (Fixture::Staged, Native),
+        (Fixture::Untracked, Native),
+        (Fixture::Deleted, Native),
+        (Fixture::Renamed, Native),
+        (Fixture::DetachedHead, Native),
+        (Fixture::AheadBehind, Native),
+        (Fixture::MergeConflict, Native),
+        (Fixture::SpecialPaths, Native),
+        (Fixture::SubmoduleClean, Native),
+        (Fixture::SubmoduleModified, Native),
+        (Fixture::SparseIndex, Native),
+        (Fixture::Merges, Native),
+        (Fixture::PackedRefs, Native),
+        (Fixture::LinkedWorktree, Native),
+        (Fixture::Shallow, Native),
+        // HEAD has no commit.
+        (Fixture::Unborn, Fallback),
+        // gix cannot read reftable.
+        (Fixture::Reftable, Fallback),
+        // git warns on stderr that HEAD is ambiguous.
+        (Fixture::AmbiguousHead, Fallback),
+        // git reads the replacement.
+        (Fixture::Replaced, Fallback),
+    ];
+
+    #[test]
+    fn blobs_match_git_in_every_fixture() {
+        for &(fixture, expect) in FIXTURES {
+            if let Some(reason) = fixture.skip_reason() {
+                let mut stderr = std::io::stderr().lock();
+                writeln!(stderr, "skipping {fixture:?}: {reason}").unwrap();
+                continue;
+            }
+            let mut harness = Harness::new(fixture);
+            isolate(&mut harness);
+            for call in calls("HEAD:tracked.txt") {
+                harness.assert(&argv(&call), expect);
+            }
+            for name in [
+                "HEAD:missing",
+                "HEAD:",
+                "HEAD:./tracked.txt",
+                "HEAD",
+                "HEAD:tracked.txt/",
+            ] {
+                for call in calls(name) {
+                    harness.assert(&argv(&call), Fallback);
+                }
+            }
+            // Not the form.
+            for args in [
+                &["show", "HEAD:tracked.txt"][..],
+                &["show", "--no-textconv", "HEAD:tracked.txt"],
+                &["show", "--textconv", "HEAD:tracked.txt", "HEAD:tracked.txt"],
+                &[
+                    "-c",
+                    "core.pager=cat",
+                    "show",
+                    "--textconv",
+                    "HEAD:tracked.txt",
+                ],
+                &[
+                    "-c",
+                    "i18n.logOutputEncoding=UTF-8",
+                    "-c",
+                    "x.y=z",
+                    "show",
+                    "--textconv",
+                    "HEAD:tracked.txt",
+                ],
+            ] {
+                harness.assert(args, Fallback);
+            }
+        }
+    }
+
+    /// The largest blob the daemon holds in memory, and one more.
+    const LIMIT: usize = 16 << 20;
+
+    /// The paths of `entries()` that `show` takes as they are written, and
+    /// the two sizes around the limit.
+    fn show_entries() -> Vec<Entry> {
+        let mut entries = entries();
+        for size in [LIMIT, LIMIT + 1] {
+            entries.push(entry(
+                &format!("size/{size}"),
+                Content::File(bytes(size)),
+                true,
+            ));
+        }
+        entries
+    }
+
+    /// Whether the daemon is expected to answer `HEAD:<path>`.
+    fn answered(entry: &Entry) -> bool {
+        let big = entry.path == format!("size/{}", LIMIT + 1);
+        let revision = entry.path.contains("..") || entry.path.contains('^');
+        entry.plain && !big && !revision && !matches!(entry.content, Content::Submodule)
+    }
+
+    #[test]
+    fn every_spelling_of_every_path_is_git_s_or_left_to_it() {
+        let (mut harness, id, entries) = lab(show_entries());
+        isolate(&mut harness);
+        if !cfg!(windows) {
+            // A file with the name of the argument makes it ambiguous.
+            fs::write(harness.repo.path().join("HEAD:a.txt"), "x").unwrap();
+            fs::create_dir(harness.repo.path().join("HEAD:dir")).unwrap();
+        }
+        for directory in DIRECTORIES {
+            harness.cwd = harness.repo.path().join(directory);
+            let mut probe = Probe::new(&harness);
+            for entry in &entries {
+                for rev in ["HEAD", id.as_str()] {
+                    for spelling in spellings(&entry.path) {
+                        for call in calls(&format!("{rev}:{spelling}")) {
+                            probe.check(&argv(&call));
+                        }
+                    }
+                }
+                let name = format!("HEAD:{}", entry.path);
+                // A file of that name is in the directory the call runs in.
+                let ambiguous = !cfg!(windows) && directory.is_empty() && name == "HEAD:a.txt";
+                for call in calls(&name) {
+                    let native = probe.check(&argv(&call));
+                    let expected = answered(entry) && !ambiguous;
+                    assert_eq!(native, expected, "{name} in {directory:?}");
+                }
+            }
+            let ambiguous = usize::from(directory.is_empty());
+            assert!(probe.native > 100 + ambiguous, "{}", probe.native);
+        }
+    }
+
+    /// What the daemon is told to look at when git looks for a driver.
+    #[test]
+    fn attribute_files_are_read_as_git_reads_them() {
+        const QUIET: &str = "# comment\n*.txt text eol=lf -diff\n\n*.bin binary\n";
+        const MACRO: &str = "[attr]mine text eol=lf\n*.txt mine diff=mine\n";
+        const BAD: &[&str] = &[
+            "*.txt a$b\n",
+            "!*.txt text\n",
+            "*.txt text\n*.txt =x\n",
+            "\"*.txt\" text\n",
+            "\u{feff}*.txt text\n",
+            "*.txt text\r\r\n",
+        ];
+        let (mut harness, _, _) = lab(entries());
+        let home = isolate(&mut harness);
+        let repo = harness.repo.path().to_owned();
+        // Each place git looks.
+        let places = [
+            ("root", repo.join(".gitattributes")),
+            ("dir", repo.join("dir/.gitattributes")),
+            ("sub", repo.join("dir/sub/.gitattributes")),
+            ("info", repo.join(".git/info/attributes")),
+            ("xdg", home.join(".config/git/attributes")),
+        ];
+        let paths = ["a.txt", "dir/b.txt", "dir/sub/c.txt", "dir/sub/deep/d.txt"];
+        for (place, file) in &places {
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            // A macro is for the files at the top.
+            let macros = matches!(*place, "root" | "info" | "xdg");
+            let contents = [(QUIET, true), (MACRO, macros)];
+            for (content, quiet) in contents
+                .into_iter()
+                .chain(BAD.iter().map(|bad| (*bad, false)))
+            {
+                fs::write(file, content).unwrap();
+                harness.name = format!("{place} {content:?}");
+                let mut probe = Probe::new(&harness);
+                for path in paths {
+                    // The attributes are looked up for the path's directories,
+                    // and for the others, not at all.
+                    let in_chain = match *place {
+                        "dir" => path.starts_with("dir/"),
+                        "sub" => path.starts_with("dir/sub/"),
+                        _ => true,
+                    };
+                    let expect = if quiet || !in_chain { Native } else { Fallback };
+                    probe.expect(&["show", "--textconv", &format!("HEAD:{path}")], expect);
+                }
+            }
+            fs::remove_file(file).unwrap();
+        }
+    }
+
+    /// What is at the place of an attribute file, other than a file of lines.
+    #[test]
+    fn what_is_not_a_plain_attribute_file_is_left_to_git() {
+        let mut harness = Harness::new(Fixture::Clean);
+        isolate(&mut harness);
+        let file = harness.repo.path().join(".gitattributes");
+        let call = ["show", "--textconv", "HEAD:tracked.txt"];
+        fs::write(&file, "*.txt text\r\n\r\n# crlf\r\n").unwrap();
+        "crlf".clone_into(&mut harness.name);
+        Probe::new(&harness).expect(&call, Native);
+        fs::remove_file(&file).unwrap();
+        fs::create_dir(&file).unwrap();
+        "directory".clone_into(&mut harness.name);
+        Probe::new(&harness).check(&call);
+        Probe::new(&harness).expect(&call, Fallback);
+        fs::remove_dir(&file).unwrap();
+        fs::write(harness.repo.path().join("elsewhere"), "*.txt text\n").unwrap();
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink("elsewhere", &file).unwrap();
+            "symbolic link".clone_into(&mut harness.name);
+            Probe::new(&harness).expect(&call, Fallback);
+            fs::remove_file(&file).unwrap();
+        }
+        fs::write(&file, vec![b'#'; 2 << 20]).unwrap();
+        "large".clone_into(&mut harness.name);
+        Probe::new(&harness).check(&call);
+        fs::write(&file, format!("*.txt {}\n", "a".repeat(3000))).unwrap();
+        "long line".clone_into(&mut harness.name);
+        Probe::new(&harness).expect(&call, Fallback);
+    }
+
+    /// A driver with a `textconv` changes what git prints, wherever it is
+    /// set; the daemon leaves every call to git then.
+    #[test]
+    fn a_textconv_driver_is_left_to_git() {
+        type Case<'a> = (&'a str, &'a [(&'a str, &'a str)], Expect);
+        let cases: &[Case] = &[
+            ("nothing", &[], Native),
+            (
+                "a driver without textconv",
+                &[("diff.x.cachetextconv", "true")],
+                Native,
+            ),
+            (
+                "a driver's other keys",
+                &[("diff.x.funcname", "^f"), ("diff.x.binary", "true")],
+                Native,
+            ),
+            ("textconv", &[("diff.x.textconv", "sed s/a/Z/")], Fallback),
+            (
+                "textconv, other case",
+                &[("Diff.X.TextConv", "sed s/a/Z/")],
+                Fallback,
+            ),
+            (
+                "textconv of another driver",
+                &[("diff.y.textconv", "sed s/a/Z/")],
+                Fallback,
+            ),
+            ("an unrelated textconv", &[("textconv.x", "y")], Native),
+            (
+                "log.showSignature",
+                &[("log.showSignature", "false")],
+                Fallback,
+            ),
+            (
+                "core.attributesFile",
+                &[("core.attributesFile", "/nowhere")],
+                Fallback,
+            ),
+            ("attr.tree", &[("attr.tree", "HEAD")], Fallback),
+            (
+                "notes.displayRef",
+                &[("notes.displayRef", "bogus")],
+                Fallback,
+            ),
+            (
+                "notes.displayRef set",
+                &[("notes.displayRef", "refs/notes/*")],
+                Fallback,
+            ),
+            (
+                "notes.rewriteRef",
+                &[("notes.rewriteRef", "refs/notes/x")],
+                Native,
+            ),
+            ("diff.external", &[("diff.external", "true")], Native),
+            ("core.pager", &[("core.pager", "cat")], Native),
+        ];
+        for (name, config, expect) in cases {
+            let mut harness = Harness::new(Fixture::Clean);
+            isolate(&mut harness);
+            (*name).clone_into(&mut harness.name);
+            fs::write(harness.repo.path().join(".gitattributes"), "*.txt diff=x\n").unwrap();
+            fs::write(harness.repo.path().join("a.txt"), "banana\n").unwrap();
+            git(&harness.repo, &["add", "a.txt"]);
+            commit(&harness.repo);
+            for (key, value) in *config {
+                git(&harness.repo, &["config", key, value]);
+            }
+            let mut probe = Probe::new(&harness);
+            for path in ["a.txt", "tracked.txt"] {
+                for call in calls(&format!("HEAD:{path}")) {
+                    probe.expect(&argv(&call), *expect);
+                }
+            }
+        }
+        // In a file the configuration includes.
+        let mut harness = Harness::new(Fixture::Clean);
+        isolate(&mut harness);
+        let included = harness.repo.path().join(".git/more.cfg");
+        fs::write(included, "[diff \"x\"]\n\ttextconv = sed s/a/Z/\n").unwrap();
+        git(&harness.repo, &["config", "include.path", "more.cfg"]);
+        Probe::new(&harness).expect(&["show", "--textconv", "HEAD:tracked.txt"], Fallback);
+    }
+}
+
+/// A key the daemon does not know, in a section these forms read or one
+/// they do not, costs no form its in-process answer: only keys git reads on
+/// the way to the answer are checked.
+#[test]
+fn unknown_keys_that_git_does_not_read_cost_no_form() {
+    let mut harness = Harness::new(Fixture::Clean);
+    "unknown keys".clone_into(&mut harness.name);
+    let home = harness.repo.path().with_file_name("home");
+    fs::create_dir_all(&home).unwrap();
+    harness
+        .env
+        .push(("HOME".to_owned(), home.to_str().unwrap().to_owned()));
+    harness.env.push((
+        "XDG_CONFIG_HOME".to_owned(),
+        home.to_str().unwrap().to_owned(),
+    ));
+    for (key, value) in [
+        ("index.somethingNew", "1"),
+        ("remote.origin.gh-resolved", "base"),
+        ("branch.main.vscode-merge-base", "origin/main"),
+        ("gpg.format", "openpgp"),
+        ("submodule.recurse", "true"),
+        ("splitIndex.maxPercentChange", "50"),
+        ("notes.rewriteRef", "refs/notes/x"),
+        ("diff.x.cachetextconv", "true"),
+        ("vscode.setting", "x"),
+    ] {
+        git(&harness.repo, &["config", key, value]);
+    }
+    let mut probe = Probe::new(&harness);
+    for args in [
+        &["rev-parse", "HEAD"][..],
+        &["log", "-n", "1", "--format=%H"],
+        &["cat-file", "-s", "HEAD:tracked.txt"],
+        &["ls-files", "--stage", "--", "tracked.txt"],
+        &["show", "--textconv", "HEAD:tracked.txt"],
+        &[
+            "-c",
+            "i18n.logOutputEncoding=UTF-8",
+            "show",
+            "--textconv",
+            "HEAD:tracked.txt",
+        ],
+    ] {
+        probe.expect(args, Native);
+    }
+}
