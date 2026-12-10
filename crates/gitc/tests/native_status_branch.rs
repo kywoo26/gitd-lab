@@ -42,8 +42,32 @@ fn ahead(harness: &Harness) {
     git(harness, &commit);
 }
 
+/// `main` tracks a branch whose name is no text, as far as a file system
+/// lets a ref be called so.
+#[cfg(target_os = "linux")]
+fn upstream_in_bytes(harness: &Harness) {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt as _;
+    upstream(harness);
+    let run = |args: &[&[u8]]| {
+        let mut git = harness.command("git");
+        let done = git
+            .args(args.iter().map(|arg| OsStr::from_bytes(arg)))
+            .output();
+        assert!(done.unwrap().status.success(), "git {args:?}");
+    };
+    run(&[b"config", b"branch.main.merge", b"refs/heads/topic\xff"]);
+    run(&[b"update-ref", b"refs/remotes/origin/topic\xff", b"HEAD"]);
+}
+
 const BRANCHES: &[Case] = &[
     case("upstream", upstream, Native),
+    #[cfg(target_os = "linux")]
+    case(
+        "upstream whose name is not UTF-8",
+        upstream_in_bytes,
+        Native,
+    ),
     case("ahead of the upstream", ahead, Native),
     case(
         "upstream gone",

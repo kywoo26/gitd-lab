@@ -150,7 +150,7 @@ fn safe_component(value: &str) -> Option<&str> {
 
 /// Worktree .gitmodules only. Git may read the index or HEAD when it is
 /// absent and may warn about invalid names and values.
-fn mappings(root: &Path) -> Option<BTreeMap<String, String>> {
+pub(super) fn mappings(root: &Path) -> Option<BTreeMap<String, String>> {
     let path = root.join(".gitmodules");
     if !metadata(&path).ok()??.is_file() {
         return None;

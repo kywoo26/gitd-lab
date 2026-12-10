@@ -64,16 +64,33 @@ pub(super) fn compared(
     compare: Compare,
     refresh: bool,
 ) -> Option<Compared> {
-    let every_file = gix::dir::walk::EmissionMode::Matching;
-    let dirwalk = match untracked {
-        Untracked::No => None,
-        _ => Some(repo.dirwalk_options().ok()?.emit_untracked(every_file)),
-    };
     let workdir = repo.workdir()?;
+    if index
+        .entries()
+        .iter()
+        .any(|entry| entry.mode == Mode::COMMIT)
+    {
+        // git reads `.gitmodules` to learn how to look at each submodule,
+        // and warns or dies over what it does not like in it.
+        crate::native::submodule_status::mappings(workdir)?;
+    }
+    let every_file = gix::dir::walk::EmissionMode::Matching;
+    // Ignored names are asked for to learn of ignore files among them.
+    let dirwalk = if untracked == Untracked::No {
+        None
+    } else {
+        let options = repo.dirwalk_options().ok()?;
+        Some(
+            options
+                .emit_untracked(every_file)
+                .emit_ignored(Some(every_file)),
+        )
+    };
     let mut seen = Seen {
         stat: repo.stat_options().ok()?,
         changed: Vec::new(),
         untracked: Vec::new(),
+        ignored: Vec::new(),
         read: Vec::new(),
         stale: false,
         refused: false,
@@ -97,7 +114,14 @@ pub(super) fn compared(
     if seen.refused || unreadable || (refresh && seen.stale) {
         return None;
     }
-    converted_as_stored(repo, index, &seen.read).then_some(())?;
+    super::rules::converted_as_stored(repo, index, &seen.read).then_some(())?;
+    super::rules::attribute_files_quiet(repo, index, &seen.read)?;
+    if untracked != Untracked::No {
+        let tracked = index.entries().iter().map(|entry| entry.path(index));
+        let found = seen.untracked.iter().chain(&seen.ignored);
+        let found = found.map(|path| path.as_bstr());
+        super::rules::ignore_files_quiet(repo, tracked.chain(found))?;
+    }
     for (path, _, _, state) in &seen.changed {
         if *state == Worktree::Deleted && holds_repository(workdir, path.as_ref())? {
             return None;
@@ -151,6 +175,8 @@ struct Seen {
     changed: Vec<(BString, Mode, gix::ObjectId, Worktree)>,
     /// Files, and repositories with a `/` at the end.
     untracked: Vec<BString>,
+    /// What the ignore rules hide, a directory as one name.
+    ignored: Vec<BString>,
     /// Paths whose content was read and converted for the comparison.
     read: Vec<(BString, Mode)>,
     /// An unchanged file has stat data other than the index records.
@@ -228,6 +254,7 @@ impl Seen {
         match (entry.status, entry.disk_kind) {
             (Status::Untracked, Some(Kind::File | Kind::Symlink)) => {}
             (Status::Untracked, Some(Kind::Repository)) => path.push(b'/'),
+            (Status::Ignored(_), _) => return self.ignored.push(path),
             _ => {
                 self.refused = true;
                 return;
@@ -255,35 +282,6 @@ impl SubmoduleStatus for NotCheckedOut {
         let checked_out = holds_repository(&self.0, rela_path).unwrap_or(true);
         Ok(checked_out.then_some(()))
     }
-}
-
-/// Whether the files gix read went through no conversion but that of line
-/// endings: no `filter` (git would run its command), `ident` or
-/// `working-tree-encoding`.
-fn converted_as_stored(
-    repo: &gix::Repository,
-    index: &gix::index::State,
-    read: &[(BString, Mode)],
-) -> bool {
-    if read.is_empty() {
-        return true;
-    }
-    let source = gix::worktree::stack::state::attributes::Source::WorktreeThenIdMapping;
-    let Ok(mut stack) = repo.attributes_only(index, source) else {
-        return false;
-    };
-    let mut matches =
-        stack.selected_attribute_matches(["filter", "ident", "working-tree-encoding"]);
-    read.iter().all(|(path, mode)| {
-        let Ok(platform) = stack.at_entry(path.as_bstr(), Some(*mode)) else {
-            return false;
-        };
-        platform.matching_attributes(&mut matches);
-        matches.iter_selected().all(|found| {
-            use gix::attrs::StateRef::{Unset, Unspecified};
-            matches!(found.assignment.state, Unset | Unspecified)
-        })
-    })
 }
 
 /// Whether the tracked `path` is now a directory with a `.git` in it. git

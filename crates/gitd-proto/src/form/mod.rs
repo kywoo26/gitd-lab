@@ -7,13 +7,15 @@
 //! for its answer; adding a command adds an arm to `parse` and to `gitd`'s
 //! `native::answer`.
 
+mod config_get;
 mod diff;
 mod log;
 mod rev_parse;
 mod status;
 mod submodule_status;
 
-pub use log::{Ending, Log};
+pub use config_get::ConfigGet;
+pub use log::{Ending, Log, Part};
 pub use status::{Format, Status, Untracked};
 
 /// A call the daemon may answer in-process.
@@ -21,12 +23,15 @@ pub use status::{Format, Status, Untracked};
 pub enum Form {
     /// `git rev-parse HEAD`
     RevParseHead,
-    /// `git log -n <N> --format=%H` and its spellings.
+    /// `git log -n <N> --format=<template> [-z]` and its spellings, maybe
+    /// after `-c i18n.logOutputEncoding=UTF-8`.
     Log(Log),
     /// `git status --porcelain=v2` and its switches, and `git status -z`.
     Status(Status),
     /// `git diff --name-status -z --diff-filter=ADMR --`
     DiffNameStatus,
+    /// `git config --get <key>`
+    ConfigGet(ConfigGet),
     /// `git submodule status`
     SubmoduleStatus,
 }
@@ -40,12 +45,21 @@ pub enum Form {
 pub fn parse(argv: &[String]) -> Option<Form> {
     let global = |arg: &&String| *arg == "--no-pager" || *arg == "--no-optional-locks";
     let start = argv.iter().take_while(global).count();
-    let (command, rest) = argv[start..].split_first()?;
+    let argv = &argv[start..];
+    if let [c, setting, command, rest @ ..] = argv
+        && c == "-c"
+        && setting == "i18n.logOutputEncoding=UTF-8"
+        && command == "log"
+    {
+        return log::parse(rest, true).map(Form::Log);
+    }
+    let (command, rest) = argv.split_first()?;
     match command.as_str() {
         "rev-parse" => rev_parse::parse(rest),
-        "log" => log::parse(rest).map(Form::Log),
+        "log" => log::parse(rest, false).map(Form::Log),
         "status" => status::parse(rest).map(Form::Status),
         "diff" => diff::parse(rest),
+        "config" => config_get::parse(rest).map(Form::ConfigGet),
         "submodule" => submodule_status::parse(rest),
         _ => None,
     }
@@ -59,6 +73,9 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
     let log = Log {
         max_count: 1,
         ending: Ending::Terminator,
+        nul: false,
+        template: vec![Part::Hash],
+        utf8_output: false,
     };
     let status = Status {
         format: Format::V2,
@@ -66,11 +83,17 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
         nul: false,
         untracked: None,
     };
+    let config_get = ConfigGet {
+        section: "core".to_owned(),
+        subsection: None,
+        name: "bare".to_owned(),
+    };
     let forms = [
         Form::RevParseHead,
         Form::Log(log),
         Form::Status(status),
         Form::DiffNameStatus,
+        Form::ConfigGet(config_get),
         Form::SubmoduleStatus,
     ];
     forms
@@ -78,12 +101,13 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
         .map(|form| {
             let argv: &'static [&'static str] = match form {
                 Form::RevParseHead => &["rev-parse", "HEAD"],
-                Form::SubmoduleStatus => &["submodule", "status"],
                 Form::Log(_) => &["log", "-n", "1", "--format=%H"],
                 Form::Status(_) => &["status", "--porcelain=v2", "-b"],
                 Form::DiffNameStatus => {
                     &["diff", "--name-status", "-z", "--diff-filter=ADMR", "--"]
                 }
+                Form::ConfigGet(_) => &["config", "--get", "core.bare"],
+                Form::SubmoduleStatus => &["submodule", "status"],
             };
             (form, argv)
         })
@@ -108,20 +132,68 @@ mod tests {
 
     #[test]
     fn commands_are_told_apart() {
-        let log = Form::Log(Log {
-            max_count: 1,
-            ending: Ending::Terminator,
-        });
+        let log = |utf8_output| {
+            Form::Log(Log {
+                max_count: 1,
+                ending: Ending::Terminator,
+                nul: false,
+                template: vec![Part::Hash],
+                utf8_output,
+            })
+        };
         let cases: &[(&[&str], Option<Form>)] = &[
             (&["rev-parse", "HEAD"], Some(Form::RevParseHead)),
             (
                 &["--no-pager", "rev-parse", "HEAD"],
                 Some(Form::RevParseHead),
             ),
-            (&["log", "-1", "--format=%H"], Some(log.clone())),
+            (&["log", "-1", "--format=%H"], Some(log(false))),
             (
                 &["--no-pager", "--no-pager", "log", "-1", "--format=%H"],
-                Some(log),
+                Some(log(false)),
+            ),
+            (
+                &["config", "--get", "commit.template"],
+                Some(Form::ConfigGet(ConfigGet {
+                    section: "commit".to_owned(),
+                    subsection: None,
+                    name: "template".to_owned(),
+                })),
+            ),
+            (&["config", "commit.template"], None),
+            (
+                &[
+                    "-c",
+                    "i18n.logOutputEncoding=UTF-8",
+                    "log",
+                    "-1",
+                    "--format=%H",
+                ],
+                Some(log(true)),
+            ),
+            (
+                &[
+                    "-c",
+                    "i18n.logOutputEncoding=utf-8",
+                    "log",
+                    "-1",
+                    "--format=%H",
+                ],
+                None,
+            ),
+            (
+                &[
+                    "-c",
+                    "i18n.commitEncoding=UTF-8",
+                    "log",
+                    "-1",
+                    "--format=%H",
+                ],
+                None,
+            ),
+            (
+                &["-c", "i18n.logOutputEncoding=UTF-8", "rev-parse", "HEAD"],
+                None,
             ),
             (
                 &["--no-optional-locks", "rev-parse", "HEAD"],

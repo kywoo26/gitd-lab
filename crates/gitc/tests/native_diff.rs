@@ -253,6 +253,59 @@ const STATES: &[Case] = &[
         },
         Fallback,
     ),
+    // What git reads beside the files it compares (`status_rules`).
+    diff(
+        "attribute name git rejects",
+        |h| {
+            write(h, ".gitattributes", "* [\n");
+            write(h, "tracked.txt", "ORIGINAL\n");
+        },
+        Fallback,
+    ),
+    diff(
+        "negative attribute pattern",
+        |h| {
+            write(h, ".gitattributes", "!tracked.txt text\n");
+            write(h, "tracked.txt", "changed\n");
+        },
+        Fallback,
+    ),
+    diff(
+        "filter without a driver",
+        |h| {
+            write(h, ".gitattributes", "*.txt filter=missing\n");
+            write(h, "tracked.txt", "changed\n");
+        },
+        Native,
+    ),
+    diff(
+        "submodule setting git warns about",
+        |h| {
+            fs::create_dir(h.repo.path().join("sub")).unwrap();
+            let head = h.repo.git(&["rev-parse", "HEAD"]).unwrap();
+            let head = String::from_utf8(head.stdout).unwrap();
+            let entry = format!("160000,{},sub", head.trim());
+            git(h, &["update-index", "--add", "--cacheinfo", &entry]);
+            let lines = "[submodule \"sub\"]\n\tpath = sub\n\turl = ./x\n\tignore = invalid\n";
+            write(h, ".gitmodules", lines);
+        },
+        Fallback,
+    ),
+    // An ignore file is not this form's to read.
+    diff(
+        "ignore file is a directory with a file",
+        |h| write(h, ".gitignore/inside", "x\n"),
+        Native,
+    ),
+    Case {
+        cwd: ".git",
+        ..diff("in the repository's directory", |_| {}, Fallback)
+    },
+    // Only `status` reads the variable.
+    Case {
+        env: &[("GIT_OPTIONAL_LOCKS", "junk")],
+        ..diff("optional locks: no boolean", |_| {}, Native)
+    },
     // A path that is no longer a file.
     diff(
         "a file that became a directory",

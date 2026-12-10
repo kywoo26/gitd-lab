@@ -21,6 +21,12 @@ pub(super) struct Upstream {
     pub(super) ahead_behind: Option<(usize, usize)>,
 }
 
+/// Names are bytes to git and need not be UTF-8, so they are put together
+/// as bytes: formatting one as text would replace what is not.
+fn joined(parts: &[&[u8]]) -> BString {
+    parts.concat().into()
+}
+
 /// The branch lines for a HEAD at the commit `head`, or `None` if this is
 /// a case for git:
 ///
@@ -77,19 +83,19 @@ pub(super) fn branch(repo: &gix::Repository, head: gix::ObjectId) -> Option<Bran
             return None;
         };
         let fetch = fetch.strip_prefix(b"+").unwrap_or(fetch);
-        let expected = format!("refs/heads/*:refs/remotes/{remote}/*");
-        let plain = fetch == expected.as_bytes()
+        let expected = joined(&[b"refs/heads/*:refs/remotes/", remote, b"/*"]);
+        let plain = fetch == expected.as_slice()
             && !values("remote", remote, "url").is_empty()
             && merged != "HEAD"
             && !merged.ends_with(b"/HEAD");
         plain.then_some(())?;
-        let short = BString::from(format!("{remote}/{merged}"));
+        let short = joined(&[remote, b"/", merged]);
         let shadows = &["", "refs/", "refs/tags/", "refs/heads/"];
-        (format!("refs/remotes/{short}").into(), short, shadows)
+        (joined(&[b"refs/remotes/", &short]), short, shadows)
     };
     // git shortens the name unless a ref of one of these names exists.
     for prefix in shadows {
-        let shadow = BString::from(format!("{prefix}{short}"));
+        let shadow = joined(&[prefix.as_bytes(), &short]);
         let in_git_dir = |dir: &std::path::Path| {
             let path = gix::path::from_bstr(shadow.as_bstr()).ok()?;
             Some(dir.join(path).symlink_metadata().is_ok())

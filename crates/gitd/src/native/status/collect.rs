@@ -54,13 +54,16 @@ pub(super) struct Changes {
 ///
 /// - the index is sparse, or has unmerged, intent-to-add, skip-worktree
 ///   or assume-unchanged entries;
-/// - a submodule is checked out, or its directory is gone;
+/// - a submodule is checked out, or its directory is gone, or the index
+///   has one and `.gitmodules` is not a file git reads without a word;
 /// - HEAD and the index differ in a submodule, or by an addition together
 ///   with a deletion (or with anything, when copies are looked for): git
 ///   would look for renames;
 /// - a tracked path is now a directory with a repository in it, or neither
 ///   a file nor a symbolic link;
-/// - a file that had to be read has a filter, `ident` or an encoding;
+/// - a file that had to be read has a configured filter, `ident` or an
+///   encoding, or attributes from a file git would complain about;
+/// - an ignore file that git would warn about (`rules`);
 /// - a directory could not be read (git warns), or holds something that
 ///   is neither file, link nor directory;
 /// - an untracked name is not git's to list plainly (`listed`);

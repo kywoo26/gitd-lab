@@ -13,6 +13,7 @@
 mod branch;
 mod collect;
 mod distance;
+mod rules;
 mod staged;
 mod untracked;
 mod v1;
@@ -45,7 +46,7 @@ pub(super) fn answer(
         .into_iter()
         .find_map(|key| config.string(key))
         .is_some_and(|value| value == "copy" || value == "copies");
-    let changes = collect::changes(repo, head_tree, untracked, copies, refreshes(request))?;
+    let changes = collect::changes(repo, head_tree, untracked, copies, refreshes(request)?)?;
     match status.format {
         Format::V1 => v1::body(&changes, &mut out),
         Format::V2 => v2::body(&changes, layout, &mut out),
@@ -129,13 +130,59 @@ pub(super) fn worktree_supported(config: &gix::config::Snapshot<'_>) -> bool {
     read_with_the_index && !refused
 }
 
-/// Whether the caller's git would write the index it refreshed: not with
-/// `--no-optional-locks`, and not with `GIT_OPTIONAL_LOCKS` set to anything.
-fn refreshes(request: &Request) -> bool {
-    let switched_off = request.argv.iter().any(|arg| arg == "--no-optional-locks");
-    let by_environment = request
-        .env
-        .as_ref()
-        .is_some_and(|env| env.contains_key("GIT_OPTIONAL_LOCKS"));
-    !switched_off && !by_environment
+/// Whether the caller's git would write the index it refreshed
+/// (`builtin/commit.c`, `cmd_status`). `--no-optional-locks` sets
+/// `GIT_OPTIONAL_LOCKS` to 0 whatever it was. Without it git reads the
+/// variable as a boolean, true when unset, and dies of a value that is
+/// none: `None` for any but the plain spellings of one.
+fn refreshes(request: &Request) -> Option<bool> {
+    if request.argv.iter().any(|arg| arg == "--no-optional-locks") {
+        return Some(false);
+    }
+    let value = request.env.as_ref()?.get("GIT_OPTIONAL_LOCKS");
+    match value.map(String::as_str) {
+        None | Some("1" | "true" | "yes" | "on") => Some(true),
+        Some("0" | "false" | "no" | "off") => Some(false),
+        Some(_) => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_index_is_refreshed_unless_optional_locks_are_off() {
+        let cases: &[(&[&str], Option<&str>, Option<bool>)] = &[
+            (&["status"], None, Some(true)),
+            (&["status"], Some("1"), Some(true)),
+            (&["status"], Some("true"), Some(true)),
+            (&["status"], Some("on"), Some(true)),
+            (&["status"], Some("0"), Some(false)),
+            (&["status"], Some("false"), Some(false)),
+            (&["status"], Some("no"), Some(false)),
+            // git reads these too, or dies of them.
+            (&["status"], Some(""), None),
+            (&["status"], Some("junk"), None),
+            (&["status"], Some("2"), None),
+            (&["status"], Some("TRUE"), None),
+            // The switch replaces whatever the variable says.
+            (&["--no-optional-locks", "status"], None, Some(false)),
+            (&["--no-optional-locks", "status"], Some("1"), Some(false)),
+            (
+                &["--no-optional-locks", "status"],
+                Some("junk"),
+                Some(false),
+            ),
+        ];
+        for &(argv, value, expected) in cases {
+            let value = value.map(|value| ("GIT_OPTIONAL_LOCKS".to_owned(), value.to_owned()));
+            let request = Request {
+                cwd: String::new(),
+                argv: argv.iter().map(|&arg| arg.to_owned()).collect(),
+                env: Some(value.into_iter().collect()),
+            };
+            assert_eq!(refreshes(&request), expected, "{argv:?} {:?}", request.env);
+        }
+    }
 }
