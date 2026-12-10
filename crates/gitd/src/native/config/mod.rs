@@ -15,6 +15,7 @@ mod value;
 use gitd_proto::form::Form;
 
 pub use value::Value;
+pub(super) use value::valid;
 
 /// The subsections a rule covers.
 enum Names {
@@ -214,6 +215,16 @@ mod tests {
             "[core]\n\tabbrev = bogus\n[core]\n\tabbrev = 12\n",
         ] {
             assert!(!check(text), "{text}");
+        }
+    }
+
+    #[test]
+    fn only_submodule_status_selects_submodule_keys_and_index_threads() {
+        let extra = |key: &Key| {
+            key.section == "submodule" || key.section == "index" && key.name == "threads"
+        };
+        for (form, _) in gitd_proto::form::examples() {
+            assert_eq!(keys(&form).iter().any(extra), form == Form::SubmoduleStatus);
         }
     }
 
