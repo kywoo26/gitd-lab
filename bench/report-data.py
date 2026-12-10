@@ -400,7 +400,14 @@ def build_m4(args, root):
                  for os_name in report_m4.OS for version in report_m4.VERSIONS}
     app_cells = {f"app-cost-linux-git-{version}": version for version in report_m4.VERSIONS}
     for kind, run_id in (("matrix", args.run), ("git", args.git_run), ("app", args.app_run)):
-        run, jobs = run_metadata(run_id)
+        directory = root/kind
+        snapshot = directory/"source.json"
+        if args.from_raw:
+            raw = load(snapshot)
+            run, jobs = raw["run"], raw["jobs"]
+            require(run["id"] == run_id, f"Unexpected run in {snapshot}")
+        else:
+            run, jobs = run_metadata(run_id)
         require(run["head_sha"] == args.m4 and run["status"] == "completed",
                 f"Run {run_id} must be completed at the selected SHA {args.m4}")
         if kind == "matrix":
@@ -410,10 +417,15 @@ def build_m4(args, root):
         else:
             expected = set(git_cells if kind == "git" else app_cells)
         known.update(expected)
-        directory = root/kind
-        directory.mkdir(exist_ok=True)
         present = expected - missing.keys()
-        ids = download_artifacts(run_id, present, directory) if present else {}
+        if args.from_raw:
+            ids = raw["artifacts"]
+            require(ids.keys() == present and all((directory/name).is_dir() for name in present),
+                    f"Selected artifacts differ from {snapshot}")
+        else:
+            directory.mkdir(exist_ok=True)
+            ids = download_artifacts(run_id, present, directory) if present else {}
+            save(snapshot, dict(run=run, jobs=jobs, artifacts=ids))
         sources[kind] = dict(run_url=run["html_url"], attempt=run["run_attempt"], date=run["created_at"],
                              jobs={job["name"]: dict(url=job["html_url"], conclusion=job["conclusion"])
                                    for job in jobs if job["conclusion"] != "skipped"},
@@ -466,6 +478,7 @@ def main():
     parser.add_argument("--git-run", type=int, help="two-OS Git version and coverage run")
     parser.add_argument("--app-run", type=int, help="Linux app cost run")
     parser.add_argument("--missing-reason", action="append", default=[], metavar="ARTIFACT=REASON")
+    parser.add_argument("--from-raw", type=Path, help="rebuild M4 from a preserved raw artifact directory")
     parser.add_argument("--output", type=Path, help="M4 data destination")
     args = parser.parse_args()
     if args.m4:
@@ -475,14 +488,14 @@ def main():
         if output.resolve() == OUTPUT.resolve():
             parser.error("M4 output must be separate from the historical data directory")
         Path(".scratch").mkdir(exist_ok=True)
-        root = Path(tempfile.mkdtemp(prefix=f"m4-{args.m4[:12]}-", dir=".scratch"))
+        root = args.from_raw or Path(tempfile.mkdtemp(prefix=f"m4-{args.m4[:12]}-", dir=".scratch"))
         print(f"Raw artifacts: {root}")
         data = build_m4(args, root)
         output.mkdir(parents=True, exist_ok=True)
         for name, value in data.items():
             save(output/f"{name}.json", value)
         return
-    if args.git_run or args.app_run or args.missing_reason or args.output:
+    if args.git_run or args.app_run or args.missing_reason or args.output or args.from_raw:
         parser.error("M4 options require --m4")
     missing = set(args.allow_missing)
     run, jobs = run_metadata(args.run)
