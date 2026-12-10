@@ -11,11 +11,13 @@ mod config_get;
 mod for_each_ref;
 mod log;
 mod rev_parse;
+mod status;
 mod submodule_status;
 
 pub use config_get::ConfigGet;
 pub use for_each_ref::{Atom, ForEachRef};
 pub use log::{Ending, Log, Part};
+pub use status::{Status, Untracked};
 
 /// A call the daemon may answer in-process.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -25,6 +27,8 @@ pub enum Form {
     /// `git log -n <N> --format=<template> [-z]` and its spellings, maybe
     /// after `-c i18n.logOutputEncoding=UTF-8`.
     Log(Log),
+    /// `git status --porcelain=v2` and its switches.
+    Status(Status),
     ForEachRef(ForEachRef),
     /// `git config --get <key>`
     ConfigGet(ConfigGet),
@@ -36,9 +40,11 @@ pub enum Form {
 /// not one the daemon answers; the real git has to run.
 ///
 /// A leading `--no-pager` is accepted: requests never go to a terminal, so
-/// it changes nothing.
+/// it changes nothing. So is `--no-optional-locks`: it keeps git from
+/// writing the index it refreshed, which the daemon never does.
 pub fn parse(argv: &[String]) -> Option<Form> {
-    let start = argv.iter().take_while(|arg| *arg == "--no-pager").count();
+    let global = |arg: &&String| *arg == "--no-pager" || *arg == "--no-optional-locks";
+    let start = argv.iter().take_while(global).count();
     let argv = &argv[start..];
     if let [c, setting, command, rest @ ..] = argv
         && c == "-c"
@@ -52,6 +58,7 @@ pub fn parse(argv: &[String]) -> Option<Form> {
         "rev-parse" => rev_parse::parse(rest),
         "for-each-ref" => for_each_ref::parse(rest).map(Form::ForEachRef),
         "log" => log::parse(rest, false).map(Form::Log),
+        "status" => status::parse(rest).map(Form::Status),
         "config" => config_get::parse(rest).map(Form::ConfigGet),
         "submodule" => submodule_status::parse(rest),
         _ => None,
@@ -68,6 +75,11 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
         nul: false,
         template: vec![Part::Hash],
         utf8_output: false,
+    };
+    let status = Status {
+        branch: true,
+        nul: false,
+        untracked: None,
     };
     let log_template = Log {
         max_count: 1,
@@ -103,6 +115,7 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
         Form::RevParseHead,
         Form::Log(log),
         Form::Log(log_template),
+        Form::Status(status),
         Form::ConfigGet(config_get),
         Form::ForEachRef(refs),
         Form::ForEachRef(objects),
@@ -122,6 +135,7 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
                 "-z",
             ],
             Form::Log(_) => &["log", "-n", "1", "--format=%H"],
+            Form::Status(_) => &["status", "--porcelain=v2", "-b"],
             Form::ConfigGet(_) => &["config", "--get", "core.bare"],
             Form::ForEachRef(refs) if refs.atoms.contains(&Atom::PeeledObjectName) => object_query,
             Form::SubmoduleStatus => &["submodule", "status"],
@@ -213,8 +227,22 @@ mod tests {
                 &["-c", "i18n.logOutputEncoding=UTF-8", "rev-parse", "HEAD"],
                 None,
             ),
+            (
+                &["--no-optional-locks", "rev-parse", "HEAD"],
+                Some(Form::RevParseHead),
+            ),
+            (
+                &["--no-optional-locks", "status", "--porcelain=2", "-z"],
+                Some(Form::Status(Status {
+                    branch: false,
+                    nul: true,
+                    untracked: None,
+                })),
+            ),
             (&[], None),
             (&["--no-pager"], None),
+            (&["--no-optional-locks"], None),
+            (&["status", "--no-optional-locks", "--porcelain=v2"], None),
             (&["-c", "x.y=z", "rev-parse", "HEAD"], None),
             (&["--git-dir=.git", "rev-parse", "HEAD"], None),
             (&["status"], None),

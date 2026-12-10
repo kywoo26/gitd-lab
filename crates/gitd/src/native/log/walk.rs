@@ -9,10 +9,10 @@ use gix::ObjectId;
 
 /// What the walk needs of a commit.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Commit<Id> {
+pub(in crate::native) struct Commit<Id> {
     /// The committer timestamp, as git's `parse_commit_date` reads it.
-    pub(super) date: u64,
-    pub(super) parents: Vec<Id>,
+    pub(in crate::native) date: u64,
+    pub(in crate::native) parents: Vec<Id>,
 }
 
 /// The first `count` commits of git's default walk from `start` (revision.c,
@@ -61,7 +61,7 @@ pub(super) fn walk<Id: Copy + Eq + Hash + Ord>(
 /// git reads some malformed commits leniently (a date it cannot find counts
 /// as 0, and the commit-graph keeps only 34 bits of it). Those, upper-case
 /// hex and anything else unusual are `None` here: the caller falls back.
-pub(super) fn parse(raw: &[u8]) -> Option<Commit<ObjectId>> {
+pub(in crate::native) fn parse(raw: &[u8]) -> Option<Commit<ObjectId>> {
     let (_tree, mut rest) = hex_line(raw.strip_prefix(b"tree ")?)?;
     let mut parents = Vec::new();
     while let Some(line) = rest.strip_prefix(b"parent ") {
