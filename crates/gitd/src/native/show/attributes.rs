@@ -205,3 +205,18 @@ mod tests {
         assert_eq!(user_file(vars(&[("HOME", "")])), None);
     }
 }
+
+#[cfg(test)]
+mod debug_windows {
+    #[test]
+    fn debug_system_attributes() {
+        let config = gix::path::env::system_config();
+        let file = config.map(|c| c.with_file_name("gitattributes"));
+        let text = file
+            .as_ref()
+            .map(|f| (f.symlink_metadata().map(|m| m.len()).ok(), std::fs::read_to_string(f).ok()));
+        let user = super::user_file(|n| std::env::var_os(n));
+        let user_state = user.as_ref().map(|f| f.symlink_metadata().map(|m| m.len()).ok());
+        panic!("DEBUG {config:?} {file:?} {text:?} user={user:?} {user_state:?}");
+    }
+}
