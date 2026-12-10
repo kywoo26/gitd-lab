@@ -184,9 +184,22 @@ pub(crate) fn rebase(lab: &mut Lab, _: &mut Rng) -> String {
     String::new()
 }
 
-/// A submodule entry without its checkout.
+/// A submodule entry: without its directory, with an empty one (not
+/// checked out), or with a repository in it.
 pub(crate) fn gitlink(lab: &mut Lab, rng: &mut Rng) -> String {
     let path = rng.pick(&["module", "dir/module"]);
+    match rng.below(4) {
+        0 => {}
+        1 => {
+            let _ = fs::create_dir_all(lab.path(path));
+            let init = lab
+                .command(&["init", "-q"])
+                .current_dir(lab.path(path))
+                .output();
+            init.unwrap();
+        }
+        _ => drop(fs::create_dir_all(lab.path(path))),
+    }
     let head = lab.git(&["rev-parse", "HEAD"]);
     let entry = format!(
         "160000,{},{path}",

@@ -185,12 +185,14 @@ impl Lab {
 
     /// Lets the directory a step locked be removed.
     fn unlock(&self) {
+        let locked = self.path("locked");
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt as _;
-            let open = std::fs::Permissions::from_mode(0o755);
-            let _ = std::fs::set_permissions(self.path("locked"), open);
+            let _ = std::fs::set_permissions(locked, std::fs::Permissions::from_mode(0o755));
         }
+        #[cfg(not(unix))]
+        drop(locked);
     }
 
     /// A directory outside the repository, for files settings point to.

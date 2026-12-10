@@ -55,7 +55,8 @@ pub(super) struct Changes {
 /// `None` if this is a state for git:
 ///
 /// - the index is sparse, or has unmerged, intent-to-add, skip-worktree
-///   or assume-unchanged entries, or a submodule;
+///   or assume-unchanged entries;
+/// - a submodule is checked out, or its directory is gone;
 /// - HEAD and the index differ in a submodule, or by an addition together
 ///   with a deletion (or with anything, when copies are looked for): git
 ///   would look for renames;
@@ -76,11 +77,11 @@ pub(super) fn changes(
     let index = repo.index_or_empty().ok()?;
     let refused = Flags::ASSUME_VALID | Flags::SKIP_WORKTREE | Flags::INTENT_TO_ADD;
     let plain = index.entries().iter().all(|entry| {
-        let blob = matches!(
+        let known = matches!(
             entry.mode,
-            Mode::FILE | Mode::FILE_EXECUTABLE | Mode::SYMLINK
+            Mode::FILE | Mode::FILE_EXECUTABLE | Mode::SYMLINK | Mode::COMMIT
         );
-        blob && entry.stage_raw() == 0 && !entry.flags.intersects(refused)
+        known && entry.stage_raw() == 0 && !entry.flags.intersects(refused)
     });
     if index.is_sparse() || !plain {
         return None;
@@ -107,7 +108,7 @@ pub(super) fn changes(
             Vec::<BString>::new(),
             &mut seen,
             FastEq,
-            NoSubmodules,
+            NotCheckedOut(repo.workdir()?.to_owned()),
             &mut gix::progress::Discard,
             &AtomicBool::new(false),
             gix::status::index_worktree::Options {
@@ -173,6 +174,11 @@ impl<'index> worktree::VisitEntry<'index> for Seen {
 
 impl Seen {
     fn tracked(&mut self, entry: &gix::index::Entry, path: &BStr, status: &EntryStatus<(), ()>) {
+        if entry.mode == Mode::COMMIT {
+            // A submodule that is gone, replaced or checked out.
+            self.refused = true;
+            return;
+        }
         let state = match status {
             EntryStatus::NeedsUpdate(now) => {
                 self.stale |= !now.matches(&entry.stat, self.stat);
@@ -227,19 +233,23 @@ impl Seen {
     }
 }
 
-/// There are no submodules where this is used.
+/// A submodule whose directory has no `.git` is not checked out, and to
+/// git not modified (`submodule.c`, `is_submodule_modified`). One that has
+/// is reported as changed, which `Seen` refuses: git would run a status
+/// inside it.
 #[derive(Clone)]
-struct NoSubmodules;
+struct NotCheckedOut(std::path::PathBuf);
 
-impl SubmoduleStatus for NoSubmodules {
+impl SubmoduleStatus for NotCheckedOut {
     type Output = ();
 
     fn status(
         &mut self,
         _entry: &gix::index::Entry,
-        _rela_path: &BStr,
+        rela_path: &BStr,
     ) -> gix::Result<Option<Self::Output>> {
-        Ok(None)
+        let checked_out = holds_repository(&self.0, rela_path).unwrap_or(true);
+        Ok(checked_out.then_some(()))
     }
 }
 

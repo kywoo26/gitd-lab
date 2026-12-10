@@ -392,6 +392,7 @@ pub(crate) const STEPS: &[Step] = &[
     step("merge", merge),
     step("rebase", rebase),
     step("gitlink", gitlink),
+    step("gitlink", gitlink),
     step("index only", index_only),
     step("index format", index_format),
     step("head", head),
