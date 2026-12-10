@@ -199,6 +199,23 @@ impl Lab {
         drop(locked);
     }
 
+    /// The file a filter driver of `filter` leaves when it runs.
+    fn mark(&self) -> PathBuf {
+        self.dir.path().join("filter-ran")
+    }
+
+    /// A clean filter that changes nothing and leaves a mark. git runs it
+    /// through a shell, which takes `/` in a path on every system.
+    pub(crate) fn filter(&self) -> String {
+        let mark = self.mark().to_str().unwrap().replace('\\', "/");
+        format!("touch '{mark}'; cat")
+    }
+
+    /// Whether a filter ran since this was last asked.
+    pub(crate) fn filter_ran(&self) -> bool {
+        std::fs::remove_file(self.mark()).is_ok()
+    }
+
     /// A directory outside the repository, for files settings point to.
     pub(crate) fn outside(&self) -> &Path {
         self.dir.path()

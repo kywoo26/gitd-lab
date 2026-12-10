@@ -26,6 +26,20 @@ pub(crate) fn rule_file(lab: &mut Lab, rng: &mut Rng) -> String {
     let path = lab.path(file);
     let _ = fs::create_dir_all(path.parent().unwrap());
     let _ = fs::remove_file(&path);
+    // Now and then a file at the size from which git reads none of it,
+    // or just below; sometimes one the index has and the work tree lost.
+    if rng.below(6) == 0 {
+        let size = (100 << 20) + rng.below(3) as u64 - 1;
+        lab.write(file, b"*.txt -text\nb.txt\n#");
+        let grown = fs::File::options().write(true).open(&path);
+        let _ = grown.and_then(|file| file.set_len(size));
+        let indexed = rng.below(4) == 0;
+        if indexed {
+            lab.git(&["add", "-f", file]);
+            let _ = fs::remove_file(&path);
+        }
+        return format!("{file}:{size}:{indexed}");
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::{PermissionsExt as _, symlink};
@@ -98,18 +112,39 @@ pub(crate) fn modules(lab: &mut Lab, rng: &mut Rng) -> String {
     which.to_string()
 }
 
-/// A filter attribute, a driver for it, or a driver nothing asks for.
+/// A filter attribute, a driver for it, a driver nothing asks for, or all
+/// it takes for git to run one: the attribute, its driver and a file to
+/// read. The driver leaves a mark when it runs (`Lab::filter`).
 pub(crate) fn driver(lab: &mut Lab, rng: &mut Rng) -> String {
-    let what = rng.below(4);
+    let what = rng.below(6);
+    let attribute = |lab: &Lab, file: &str, line: &[u8]| {
+        let mut content = fs::read(lab.path(file)).unwrap_or_default();
+        content.extend_from_slice(line);
+        lab.write(file, &content);
+    };
     match what {
         0 | 1 => {
             let file = rng.pick(&[".gitattributes", "dir/.gitattributes"]);
-            let mut content = fs::read(lab.path(file)).unwrap_or_default();
-            content.extend_from_slice(b"*.txt filter=missing\n");
-            lab.write(file, &content);
+            attribute(lab, file, b"*.txt filter=missing\n");
         }
-        2 => drop(lab.git(&["config", "filter.missing.clean", "cat"])),
-        _ => drop(lab.git(&["config", "filter.unused.clean", "cat"])),
+        2 => drop(lab.git(&["config", "filter.missing.clean", &lab.filter()])),
+        3 => {
+            let key = rng.pick(&["filter.unused.clean", "filter.upper.clean"]);
+            lab.git(&["config", key, &lab.filter()]);
+        }
+        _ => {
+            let key = rng.pick(&["clean", "process", "smudge"]);
+            lab.git(&["config", &format!("filter.run.{key}"), &lab.filter()]);
+            attribute(lab, ".gitattributes", b"* filter=run\n");
+            // Other bytes of the same length, or the same bytes again.
+            let path = rng.tracked();
+            if let Ok(mut content) = fs::read(lab.path(path)) {
+                if let (0, Some(first)) = (rng.below(2), content.first_mut()) {
+                    *first = first.wrapping_add(1);
+                }
+                lab.write(path, &content);
+            }
+        }
     }
     what.to_string()
 }

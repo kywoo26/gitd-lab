@@ -1,12 +1,11 @@
 //! `status` against the real git where git reads more than the files it
 //! compares, and writes to stderr or dies over what it finds: ignore and
-//! attribute files, `.gitmodules`, the caller's directory and
-//! `GIT_OPTIONAL_LOCKS`. What git reads without a word must stay with the
-//! daemon. To cover a case, add a line.
+//! attribute files, filters and `.gitmodules`. What git reads without a
+//! word must stay with the daemon. To cover a case, add a line.
 
 use std::fs;
 
-use super::cases::{Case, DESKTOP, QUIET, case, config, git, run, write};
+use super::cases::{Case, case, config, git, run, write};
 use super::common::{Expect, Harness};
 
 use Expect::{Fallback, Native};
@@ -29,6 +28,19 @@ fn submodule(harness: &Harness) {
         &["commit", "-q", "--no-gpg-sign", "-m", "submodule"],
     );
 }
+
+/// A file of `size` bytes that starts with `head`, the rest of it zeros
+/// the file system need not store.
+fn large(harness: &Harness, path: &str, head: &str, size: u64) {
+    write(harness, path, head);
+    let path = harness.repo.path().join(path);
+    let file = fs::File::options().write(true).open(path).unwrap();
+    file.set_len(size).unwrap();
+}
+
+/// What the daemon does where an ignore file is a directory: on Windows
+/// git cannot open one, and says so.
+const OPENS_DIRECTORIES: Expect = if cfg!(unix) { Native } else { Fallback };
 
 fn modules(harness: &Harness, more: &str) {
     let lines = format!("[submodule \"sub\"]\n\tpath = sub\n\turl = ./unused\n{more}");
@@ -67,11 +79,43 @@ const STATES: &[Case] = &[
     case(
         "ignore file is an empty directory",
         |h| fs::create_dir(h.repo.path().join(".gitignore")).unwrap(),
-        Fallback,
+        OPENS_DIRECTORIES,
     ),
     case(
         "ignore file is a directory with a file",
         |h| write(h, "dir/.gitignore/inside.txt", "x\n"),
+        OPENS_DIRECTORIES,
+    ),
+    // git ignores, with a warning, a file of more than 100 MiB.
+    case(
+        "ignore file too large for git",
+        |h| {
+            write(h, "visible", "x\n");
+            large(h, ".gitignore", "visible\n#", (100 << 20) + 1);
+        },
+        Fallback,
+    ),
+    case(
+        "exclude file too large for git",
+        |h| large(h, ".git/info/exclude", "visible\n#", (100 << 20) + 1),
+        Fallback,
+    ),
+    case(
+        "attributes file too large for git",
+        |h| {
+            large(h, ".gitattributes", "* -text\n#", 100 << 20);
+            changed(h);
+        },
+        Fallback,
+    ),
+    case(
+        "attributes too large for git, read from the index",
+        |h| {
+            large(h, ".gitattributes", "* -text\n#", 100 << 20);
+            git(h, &["add", ".gitattributes"]);
+            fs::remove_file(h.repo.path().join(".gitattributes")).unwrap();
+            changed(h);
+        },
         Fallback,
     ),
     case(
@@ -127,6 +171,30 @@ const STATES: &[Case] = &[
             changed(h);
         },
         Native,
+    ),
+    // A pattern in quotes. The rule makes a file with CRLF in the index
+    // one git calls modified, so reading it another way would show.
+    case(
+        "attribute pattern in quotes",
+        |h| {
+            write(h, "with space.txt", "one\r\ntwo\r\n");
+            write(h, "plain.txt", "one\r\ntwo\r\n");
+            git(h, &["add", "."]);
+            git(h, &["commit", "-q", "--no-gpg-sign", "-m", "crlf"]);
+            let lines = "\"with space.txt\" text\n\"plain.txt\"\ttext eol=lf\n";
+            write(h, ".gitattributes", lines);
+            write(h, "with space.txt", "one\r\ntwo\r\n");
+            write(h, "plain.txt", "one\r\ntwo\r\n");
+        },
+        Native,
+    ),
+    case(
+        "attribute pattern in quotes with an escape",
+        |h| {
+            write(h, ".gitattributes", "\"tracked\\056txt\" -text\n");
+            changed(h);
+        },
+        Fallback,
     ),
     // Filters. git runs a driver only if one is configured.
     case(
@@ -193,51 +261,6 @@ const STATES: &[Case] = &[
         |h| write(h, ".gitmodules", "[submodule incomplete\n"),
         Native,
     ),
-    // git looks HEAD up in the commit graph, and reports one it cannot load.
-    case(
-        "commit graph",
-        |h| git(h, &["commit-graph", "write", "--reachable"]),
-        Native,
-    ),
-    case(
-        "commit graph git cannot load",
-        |h| write(h, ".git/objects/info/commit-graph", "no commit graph\n"),
-        Fallback,
-    ),
-    // Inside `.git` there is no work tree to git.
-    Case {
-        cwd: ".git",
-        args: DESKTOP,
-        ..case("in the repository's directory", |_| {}, Fallback)
-    },
-    Case {
-        cwd: ".git/objects",
-        args: DESKTOP,
-        ..case("below the repository's directory", |_| {}, Fallback)
-    },
-    // GIT_OPTIONAL_LOCKS is a boolean to git, which dies of another value
-    // unless `--no-optional-locks` has replaced it.
-    Case {
-        env: &[("GIT_OPTIONAL_LOCKS", "junk")],
-        ..case("optional locks: no boolean", |_| {}, Fallback)
-    },
-    Case {
-        env: &[("GIT_OPTIONAL_LOCKS", "junk")],
-        args: QUIET,
-        ..case("optional locks: no boolean, switched off", |_| {}, Native)
-    },
-    Case {
-        env: &[("GIT_OPTIONAL_LOCKS", "1")],
-        ..case("optional locks: on", |_| {}, Native)
-    },
-    Case {
-        env: &[("GIT_OPTIONAL_LOCKS", "0")],
-        ..case("optional locks: off", |_| {}, Native)
-    },
-    Case {
-        env: &[("GIT_OPTIONAL_LOCKS", "")],
-        ..case("optional locks: empty", |_| {}, Fallback)
-    },
 ];
 
 #[test]

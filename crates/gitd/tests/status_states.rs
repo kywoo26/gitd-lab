@@ -7,8 +7,9 @@
 //! settings. Then every status form and the diff form are sent to
 //! `gitd --stdio`. A fallback
 //! is always right; an in-process answer must be git's stdout to the
-//! byte, with nothing on stderr and exit code 0. A case that differs is
-//! reported with its seed and steps.
+//! byte, with nothing on stderr and exit code 0. Either way the daemon
+//! must not have run the filter a step may have configured. A case that
+//! differs is reported with its seed and steps.
 
 #![expect(clippy::unwrap_used, reason = "test helpers fail by panicking")]
 
@@ -61,7 +62,16 @@ fn cases() -> u64 {
 fn compare(lab: &mut Lab, what: &str) -> (usize, Vec<String>) {
     let (mut native, mut wrong) = (0, Vec::new());
     for argv in FORMS {
-        let Some(stdout) = lab.ask(argv) else {
+        lab.filter_ran();
+        let answer = lab.ask(argv);
+        // The daemon starts no program, whether it answers or not.
+        if lab.filter_ran() {
+            wrong.push(format!(
+                "{what}\n  git {}: the daemon ran a filter",
+                argv.join(" ")
+            ));
+        }
+        let Some(stdout) = answer else {
             continue;
         };
         native += 1;
@@ -105,6 +115,25 @@ fn case(lab: &mut Lab, seed: u64) -> (usize, usize, Vec<String>) {
         wrong.extend(differed);
     }
     (asked, native, wrong)
+}
+
+/// The mark is how a run of the daemon's is told from none: git, which
+/// does run the filter, must leave it.
+#[test]
+fn a_filter_leaves_its_mark_when_git_runs_it() {
+    let mut lab = Lab::new();
+    lab.fresh();
+    assert!(!lab.filter_ran());
+    lab.ok(&["config", "filter.run.clean", &lab.filter()]);
+    lab.write(".gitattributes", b"* filter=run\n");
+    lab.write("a.txt", b"ALPHA\n");
+    for argv in FORMS {
+        assert_eq!(lab.ask(argv), None, "{argv:?}");
+        assert!(!lab.filter_ran(), "the daemon ran the filter for {argv:?}");
+        let git = lab.git_asked(argv);
+        assert_eq!(git.status.code(), Some(0), "{git:?}");
+        assert!(lab.filter_ran(), "git ran no filter for {argv:?}");
+    }
 }
 
 #[test]

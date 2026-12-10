@@ -193,9 +193,15 @@ fn case(lab: &mut Lab, rng: &mut Rng) -> String {
     (*path).to_owned()
 }
 
-/// The forms are asked in a subdirectory from here on.
+/// The forms are asked in a subdirectory from here on: one with tracked
+/// files, one that may not be there, new ones further down, one named
+/// like a tracked file's beginning.
 fn enter(lab: &mut Lab, rng: &mut Rng) -> String {
-    lab.cwd = rng.pick(&["dir", "dir/sub", "fresh"]);
+    let made = ["dir/sub/deep/er", "dir x/y", "di"];
+    lab.cwd = rng.pick(&["dir", "dir/sub", "fresh", made[0], made[1], made[2]]);
+    if made.contains(&lab.cwd) {
+        let _ = fs::create_dir_all(lab.path(lab.cwd));
+    }
     lab.cwd.to_owned()
 }
 

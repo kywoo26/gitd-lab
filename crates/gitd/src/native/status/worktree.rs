@@ -74,13 +74,15 @@ pub(super) fn compared(
         // and warns or dies over what it does not like in it.
         crate::native::submodule_status::mappings(workdir)?;
     }
+    // Whatever converts a file does so without a filter driver.
+    let inert = super::rules::without_drivers(repo)?;
     let every_file = gix::dir::walk::EmissionMode::Matching;
     // Ignored names and empty directories are asked for to learn of
     // ignore files among them.
     let dirwalk = if untracked == Untracked::No {
         None
     } else {
-        let options = repo.dirwalk_options().ok()?;
+        let options = inert.dirwalk_options().ok()?;
         Some(
             options
                 .emit_untracked(every_file)
@@ -97,7 +99,7 @@ pub(super) fn compared(
         stale: false,
         refused: false,
     };
-    let outcome = repo
+    let outcome = inert
         .index_worktree_status(
             index,
             Vec::<BString>::new(),
@@ -135,7 +137,7 @@ pub(super) fn compared(
             let same_mode = *state == Worktree::Changed(*mode);
             (same_mode && *mode != Mode::SYMLINK).then_some(path.as_bstr())
         });
-        line_endings_kept(repo, index, read.collect())?;
+        line_endings_kept(&inert, index, read.collect())?;
     }
     Some(Compared {
         changed: seen.changed,
