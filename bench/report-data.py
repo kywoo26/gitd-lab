@@ -9,6 +9,8 @@ import statistics
 import subprocess
 import tempfile
 
+from report_audit import WindowsAudit, sample_window
+
 REPO = "kywoo26/gitd-lab"
 OUTPUT = Path("docs/report/data")
 VARIANTS = {"a0": "git", "a0w": "wrapper", "b": "gitc", "helper": "helper"}
@@ -40,23 +42,20 @@ def routes(samples):
     return next(iter(values)) if len(values) == 1 else "mixed" if values else None
 
 
-def audited(events, pid, start, end, include_root):
-    """Follow creator PIDs in 4688 record order within each measurement interval."""
-    tree = {pid}
-    images = Counter()
-    for event in events:
-        if event["time"] < start or event["time"] > end:
-            continue
-        child = event["pid"]
-        if (include_root and child == pid) or event["parent"] in tree:
-            tree.add(child)
-            images[event["image"]] += 1
-        elif child != pid:
-            tree.discard(child)
-    return images
+def windows_audit(directory):
+    path = directory / "audit-4688.json"
+    if not path.is_file():
+        return None
+    try:
+        data = load(path)
+        # Older artifacts are raw arrays. Both formats require the C0 checks below.
+        events = data if isinstance(data, list) else data["events"] if data["collected"] is True else []
+        return WindowsAudit(events) if events else None
+    except (ValueError, KeyError, TypeError):
+        return None
 
 
-def node_audit(directory, events):
+def node_audit(directory, windows=None):
     by_mode = {}
     spans = directory / "modes.jsonl"
     if not spans.exists():
@@ -67,8 +66,11 @@ def node_audit(directory, events):
         if raw is not None:
             images = Counter(line.split(maxsplit=2)[2].rsplit(b"/", 1)[-1].decode("utf-8", "replace")
                              for line in raw[span["from"]:span["to"]].splitlines() if line.startswith(b"P "))
+        elif windows is not None:
+            root = windows.root(span["pid"], 0, span["start"], "node")
+            images = windows.window({root}, span["start"], span["end"]) if root is not None else None
         else:
-            images = audited(events, span["pid"], span["start"], span["end"], False)
+            images = None
         by_mode.setdefault((span.get("subject"), span["mode"]), []).append(images)
     return by_mode
 
@@ -79,15 +81,19 @@ def form_samples(cell, helper=False):
                             for row in cell["runs"]])
 
 
-def form_rows(directory, context, events, process_rows, state=None):
+def form_rows(directory, context, windows, process_rows, state=None):
     helpers_path = directory / "helper"
-    audit = node_audit(directory / "helper-audit" if context["os"] == "ubuntu" else helpers_path, events)
     helpers = load(helpers_path / "results.json") if helpers_path.exists() else []
     grouped = {row["name"]: (row, {}) for row in load(directory / "scenarios.json")}
     for cell in load(directory / "results.json"):
         grouped[cell["scenario"]][1][cell["variant"]] = cell
     for helper in helpers:
         grouped[helper["name"]][1]["helper"] = helper
+    baselines = [sample for _, cells in grouped.values() for sample in cells["a0"]["runs"]]
+    harness = windows.harness(baselines) if windows is not None else None
+    daemons = windows.descendant_roots(harness, "gitd") if harness is not None else set()
+    audit = node_audit(directory / "helper-audit" if context["os"] == "ubuntu" else helpers_path,
+                       windows if harness is not None else None)
     for name, (scenario, cells) in grouped.items():
         pack = {VARIANTS[tag]: None for tag in VARIANTS}
         samples = {tag: form_samples(cell, tag == "helper") for tag, cell in cells.items()}
@@ -98,14 +104,15 @@ def form_rows(directory, context, events, process_rows, state=None):
             images = None
             if tag == "helper":
                 audited_calls = audit.get((name, "C2"), [])
-                if audited_calls:
+                observed_start = audited_calls and audited_calls[0] and audited_calls[0]["gitd"] > 0
+                if audited_calls and (context["os"] == "ubuntu" or observed_start):
                     images = audited_calls[min(1, len(audited_calls)-1)]
-            elif context["os"] == "windows" and events and cell["runs"]:
+            elif harness is not None and cell["runs"]:
                 sample = cell["runs"][min(1, len(cell["runs"])-1)]
-                start = sample["started_ms"]
-                images = audited(events, sample["pid"], start, start+math.ceil(sample["seconds"]*1000), True)
-                if not images:
-                    images = None
+                root = windows.sample_root(sample, "gitc" if tag == "b" else "git")
+                if root is not None:
+                    roots = {root} | daemons if tag == "b" and sample["route"] != "git" else {root}
+                    images = windows.window(roots, *sample_window(sample), include_roots=True)
             elif cell.get("proc_count_source", "").startswith("shim"):
                 images = cell.get("proc_images") or None
             count = sum(images.values()) if images is not None else (
@@ -131,7 +138,7 @@ def session_rows(directory, context, kind):
         runs = [run for group in data["rounds"] for run in group if run["id"] == mode]
         first = stats(run["calls"][0].get("ms") for run in runs)
         later = stats(call.get("ms") for run in runs for call in run["calls"][1:])
-        yield {**context, "calls": kind, "n_calls": len(runs[0]["calls"]),
+        yield {**context, "cell": directory.parent.name, "calls": kind, "n_calls": len(runs[0]["calls"]),
                "concurrency": data["concurrency"], "helpers": data.get("maxConnections") or 1, "mode": mode,
                "session_ms": stats([run.get("ms") for run in runs]), "first_call_ms": first["median"],
                "later_call_ms": {k: later[k] for k in ("median", "p90")},
@@ -173,9 +180,9 @@ def session_subject(row):
 
 
 def session_images(samples):
-    ranked = sorted(samples, key=lambda counts: sum(counts.values()))
-    if not ranked or not any(ranked):
+    if not samples or any(counts is None for counts in samples):
         return None
+    ranked = sorted(samples, key=lambda counts: sum(counts.values()))
     n = len(ranked)
     middle = ranked[(n - 1)//2:n//2 + 1]
     if len(middle) == 1:
@@ -185,14 +192,16 @@ def session_images(samples):
 
 def session_process(row, source, images):
     return dict(os=row["os"], source=source, subject=session_subject(row), mode=row["mode"],
-                defender=row["defender"], n_calls=row["n_calls"], total=sum(images.values()), by_image=images)
+                defender=row["defender"], cell=row["cell"], n_calls=row["n_calls"],
+                total=sum(images.values()) if images is not None else None, by_image=images)
 
 
 def simulations(directory, context):
     condition = load(directory / "matrix.json")["condition"]
     delay = int(condition[6:-2]) if condition.startswith("delay-") else None
     profile = condition if delay is not None else {"p0x": "P0′", "p1": "P1", "p1b": "P1b", "p2": "P2"}[condition]
-    spec = dict(model="v1" if delay is not None else "v2", profile=profile, delay_ms=delay, gitd_build="default")
+    spec = dict(model="v1" if delay is not None else "v2", profile=profile, delay_ms=delay,
+                gitd_build="default", cell=directory.name)
     baseline = {(cell["scenario"], cell["variant"]): cell for cell in load(directory/"baseline-forms/results.json")}
     names = {r["name"]: r for r in load(directory/"forms/scenarios.json")}
     for cell in load(directory/"forms/results.json"):
@@ -202,12 +211,13 @@ def simulations(directory, context):
         yield dict(**spec, subject=dict(kind="form", form=names[key[0]]["name"], repo=context["repo"],
                                        variant=VARIANTS[key[1]]), route=routes(rows),
                    first_ms=cell["first_ms"] if rows else None, ms=stats([row["ms"] for row in rows[1:]]),
-                   baseline_ms=ref["repeat_median_ms"] if rows else None, processes=cell["proc_count"] if rows else None,
+                   baseline_ms=ref["repeat_median_ms"] if not ref["mismatch"] else None,
+                   processes=cell["proc_count"] if rows else None,
                    mismatches=cell.get("mismatch_count", int(cell["mismatch"])))
     node = directory/"node"
     base = {row["mode"]: row["session_ms"]["median"]
             for row in session_rows(directory/"baseline-node", context, "read-loop")}
-    counts = node_audit(node, [])
+    counts = node_audit(node)
     data = load(node/"results.json")
     for row in session_rows(node, context, "read-loop"):
         mode = row["mode"]
@@ -215,24 +225,31 @@ def simulations(directory, context):
         starts = [run["agent"]["summary"]["counts_by_kind"].get("PROC_START", {}).get("requests", 0)
                   for group in data["rounds"] for run in group if run["id"] == mode and run.get("agent")]
         total = sum(images.values()) if images is not None else (statistics.median(starts) if starts else None)
-        yield dict(**spec, subject={**session_subject(row), "mode": mode}, ms=row["session_ms"],
-                   baseline_ms=base[mode], processes=total if data["valid"] else None,
-                   first_ms=row["first_call_ms"], route=row["routes"], mismatches=row["mismatches"])
+        valid = data["valid"] and base[mode] is not None
+        yield dict(**spec, subject={**session_subject(row), "mode": mode},
+                   ms=row["session_ms"] if valid else stats([]), baseline_ms=base[mode],
+                   processes=total if valid else None, first_ms=row["first_call_ms"] if valid else None,
+                   route=row["routes"], mismatches=row["mismatches"])
 
 
-def baseline_sessions(directory, context, kind, events, data):
+def baseline_sessions(directory, context, kind, windows, data):
     os_name = context["os"]
     for node in session_directories(directory):
         rows = list(session_rows(node, context, kind))
         data["sessions"].extend(rows)
         if node.name != "node" or not load(node/"results.json")["valid"]:
             continue
-        audit = node_audit(node.with_name(node.name+"-audit") if os_name == "ubuntu" else node, events)
+        audit = node_audit(node.with_name(node.name+"-audit") if os_name == "ubuntu" else node, windows)
+        c0 = next(row for row in rows if row["mode"] == "C0")
+        baseline = audit.get((None, "C0"), [])
+        covered = len(baseline) == c0["session_ms"]["n"] and all(counts and counts["git"] >= c0["n_calls"] for counts in baseline)
         for row in rows:
-            images = session_images(audit.get((None, row["mode"]), []))
-            if images is not None:
-                source = "audit_4688" if os_name == "windows" else "shim"
-                data["processes"].append(session_process(row, source, images))
+            samples = audit.get((None, row["mode"]), [])
+            if os_name == "windows" and (not covered or len(samples) != row["session_ms"]["n"]):
+                samples = []
+            images = session_images(samples)
+            source = "audit_4688" if os_name == "windows" else "shim"
+            data["processes"].append(session_process(row, source, images))
 
 
 def build(run, artifacts):
@@ -252,20 +269,28 @@ def build(run, artifacts):
         cpu = runner["cpu"]
         runner["cpu"] = f"{cpu['model']} ({cpu['logical']} logical)"
         meta["runners"].setdefault(os_name, runner)
+        verified = spec["verified"]
+        if os_name == "windows":
+            protection_path = directory/"protection.json"
+            protection = load(protection_path) if protection_path.is_file() else {}
+            if context["defender"] == "off":
+                verified = verified and protection.get("realtime") is False
+            else:
+                verified = verified and protection.get("realtime") is True and protection.get("exclusions") == []
         meta["cells"][directory.name] = {**runner, **context, "kind": kind, "condition": spec["condition"],
-                                        "settle": spec["checkout"]["settle"], "verified": spec["verified"]}
-        if not spec["verified"] or spec["checkout"]["settle"]["racy_after"]:
+                                        "settle": spec["checkout"]["settle"], "verified": verified}
+        if not verified or spec["checkout"]["settle"]["racy_after"]:
             print(f"Omitting unverified cell {directory.name}")
             continue
-        events = load(directory/"audit-4688.json") if (directory/"audit-4688.json").exists() else []
+        audit = windows_audit(directory) if os_name == "windows" else None
         if kind in ("forms", "submodules"):
-            rows = list(form_rows(directory/"forms", context, events, data["processes"]))
+            rows = list(form_rows(directory/"forms", context, audit, data["processes"]))
             data["forms"].extend(rows)
             if kind == "forms":
-                data["forms"].extend(form_rows(directory/"writes", context, events, data["processes"]))
+                data["forms"].extend(form_rows(directory/"writes", context, audit, data["processes"]))
             if (directory/"dirty-one").exists():
                 data["submodules"].extend({**row, "state": "clean"} for row in rows if "status" in row["argv"])
-                data["submodules"].extend(form_rows(directory/"dirty-one", context, events, data["processes"], "dirty-one"))
+                data["submodules"].extend(form_rows(directory/"dirty-one", context, audit, data["processes"], "dirty-one"))
             if (directory/"probe-probe.json").exists():
                 data["probe"][os_name] = {key: convert_probe(load(directory/f"probe-{key}.json"))
                                            for key in ("probe", "calibrate")}
@@ -273,7 +298,7 @@ def build(run, artifacts):
         elif kind == "sim":
             data["simulator"].extend(simulations(directory, context))
         else:
-            baseline_sessions(directory, context, "read-loop" if kind.startswith("read-loop") else kind, events, data)
+            baseline_sessions(directory, context, "read-loop" if kind.startswith("read-loop") else kind, audit, data)
     return data
 
 

@@ -6,9 +6,9 @@ JSON이 원본이다. `bundle.js`는 같은 객체를 `window.GITD_REPORT_DATA`�
 | --- | --- |
 | `meta.json` | `commit`, `run_url`, `date`(UTC), `runners`(OS별 `image`, `git`, `cpu`(모델과 논리 CPU 수), Windows `defender_platform`), `repos`(`commit`, `tracked_files`, `submodules`, `settle.racy_before`·`racy_after`) |
 | `forms.json` | `os`, `defender`, `repo`, `form`, `argv`, `expect`, `variants`(`git`, `wrapper`, `gitc`, `helper`), `mismatches`. 비교군별 반복 `median_ms`·`p10_ms`·`p90_ms`·`n`, `first_ms`, `processes`, 해당 시 `route` |
-| `sessions.json` | `os`, `defender`, `repo`, `calls`, `n_calls`, `concurrency`, `helpers`, `mode`, `session_ms`(`median`, `p10`, `p90`, `n`), `first_call_ms`, `later_call_ms`(`median`, `p90`), `routes`(`native`, `fallback`, `git`의 여러 세션 합), `mismatches` |
-| `simulator.json` | `model`, `profile`, `delay_ms`, `subject`(`kind`, `repo`, `form`·`variant` 또는 `calls`·`mode`), `ms`(`median`, `p10`, `p90`, `n`), `baseline_ms`, `processes`, `gitd_build` |
-| `processes.json` | `os`, `source`, `subject`, `mode`, `n_calls`, `total`, `by_image` |
+| `sessions.json` | `os`, `defender`, `repo`, `cell`, `calls`, `n_calls`, `concurrency`, `helpers`, `mode`, `session_ms`(`median`, `p10`, `p90`, `n`), `first_call_ms`, `later_call_ms`(`median`, `p90`), `routes`(`native`, `fallback`, `git`의 여러 세션 합), `mismatches` |
+| `simulator.json` | `model`, `profile`, `delay_ms`, `cell`, `subject`(`kind`, `repo`, `form`·`variant` 또는 `calls`·`mode`), `ms`(`median`, `p10`, `p90`, `n`), `baseline_ms`, `processes`, `gitd_build` |
+| `processes.json` | `os`, `source`, `subject`, `mode`, `n_calls`, `total`, `by_image`. 호출열에는 `cell`, `defender` 추가 |
 | `submodules.json` | 형태별 시간과 같은 열, 추가로 `state`(`clean` 또는 `dirty-one`) |
 | `probe.json` | OS별 `probe`, `calibrate`, `ab` 측정표 |
 
@@ -16,7 +16,11 @@ JSON이 원본이다. `bundle.js`는 같은 객체를 `window.GITD_REPORT_DATA`�
 
 `python3 bench/report-data.py --run <ID>`는 해당 실행의 `matrix-*` 산출물을 `.scratch/`에 내려받아 JSON 7개와 번들을 다시 만든다. `meta.json`의 러너 정보는 OS별 첫 형태 측정, 정착 전후 수는 저장소별 첫 형태 측정에서 가져온다. 같은 OS에서도 잡마다 이미지와 Git 버전이 달라질 수 있어 `meta.json`의 `cells`에 산출물 이름으로 실제 러너 정보와 정착 기록을 덧붙인다. 요청한 Defender 상태를 확인하지 못했거나 정착하지 않은 잡은 집계에서 제외한다.
 
+같은 저장소와 OS도 잡이 다르면 다른 VM에서 실행된다. 세션의 `cell`은 `meta.cells`의 산출물 이름이다. C2는 `cell`, `calls`, `concurrency`, `helpers`가 같은 C0와 짝지어 비교한다. Defender 켬과 끔의 차이에는 VM 차이도 포함된다. 끔 조건은 실시간 보호가 비활성일 때만 집계한다.
+
 `forms.json`의 `expect`는 등록 형태에 대한 예측이고 `route`는 계측한 경로다. 저장소 조건 때문에 등록 형태도 fallback할 수 있다. `helper`는 해당 잡에서 같은 저장소에 연결한 `gitd --stdio`의 호출당 시간이다. 형태별 `processes`에는 반복 호출 하나의 프로세스 수를 기록한다. `processes.json`의 호출열은 동시성 1·상한 1의 기본 조건이다. `total`은 세션 한 번의 새 프로세스 수이고, 계수한 세션이 여럿이면 중앙값이다. 두 가운데 세션을 평균할 때는 `by_image`도 두 세션의 평균이다. `defender`와 세션의 `n_calls`는 최상위 키다. Windows는 4688의 프로세스 트리와 모드의 시간 구간, Linux는 shim의 별도 계수 실행에서 얻는다. 호출열의 `subject`는 `kind`, `repo`, `calls`를 담는다.
+
+Windows는 4688 수집과 C0의 Git 시작을 확인한 뒤 프로세스 수를 기록한다. 수집 또는 루트 확인에 실패하면 `processes` 또는 `total`과 `by_image`는 `null`이다. 예행의 4688 배열은 C0 시작 기록으로 검증한다. 부모가 생성된 시점부터 계보를 추적하고 요청 시간에 새로 생긴 프로세스만 센다. `by_image`는 `git`, `conhost`, `gitd`, `gitc` 등 관측된 이미지를 개별 키로 유지한다.
 
 `simulator.json`은 `first_ms`, `route`, `mismatches`를 추가로 기록한다. v2의 `first_ms`는 새 에이전트에서 잰 값이다. 호출열에서는 각 세션의 첫 호출 중앙값이다. `baseline_ms`는 같은 잡에서 shim 없이 잰 값이다. 이 행렬의 stat 지연은 모두 0이고 `gitd_build`는 `default`다. P2는 민감도 분석용이다. `probe.json`은 각 프로브 출력의 ns 필드를 ms로 바꾼 값이며 `ab` 호출별 `matches`는 진짜 Git과의 비교 결과다.
 
