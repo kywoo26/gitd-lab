@@ -32,7 +32,7 @@ fn ignore_case(repo: &gix::Repository) -> Option<bool> {
 /// be read, is not too large and has lines of the common shape, or be
 /// gone. git does not follow a link there, and whether it can open a
 /// directory of that name depends on the system (`plain_ignore_file`).
-pub(super) fn ignore_files_quiet(
+pub(in crate::native) fn ignore_files_quiet(
     repo: &gix::Repository,
     walked: impl Iterator<Item = impl AsRef<[u8]>>,
 ) -> Option<()> {
@@ -57,7 +57,7 @@ pub(super) fn ignore_files_quiet(
 }
 
 /// Git initializes the repository and user excludes for status even with -uno.
-pub(super) fn standard_excludes_quiet(repo: &gix::Repository) -> Option<()> {
+pub(in crate::native) fn standard_excludes_quiet(repo: &gix::Repository) -> Option<()> {
     let ignore_case = ignore_case(repo)?;
     plain_ignore_file(&repo.common_dir().join("info/exclude"), true, ignore_case)?;
     let named = repo.config_snapshot().trusted_path("core.excludesFile");

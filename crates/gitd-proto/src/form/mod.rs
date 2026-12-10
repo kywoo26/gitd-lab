@@ -94,6 +94,7 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
     };
     let files = LsFiles {
         paths: vec!["tracked.txt".to_owned()],
+        nul: false,
     };
     let log_template = Log {
         reference: None,
@@ -119,11 +120,6 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
         ],
         utf8_output: true,
     };
-    let config_get = ConfigGet {
-        section: "core".to_owned(),
-        subsection: None,
-        name: "bare".to_owned(),
-    };
     let (refs, tracking) = for_each_ref::example();
     let (objects, object_query) = for_each_ref::objects_example();
     let rev_parse = vec![RevParsePart::ShowToplevel, RevParsePart::AbsoluteGitDir];
@@ -135,6 +131,8 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
         Form::RevList(["HEAD".into(), "HEAD".into()]),
         Form::Log(log),
         Form::CatFile(CatFile::Size(size.clone())),
+        Form::LsTree,
+        Form::LsFilesOthers,
         Form::LsFilesStage(files),
         Form::Show(Show {
             target: size,
@@ -142,7 +140,7 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
         }),
         Form::Log(log_template),
         Form::DiffNameStatus,
-        Form::ConfigGet(config_get),
+        Form::ConfigGet(config_get_example()),
         Form::ForEachRef(refs),
         Form::ForEachRef(objects),
         Form::SubmoduleStatus,
@@ -167,6 +165,8 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
             ],
             Form::Log(_) => &["log", "-n", "1", "--format=%H"],
             Form::CatFile(_) => &["cat-file", "-s", "HEAD:tracked.txt"],
+            Form::LsTree => &["ls-tree", "-r", "--name-only", "-z", "HEAD", "--"],
+            Form::LsFilesOthers => &["ls-files", "--others", "--exclude-standard", "-z", "--"],
             Form::LsFilesStage(_) => &["ls-files", "--stage", "--", "tracked.txt"],
             Form::Show(_) => &["show", "--textconv", "HEAD:tracked.txt"],
             Form::Status(status) => status_example_args(status),
@@ -179,6 +179,14 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
         (form, argv)
     })
     .collect()
+}
+
+fn config_get_example() -> ConfigGet {
+    ConfigGet {
+        section: "core".to_owned(),
+        subsection: None,
+        name: "bare".to_owned(),
+    }
 }
 
 fn status_examples() -> [Form; 4] {

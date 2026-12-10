@@ -1,19 +1,21 @@
-//! `git ls-files --stage -- <path>...`.
+//! Stage and untracked listings from the worktree root.
 //!
 //! 1. arguments: `form::LsFiles`, literal paths from the top of the work
-//!    tree.
+//!    tree, or the untracked listing in `others`.
 //! 2. repository: the call runs at the top of the work tree (elsewhere git
 //!    prints names relative to the directory), and the index is one git reads
 //!    as a plain list (`index`: verified, with extensions that change
 //!    nothing, not split or sparse), in order, with entries of the modes a
-//!    work tree has, and none of the entries shown unmerged.
+//!    work tree has. The legacy newline form leaves unmerged entries to git.
 //! 3. output: per entry in the index, in its order, `<mode> <id> <stage>`, a
-//!    tab, the path as `core.quotePath` quotes it, and a newline.
+//!    tab, and the raw path with NUL or a quoted path with a newline.
 
 mod cache_tree;
 mod ewah;
 mod extensions;
 mod index;
+mod others;
+pub(super) use others::answer as others;
 mod untracked;
 
 use std::path::Path;
@@ -55,12 +57,17 @@ pub(super) fn answer(files: &LsFiles, repo: &gix::Repository, cwd: &Path) -> Opt
         if !files.paths.iter().any(|p| inside(path, p.as_bytes())) {
             continue;
         }
-        if stage != 0 {
+        if stage != 0 && !files.nul {
             return None;
         }
         out.extend_from_slice(format!("{mode:06o} {} {stage}\t", entry.id).as_bytes());
-        quote_c_style(path, quote_high_bytes, &mut out);
-        out.push(b'\n');
+        if files.nul {
+            out.extend_from_slice(path);
+            out.push(0);
+        } else {
+            quote_c_style(path, quote_high_bytes, &mut out);
+            out.push(b'\n');
+        }
     }
     Some(out)
 }

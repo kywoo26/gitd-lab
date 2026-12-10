@@ -26,8 +26,11 @@ macro_rules! gitd_commands {
                 ForEachRef(refs: ForEachRef) => for_each_ref::answer(refs, repo);
             status "status" => status::parse(args).map(Form::Status);
                 Status(status: Status) => status::answer(status, repo, request);
+            ls_tree "ls-tree" => ls_tree::parse(args);
+                LsTree => ls_tree::answer(repo, cwd);
             ls_files "ls-files" => ls_files::parse(args);
-                LsFilesStage(files: LsFiles) => ls_files::answer(files, repo, cwd);
+                LsFilesOthers => ls_files::others(repo, cwd);
+                | LsFilesStage(files: LsFiles) => ls_files::answer(files, repo, cwd);
             diff "diff" => diff::parse(args);
                 DiffNameStatus => diff::answer(repo, request);
             config_get "config" => config_get::parse(args).map(Form::ConfigGet);
