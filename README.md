@@ -8,6 +8,12 @@
 
 실험 저장소다. 수치와 결론은 `docs/REPORT.md`에 모은다.
 
+## 받아서 실행하는 법
+
+1. [Actions의 release 실행](../../actions/workflows/release.yml)(또는 태그 Release)에서 `gitd-lab-windows-x64.zip`이나 `gitd-lab-linux-x64.tar.gz`를 받아 풀고, 안의 `SHA256SUMS`로 파일을 확인한다(`sha256sum -c SHA256SUMS`, Windows는 `certutil -hashfile <파일> SHA256`로 대조).
+2. Windows는 CRT를 정적으로 링크해서 재배포 패키지 없이 뜬다. Linux는 musl 정적 빌드라 glibc 버전과 무관하다. `gitd`(데몬), `gitc`(클라이언트), `gitd-probe`(환경 측정)가 들어 있고, `gitc --version`이나 `gitd-probe --quick`으로 뜨는지 본다.
+3. 사용법과 측정 결과 제출은 묶음 안의 `FIELD-GUIDE.md`(있을 때)를 따른다. Node 클라이언트는 `clients/node/`, 의존성 목록은 `DEPENDENCIES.txt`다. 출처는 `gh attestation verify <묶음> -R kywoo26/gitd-lab`로 확인한다.
+
 ## License
 
 MIT OR Apache-2.0

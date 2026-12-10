@@ -314,13 +314,15 @@ fn a_request_without_its_newline_is_not_run() {
 #[cfg(windows)]
 #[test]
 fn the_pipe_admits_the_logon_session_only() {
-    let daemon = Daemon::start("acl", "5000");
+    // The shell and its first .NET calls can take longer than the pipe
+    // connection timeout on a loaded runner. Keep the daemon alive across both.
+    let daemon = Daemon::start("acl", "60000");
     drop(daemon.connect());
     let socket = daemon.socket.to_str().unwrap();
     let name = socket.strip_prefix(r"\\.\pipe\").unwrap();
     let script = format!(
         "$pipe = New-Object System.IO.Pipes.NamedPipeClientStream('.', '{name}', 'InOut'); \
-         $pipe.Connect(5000); \
+         $pipe.Connect(10000); \
          $pipe.GetAccessControl().GetSecurityDescriptorSddlForm('Access')"
     );
     // Windows PowerShell cannot load its modules from the module path that
