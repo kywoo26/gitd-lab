@@ -78,7 +78,6 @@ pub(super) fn changes(
     untracked: Untracked,
     copies: bool,
     refresh: bool,
-    v2: bool,
 ) -> Option<Changes> {
     let index = plain_index(repo)?;
     super::rules::standard_excludes_quiet(repo)?;
@@ -88,7 +87,6 @@ pub(super) fn changes(
     // `wt_status_collect_changes_worktree`).
     let look = Look {
         untracked: untracked != Untracked::No,
-        inspect: v2,
         refresh: Some(refresh),
     };
     let seen = compared(repo, &index, untracked, Compare::SizeFirst, look)?;
@@ -120,12 +118,14 @@ pub(super) fn changes(
 /// `match_stat_with_submodule`). That status heeds the locks: `refresh` is
 /// whether it may write the submodule's index, `None` if git would die of
 /// the setting.
-pub(in crate::native) fn unstaged(repo: &gix::Repository) -> Option<Vec<(BString, u8)>> {
+pub(in crate::native) fn unstaged(
+    repo: &gix::Repository,
+    refresh: Option<bool>,
+) -> Option<Vec<(BString, u8)>> {
     let index = plain_index(repo)?;
     let look = Look {
         untracked: false,
-        inspect: false,
-        refresh: Some(true),
+        refresh,
     };
     let seen = compared(repo, &index, Untracked::No, Compare::Content, look)?;
     let mut changed: Vec<(BString, u8)> = seen
