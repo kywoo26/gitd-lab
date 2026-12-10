@@ -65,6 +65,10 @@ pub(super) fn compared(
     refresh: bool,
 ) -> Option<Compared> {
     let workdir = repo.workdir()?;
+    #[cfg(windows)]
+    let checked = super::windows_links::checked(repo, index)?;
+    #[cfg(windows)]
+    let index = checked.as_ref();
     if index
         .entries()
         .iter()
