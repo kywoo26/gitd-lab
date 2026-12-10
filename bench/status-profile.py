@@ -77,7 +77,6 @@ def native(name, args, expected, **env):
     return {"fallback_decision_ms": statistics.median(ms for _, ms in samples)}
 
 
-
 def missing_link_diff():
     # Remove the last actual link after the clean runs. This exercises a
     # failed precheck after the other links have already been validated.

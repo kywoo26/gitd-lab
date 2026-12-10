@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       baseline:
-        description: Optional gitd-lab revision to measure on the same runner
+        description: Optional gitd-lab branch, tag or full commit SHA to measure on the same runner
         type: string
 
 permissions:
@@ -22,6 +22,7 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           target-sha: 63f1979ed782bd3b910ea8c9488db8ff1d472b59
+          build-workspace: 'false'
       - uses: actions/checkout@v7
         with:
           repository: git/git

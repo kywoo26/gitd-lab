@@ -54,8 +54,11 @@ fn link_stat(path: &Path, symlinks: bool) -> Option<Stat> {
         if target.has_root() || matches!(target.components().next(), Some(Component::Prefix(_))) {
             return None;
         }
-        let len = target.to_str()?.len();
-        (len > 0 && len < 260).then_some(len as u32)?
+        let target = target.to_str()?;
+        if target.is_empty() || target.len() >= 260 || target.contains('\0') {
+            return None;
+        }
+        u32::try_from(target.len()).ok()?
     } else if !symlinks && metadata.is_file() && metadata.file_attributes() & REPARSE_POINT == 0 {
         // entry.c writes the raw target as a regular file in this mode.
         let len = u32::try_from(metadata.len()).ok()?;
