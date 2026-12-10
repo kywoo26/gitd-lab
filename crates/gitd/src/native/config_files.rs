@@ -104,6 +104,14 @@ fn active_includes(repo: &gix::Repository) -> Option<Vec<PathBuf>> {
     Some(paths)
 }
 
+/// Git and gix apply multiple paths from a single include section in opposite order.
+pub(super) fn includes_more_than_one(section: &SectionRef<'_>) -> bool {
+    let header = section.header();
+    let name = header.name();
+    let includes = name.eq_ignore_ascii_case(b"include") || name.eq_ignore_ascii_case(b"includeif");
+    includes && section.values("path").len() > 1
+}
+
 /// A section git includes from is one gix includes from too.
 fn include_spelled_for_gix(section: &SectionRef<'_>) -> bool {
     let name = section.header().name();

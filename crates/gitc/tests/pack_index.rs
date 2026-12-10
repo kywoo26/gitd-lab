@@ -23,6 +23,8 @@ fn forms(h: &Harness, objects: Expect, graph: bool) {
         let route = match form {
             Form::ConfigGet(_)
             | Form::RevParseHead
+            | Form::RevParse(_)
+            | Form::SymbolicRef
             | Form::DiffNameStatus
             | Form::LsFilesStage(_)
             | Form::SubmoduleStatus => Native,

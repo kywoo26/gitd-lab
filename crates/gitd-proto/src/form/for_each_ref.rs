@@ -2,13 +2,18 @@ use Atom::{ObjectName, PeeledObjectName, RefName, RemoteName, RemoteRef, Track, 
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ForEachRef {
-    pub atoms: &'static [Atom],
+    pub atoms: Vec<Atom>,
     pub patterns: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Atom {
     RefName,
+    RefShort,
+    SymRef,
+    SymShort,
+    Head,
+    Nul,
     ObjectName,
     PeeledObjectName,
     UpstreamShort,
@@ -20,14 +25,19 @@ pub enum Atom {
 const TRACKING: &str = "%(refname)%00%(upstream:short)%00%(objectname)%00%(upstream:track)%00%(upstream:remotename)%00%(upstream:remoteref)";
 
 const OBJECTS: &str = "%(refname)%00%(objectname)%00%(*objectname)";
-const OBJECT_ATOMS: &[Atom] = &[RefName, ObjectName, PeeledObjectName];
+const OBJECT_ATOMS: &[Atom] = &[RefName, Atom::Nul, ObjectName, Atom::Nul, PeeledObjectName];
 
 const TRACKING_ATOMS: &[Atom] = &[
     RefName,
+    Atom::Nul,
     UpstreamShort,
+    Atom::Nul,
     ObjectName,
+    Atom::Nul,
     Track,
+    Atom::Nul,
     RemoteName,
+    Atom::Nul,
     RemoteRef,
 ];
 
@@ -55,18 +65,34 @@ pub(super) fn parse(args: &[String]) -> Option<ForEachRef> {
     })
 }
 
-fn format(format: &str) -> Option<&'static [Atom]> {
-    match format {
-        TRACKING => Some(TRACKING_ATOMS),
-        OBJECTS => Some(OBJECT_ATOMS),
-        _ => None,
+fn format(mut input: &str) -> Option<Vec<Atom>> {
+    match input {
+        TRACKING => return Some(TRACKING_ATOMS.to_vec()),
+        OBJECTS => return Some(OBJECT_ATOMS.to_vec()),
+        _ => {}
     }
+    let mut atoms = Vec::new();
+    while !input.is_empty() {
+        let (spelling, atom) = [
+            ("%(refname)", RefName),
+            ("%(refname:short)", Atom::RefShort),
+            ("%(symref)", Atom::SymRef),
+            ("%(symref:short)", Atom::SymShort),
+            ("%(HEAD)", Atom::Head),
+            ("%00", Atom::Nul),
+        ]
+        .into_iter()
+        .find(|(spelling, _)| input.starts_with(spelling))?;
+        atoms.push(atom);
+        input = &input[spelling.len()..];
+    }
+    Some(atoms)
 }
 
 pub(super) fn example() -> (ForEachRef, &'static [&'static str]) {
     (
         ForEachRef {
-            atoms: TRACKING_ATOMS,
+            atoms: TRACKING_ATOMS.to_vec(),
             patterns: vec!["refs/heads".to_owned(), "refs/remotes".to_owned()],
         },
         &[
@@ -82,9 +108,20 @@ pub(super) fn example() -> (ForEachRef, &'static [&'static str]) {
 pub(super) fn objects_example() -> (ForEachRef, &'static [&'static str]) {
     (
         ForEachRef {
-            atoms: OBJECT_ATOMS,
+            atoms: OBJECT_ATOMS.to_vec(),
             patterns: Vec::new(),
         },
         &["for-each-ref", "--format", OBJECTS],
     )
+}
+
+#[test]
+fn adjacent_atoms_and_nuls_keep_their_positions() {
+    assert_eq!(
+        format("%00%(HEAD)%(refname:short)%00%00"),
+        Some(vec![Atom::Nul, Atom::Head, Atom::RefShort, Atom::Nul, Atom::Nul])
+    );
+    for unknown in ["%(HEAD)%0", "%(refname:lstrip=2)", "%(symref)literal"] {
+        assert_eq!(format(unknown), None);
+    }
 }

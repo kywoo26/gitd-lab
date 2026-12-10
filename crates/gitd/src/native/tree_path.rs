@@ -53,22 +53,7 @@ pub(super) fn lookup(repo: &gix::Repository, target: &TreePath) -> Option<(Entry
 /// a ref has it as a name too, by any of the rules refs are looked up with
 /// (`ref_rev_parse_rules`).
 fn unambiguous(repo: &gix::Repository, hex: &str) -> Option<ObjectId> {
-    let rules = [
-        format!("refs/{hex}"),
-        format!("refs/tags/{hex}"),
-        format!("refs/heads/{hex}"),
-        format!("refs/remotes/{hex}"),
-        format!("refs/remotes/{hex}/HEAD"),
-    ];
-    for name in rules {
-        if repo.try_find_reference(name.as_str()).ok()?.is_some() {
-            return None;
-        }
-    }
-    let at_the_top = |dir: &std::path::Path| dir.join(hex).symlink_metadata().is_ok();
-    if at_the_top(repo.git_dir()) || at_the_top(repo.common_dir()) {
-        return None;
-    }
+    super::revision::unambiguous(repo, hex, "")?;
     ObjectId::from_hex(hex.as_bytes()).ok()
 }
 
