@@ -86,3 +86,53 @@ fn non_utf8_path_arguments_reach_git_intact() {
         );
     }
 }
+
+#[test]
+fn seeded_object_fragments_match_git() {
+    let h = Harness::new(Fixture::Clean);
+    let mut seed = 0x116c_afed_u32;
+    let mut pick = |count: u32| {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        seed % count
+    };
+    let mut paths = Vec::new();
+    for _ in 0..64 {
+        let mut names = Vec::new();
+        for _ in 0..pick(6) {
+            names.push(["a", "b", "c"][pick(3) as usize]);
+        }
+        names.push("file.dat");
+        let path = names.join("/");
+        let file = h.cwd.join(&path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, path.as_bytes()).unwrap();
+        paths.push(path);
+    }
+    git(&h, &["add", "-A"]);
+    git(&h, &["commit", "-qm", "generated paths"]);
+    let head = git(&h, &["rev-parse", "HEAD"]);
+    for path in paths {
+        let mut args = Vec::new();
+        for _ in 0..pick(5) {
+            args.push(["--no-pager", "--no-optional-locks"][pick(2) as usize]);
+        }
+        let rev = if pick(2) == 0 { "HEAD" } else { &head };
+        let mode = pick(5);
+        let missing = mode != 4 && pick(4) == 0;
+        let expr = match mode {
+            4 => format!("{rev}^{{commit}}"),
+            _ if missing => format!("{rev}:{path}.missing"),
+            _ => format!("{rev}:{path}"),
+        };
+        args.extend_from_slice(match mode {
+            0 => &["cat-file", "-s"][..],
+            1 => &["show", "--textconv"],
+            2 => &["show"],
+            _ => &["cat-file", "-e"],
+        });
+        args.push(&expr);
+        h.assert(&args, if missing { Fallback } else { Native });
+    }
+}
