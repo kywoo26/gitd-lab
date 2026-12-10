@@ -42,23 +42,27 @@ Linux x86-64(WSL2)에서 `v0.1.0` 태그(`366650f`)의 release 빌드로 Git 2.4
 새 `gitd --stdio`를 띄운다. `bench/profiles/p0x.toml`과 같은 태그의
 `libspawn_tax.so`를 각각 `--profile`, `--preload`로 지정했다. 이 프로파일은
 지연을 추가하지 않는다. 아래 프로세스 수는 shim에 기록된 Git·gitd 실행
-이미지 수로, Node와 계측 에이전트는 범위 밖이다. 두 Git 버전과 세 세션에서
-동일한 결과를 얻었다.
+이미지 수로, Node와 계측 에이전트는 범위 밖이다. 각 조합의 세 세션에서
+같은 수를 얻었다.
 
-| 호출열 | 방식 | spawn / native / fallback | Git / gitd 시작 | 불일치 |
-|---|---|---:|---:|---:|
-| best | C0 | 22 / 0 / 0 | 22 / 0 | 0 |
-| best | C2 | 0 / 1 / 21 | 22 / 1 | 0 |
-| typical | C0 | 28 / 0 / 0 | 29 / 0 | 0 |
-| typical | C2 | 0 / 1 / 27 | 29 / 1 | 0 |
+| 호출열 | 방식 | spawn / native / fallback | Git / gitd 시작 (2.44.0) | Git / gitd 시작 (2.56.0) | 불일치 |
+|---|---|---:|---:|---:|---:|
+| best | C0 | 22 / 0 / 0 | 22 / 0 | 22 / 0 | 0 |
+| best | C2 | 0 / 1 / 21 | 23 / 1 | 22 / 1 | 0 |
+| typical | C0 | 28 / 0 / 0 | 29 / 0 | 29 / 0 | 0 |
+| typical | C2 | 0 / 1 / 27 | 30 / 1 | 29 / 1 | 0 |
 
 유일한 native 호출은 두 시나리오 모두 4번째인 `rev-parse HEAD`였다.
 `ls-files --stage -z`는 이 태그가 지원하는 `-z` 없는 형태와 달라 fallback했다.
-두 C2 행에는 helper와 기동 시의 `git --version`이 포함된다. 이를 빼면 best의
-Git 시작은 #110과 같은 21회이고, typical은 #110의 27회보다 하나 많은 28회다.
-별도 Trace2 실행에서 두 Git 버전의 `stash list`가 합성 stash의 reflog를 읽으려고
-자식 `git log`를 띄우는 것을 확인했다. #110의 원래 stash 내용과 작업 트리를
-알 수 없으므로 원래 측정값과 차이가 난 이유까지는 확인할 수 없다.
+C2에는 helper와 기동 시의 `git --version`이 포함된다. 설치 경로도 달랐다.
+`/usr/bin/git`(2.56.0)은 gix가 인식했다. 별도 경로의 소스 빌드(2.44.0)는
+gix가 시스템 설정 위치를 확인하려고 기동 시 `git config`를 한 번 더 실행했다.
+요청 없이 helper를 시작한 별도 Trace2 실행에서 두 기동 경로를 확인했다.
+
+기동을 빼면 두 Git 버전에서 best는 #110과 같은 21회, typical은 #110의 27회보다
+하나 많은 28회다. 별도 Trace2 실행에서 `stash list`가 합성 stash의 reflog를
+읽으려고 자식 `git log`를 띄우는 것을 두 Git 버전에서 확인했다. #110의 원래
+stash 내용과 작업 트리를 알 수 없어 원래 측정값과 차이가 난 이유는 확인할 수 없다.
 
 두 OS의 CI에서는 같은 시나리오를 한 세션씩 재생하고 바이트와 종료 코드를
 대조한다. 표의 프로세스 계측은 Linux에서 수행했다.
