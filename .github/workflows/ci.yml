@@ -14,10 +14,15 @@ permissions:
 
 jobs:
   check:
+    name: ${{ matrix.name }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        include:
+          - { name: Ubuntu / full, os: ubuntu-latest, suite: full, probes: true }
+          - { name: Windows / workspace and probes, os: windows-latest, suite: workspace, probes: true }
+          - { name: Windows / gitc, os: windows-latest, suite: gitc, probes: false }
+          - { name: Windows / gitd, os: windows-latest, suite: gitd, probes: false }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -26,14 +31,29 @@ jobs:
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       - run: cargo xtask check
+        if: matrix.suite == 'full'
+      - run: cargo xtask check --windows-workspace
+        if: matrix.suite == 'workspace'
+      # The gitc integration tests launch the gitd binary next to gitc.
+      - run: cargo build --locked -p gitd
+        if: matrix.suite == 'gitc'
+      - run: cargo test --locked -p gitc
+        if: matrix.suite == 'gitc'
+      - run: cargo test --locked -p gitd
+        if: matrix.suite == 'gitd'
       - name: Run gitd-probe quick measurement
+        if: matrix.probes
         run: cargo run --locked --release -p gitd-probe -- --quick --out "${{ runner.temp }}/gitd-probe.json"
       - uses: actions/setup-node@v7
+        if: matrix.probes
         with:
           node-version: 'lts/*'
       - run: cargo build -p gitd -p gitc -p gitd-probe
+        if: matrix.probes
       - run: node --test clients/node/client.test.mjs bench/node/replay.test.mjs
+        if: matrix.probes
       - name: Check out cargo for the probe A/B check
+        if: matrix.probes
         uses: actions/checkout@v7
         with:
           repository: rust-lang/cargo
@@ -42,6 +62,7 @@ jobs:
           fetch-depth: 50
           persist-credentials: false
       - name: Verify probe A/B against a settled checkout
+        if: matrix.probes
         shell: bash
         run: |
           git -C .scratch/cargo remote set-url --push origin DISABLED_no_push
