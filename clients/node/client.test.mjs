@@ -190,15 +190,16 @@ test('stdio fake: binary output, connection reuse, fallback and unknown error', 
   }
 });
 
-test('an incomplete or invalid response never reruns git', async () => {
+test('an incomplete or invalid response is discarded before falling back', async () => {
+  const expected = await runGit(['version']);
   for (const wire of [
     '', '{"fallback":true}', '{"exit":0,"route":"x"}\n',
-    '{"stream":"stdout","len":2}\nx', '{"stream":"stdout","len":1048577}\n',
+    '{"stream":"stdout","len":2}\nx', '{"stream":"stdout","len":2}\nxy', '{"stream":"stdout","len":1048577}\n',
     '{"stream":"stdout","len":0}\n{"fallback":true}\n', '{"exit":0.0,"route":"git"}\n',
     '{"exit":0,"route":"git","fallback":true}\n', '{"fallback":true,"len":0}\n',
     '{"fallback":true,"space":"' + ' '.repeat(4096) + '"}\n',
   ]) {
     const client = fake(Buffer.from(wire));
-    await assert.rejects(client.run(['version']));
+    assert.deepEqual(await client.run(['version']), { ...expected, route: 'fallback', daemon: true });
   }
 });

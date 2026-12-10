@@ -12,51 +12,65 @@ pub enum Outcome {
     Exit { code: i32, route: Route },
     /// The daemon ran nothing and sent nothing. The caller runs git itself.
     Fallback,
-    /// The transport failed before accepting any request bytes.
-    Unsent,
     /// As `Fallback`, but because the daemon rejected the request, or would
     /// have: a request over the size limit is not sent. Holds the error code.
     Refused(String),
 }
 
-/// Sends `request` over a connection (`to_daemon`, `from_daemon`) and copies
-/// the response to `stdout` and `stderr`.
-///
-/// Returns `Unsent` if the first write fails without accepting any bytes.
-/// Fails if the connection ends after any bytes were sent. The caller must not
-/// send the request again or run git in that case: the command may have run.
+/// Where an exchange failed, including whether local git can supply the output.
+#[derive(Debug)]
+pub struct Failure {
+    pub error: io::Error,
+    pub can_fallback: bool,
+}
+
+impl Failure {
+    fn transport(error: io::Error, delivered: bool) -> Self {
+        Self {
+            error,
+            can_fallback: !delivered,
+        }
+    }
+}
+
+/// Sends a request and copies complete output frames to stdout and stderr.
+/// The production daemon only reads the repository, so a transport failure
+/// may fall back to local git until output has been delivered.
 pub fn exchange(
     to_daemon: &mut impl Write,
     from_daemon: &mut impl BufRead,
     request: &Request,
     stdout: &mut impl Write,
     stderr: &mut impl Write,
-) -> io::Result<Outcome> {
+) -> Result<Outcome, Failure> {
     let line = request.to_line();
-    // The daemon would refuse it, so nothing is sent.
     if line.len() > MAX_REQUEST_BYTES {
         return Ok(Outcome::Refused(frame::ERROR_BAD_REQUEST.to_owned()));
     }
-    // Write guarantees that an error from this first call accepted no bytes.
-    // After any progress, even a write error must leave the outcome unknown.
-    let sent = loop {
-        match to_daemon.write(line.as_bytes()) {
-            Ok(0) => return Ok(Outcome::Unsent),
-            Ok(sent) => break sent,
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-            Err(_) => return Ok(Outcome::Unsent),
-        }
-    };
-    to_daemon.write_all(&line.as_bytes()[sent..])?;
-    to_daemon.flush()?;
-    let mut had_output = false;
+    to_daemon
+        .write_all(line.as_bytes())
+        .and_then(|()| to_daemon.flush())
+        .map_err(|error| Failure::transport(error, false))?;
+    let mut had_data_frame = false;
+    let mut delivered = false;
     loop {
-        let outcome = match frame::read_frame(from_daemon)? {
+        let outcome = match frame::read_frame(from_daemon)
+            .map_err(|error| Failure::transport(error, delivered))?
+        {
             Frame::Data(stream, bytes) => {
-                had_output = true;
-                match stream {
-                    Stream::Stdout => write_flush(stdout, &bytes)?,
-                    Stream::Stderr => write_flush(stderr, &bytes)?,
+                had_data_frame = true;
+                if !bytes.is_empty() {
+                    let written = match stream {
+                        Stream::Stdout => write_flush(stdout, &bytes),
+                        Stream::Stderr => write_flush(stderr, &bytes),
+                    };
+                    // Local output errors are fatal. A failing writer may have
+                    // accepted some bytes or lost its consumer.
+                    written.map_err(|error| Failure {
+                        error,
+                        can_fallback: false,
+                    })?;
+                    delivered = true;
                 }
                 continue;
             }
@@ -64,9 +78,11 @@ pub fn exchange(
             Frame::Fallback => Outcome::Fallback,
             Frame::Error { code } => Outcome::Refused(code),
         };
-        // Running git after output would repeat that output.
-        if had_output {
-            return Err(frame::invalid("the daemon gave up after sending output"));
+        if had_data_frame {
+            return Err(Failure::transport(
+                frame::invalid("the daemon gave up after sending output"),
+                delivered,
+            ));
         }
         return Ok(outcome);
     }
@@ -90,7 +106,7 @@ mod tests {
     }
 
     /// Plays `response` as the daemon's answer to `git status`.
-    fn play(response: &[u8]) -> (io::Result<Outcome>, Vec<u8>, String, String) {
+    fn play(response: &[u8]) -> (Result<Outcome, Failure>, Vec<u8>, String, String) {
         let request = request();
         let (mut sent, mut stdout, mut stderr) = (Vec::new(), Vec::new(), Vec::new());
         let mut from_daemon = response;
@@ -132,19 +148,28 @@ mod tests {
     #[test]
     fn an_incomplete_response_is_an_error() {
         let (outcome, _, stdout, _) = play(b"{\"stream\":\"stdout\",\"len\":3}\none");
-        assert_eq!(outcome.unwrap_err().kind(), io::ErrorKind::UnexpectedEof);
+        assert_eq!(
+            outcome.unwrap_err().error.kind(),
+            io::ErrorKind::UnexpectedEof
+        );
         assert_eq!(stdout, "one", "what arrived is still passed on");
         // An exit frame counts only with its LF.
         for cut in [&b""[..], b"{\"exit\":0,\"route\":\"git\"}"] {
             let (outcome, ..) = play(cut);
-            assert_eq!(outcome.unwrap_err().kind(), io::ErrorKind::UnexpectedEof);
+            assert_eq!(
+                outcome.unwrap_err().error.kind(),
+                io::ErrorKind::UnexpectedEof
+            );
         }
         let (outcome, ..) = play(b"{\"stream\":\"stdout\",\"len\":1}\nx{\"fallback\":true}\n");
-        assert_eq!(outcome.unwrap_err().kind(), io::ErrorKind::InvalidData);
+        assert_eq!(
+            outcome.unwrap_err().error.kind(),
+            io::ErrorKind::InvalidData
+        );
     }
 
     #[test]
-    fn only_a_failure_before_the_first_byte_is_unsent() {
+    fn a_request_write_failure_can_fall_back() {
         struct CutAfter(usize);
 
         impl Write for CutAfter {
@@ -169,8 +194,11 @@ mod tests {
                 &mut io::sink(),
             )
         };
-        assert_eq!(run(0).unwrap(), Outcome::Unsent);
-        assert_eq!(run(1).unwrap_err().kind(), io::ErrorKind::BrokenPipe);
+        for sent in [0, 1] {
+            let failure = run(sent).unwrap_err();
+            assert!(failure.can_fallback);
+            assert_eq!(failure.error.kind(), io::ErrorKind::BrokenPipe);
+        }
     }
 
     #[test]

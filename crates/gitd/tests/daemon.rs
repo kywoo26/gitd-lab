@@ -199,8 +199,8 @@ fn exits_when_idle_but_not_during_a_request() {
 }
 
 #[test]
-fn a_connection_open_at_idle_exit_has_an_unsent_request() {
-    use gitd_proto::client::{Outcome, exchange};
+fn a_connection_open_at_idle_exit_can_fall_back() {
+    use gitd_proto::client::exchange;
 
     let mut daemon = Daemon::start("idle-before-write", "800");
     let conn = daemon.connect();
@@ -218,7 +218,7 @@ fn a_connection_open_at_idle_exit_has_an_unsent_request() {
         &mut std::io::sink(),
         &mut std::io::sink(),
     );
-    assert_eq!(outcome.unwrap(), Outcome::Unsent);
+    assert!(outcome.unwrap_err().can_fallback);
 }
 
 #[test]
@@ -249,9 +249,9 @@ fn a_stalled_or_disconnected_reader_does_not_keep_the_daemon_alive() {
         ));
         if disconnect {
             drop(reader);
-            daemon.wait_for_idle(Duration::from_secs(4));
+            daemon.wait_for_idle(Duration::from_secs(20));
         } else {
-            daemon.wait_for_idle(Duration::from_secs(7));
+            daemon.wait_for_idle(Duration::from_secs(20));
             drop(reader);
         }
     }

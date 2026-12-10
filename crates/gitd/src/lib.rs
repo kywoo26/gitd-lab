@@ -26,11 +26,19 @@ use std::time::{Duration, Instant};
 
 use gitd_proto::request::Request;
 
-use interprocess::local_socket::traits::ListenerExt as _;
+#[cfg(unix)]
+use interprocess::local_socket::traits::Listener as _;
 
 /// Serves until idle. Returns at once if another daemon already owns the socket.
 pub fn run() -> io::Result<()> {
     let path = gitd_proto::socket::path()?;
+    #[cfg(windows)]
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_io()
+        .enable_time()
+        .build()?;
+    #[cfg(windows)]
+    let _entered = runtime.enter();
     // `bound` lives as long as the process: it holds the daemon's turn.
     let Some(bound) = listener::open(&path)? else {
         return Ok(());
@@ -40,17 +48,26 @@ pub fn run() -> io::Result<()> {
         let activity = Arc::clone(&activity);
         thread::spawn(move || idle::exit_when_idle(&activity, idle::limit(), &path));
     }
-    for client in bound.listener.incoming() {
+    loop {
+        #[cfg(unix)]
+        let client = bound.listener.accept();
+        #[cfg(windows)]
+        let client = runtime.block_on(bound.listener.accept());
         match client {
             Ok(client) => {
                 let activity = Arc::clone(&activity);
                 // A failed connection only ends that client.
+                #[cfg(unix)]
                 thread::spawn(move || connection::serve(&client, &activity));
+                #[cfg(windows)]
+                {
+                    let runtime = runtime.handle().clone();
+                    thread::spawn(move || connection::serve(&client, &activity, &runtime));
+                }
             }
             Err(_) => thread::sleep(Duration::from_millis(10)),
         }
     }
-    Ok(())
 }
 
 /// Serves requests from stdin and writes response frames to stdout until

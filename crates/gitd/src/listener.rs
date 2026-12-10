@@ -6,7 +6,16 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use gitd_proto::socket;
-use interprocess::local_socket::{GenericFilePath, Listener, ListenerOptions, Name, ToFsName as _};
+#[cfg(windows)]
+use interprocess::os::windows::named_pipe::{pipe_mode::Bytes, tokio::PipeListener};
+#[cfg(unix)]
+use interprocess::{
+    local_socket::{GenericFilePath, Listener, ListenerOptions, ToFsName as _},
+    os::unix::local_socket::ListenerOptionsExt as _,
+};
+
+#[cfg(windows)]
+type Listener = PipeListener<Bytes, Bytes>;
 
 /// How long to wait for a daemon that holds the socket but does not answer
 /// yet, because it is just starting or just leaving.
@@ -86,7 +95,10 @@ fn claim(path: &Path) -> io::Result<Option<Bound>> {
         Err(error) => return Err(error),
     }
     let name = path.to_fs_name::<GenericFilePath>()?;
-    let listener = options_for(name)?.create_sync()?;
+    let listener = ListenerOptions::new()
+        .name(name)
+        .mode(0o600)
+        .create_sync()?;
     Ok(Some(Bound {
         listener,
         _lifetime: Some(lock),
@@ -98,8 +110,7 @@ fn claim(path: &Path) -> io::Result<Option<Bound>> {
 /// when its last handle closes, so there is nothing to clean up.
 #[cfg(windows)]
 fn claim(path: &Path) -> io::Result<Option<Bound>> {
-    let name = path.to_fs_name::<GenericFilePath>()?;
-    match options_for(name)?.create_sync() {
+    match pipe_listener(path) {
         Ok(listener) => Ok(Some(Bound {
             listener,
             _lifetime: None,
@@ -109,14 +120,6 @@ fn claim(path: &Path) -> io::Result<Option<Bound>> {
     }
 }
 
-/// The socket file is created with mode 0600.
-#[cfg(unix)]
-#[expect(clippy::unnecessary_wraps, reason = "same signature as on Windows")]
-fn options_for(name: Name<'_>) -> io::Result<ListenerOptions<'_>> {
-    use interprocess::os::unix::local_socket::ListenerOptionsExt as _;
-    Ok(ListenerOptions::new().name(name).mode(0o600))
-}
-
 /// Without a security descriptor a pipe lets everyone read. This one admits
 /// the logon session that started the daemon and nothing else.
 ///
@@ -124,16 +127,23 @@ fn options_for(name: Name<'_>) -> io::Result<ListenerOptions<'_>> {
 /// with `FILE_FLAG_FIRST_PIPE_INSTANCE`, so an existing pipe of the same name
 /// makes this fail instead of being joined.
 #[cfg(windows)]
-fn options_for(name: Name<'_>) -> io::Result<ListenerOptions<'_>> {
-    use interprocess::os::windows::local_socket::ListenerOptionsExt as _;
+fn pipe_listener(path: &Path) -> io::Result<Listener> {
+    use gitd_proto::frame::{MAX_DATA_BYTES, MAX_HEADER_BYTES};
+    use interprocess::os::windows::named_pipe::PipeListenerOptions;
     use interprocess::os::windows::security_descriptor::SecurityDescriptor;
 
     let sid = gitd_proto::windows_identity::current_logon_sid()?;
     let sddl = widestring::U16CString::from_str(pipe_sddl(&sid));
     let descriptor = SecurityDescriptor::deserialize(&sddl.map_err(io::Error::other)?)?;
-    Ok(ListenerOptions::new()
-        .name(name)
-        .security_descriptor(descriptor))
+    let path = widestring::U16CString::from_os_str(path).map_err(io::Error::other)?;
+    let frame_capacity =
+        u32::try_from(MAX_DATA_BYTES + MAX_HEADER_BYTES).map_err(io::Error::other)?;
+    PipeListenerOptions::new()
+        .path(path)
+        .accept_remote(false)
+        .output_buffer_size_hint(frame_capacity)
+        .security_descriptor(Some(descriptor))
+        .create_tokio_duplex::<Bytes>()
 }
 
 /// The pipe's access list, with no inheritance (`P`):

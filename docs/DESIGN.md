@@ -23,7 +23,7 @@ native git 2.56.0 기준선([R5](research/R5-target-repos-baseline.md))에서 �
  gitc.exe / Node / 셸 함수     └─ fallback: 호출자가 진짜 git 실행
 ```
 
-- **gitd**: 사용자당 하나 뜨는 상주 데몬. Linux는 Unix domain socket, Windows는 named pipe로 듣는다. 연결마다 스레드 하나를 쓰고 async 런타임은 쓰지 않는다.
+- **gitd**: 사용자당 하나 뜨는 상주 데몬. Linux는 Unix domain socket, Windows는 named pipe로 듣는다. 연결마다 스레드 하나를 쓴다. Windows는 겹침 I/O의 완료와 시간 제한을 처리할 런타임을 공유한다.
 - **요청**: git CLI와 같은 인자를 그대로 받는다. `{"v": 2, "cwd": "...", "argv": ["status", "--porcelain=v2"], "env": {...}}`.
 - **라우터**: 인자가 "직접 처리하는 형태" 목록과 맞고 저장소 조건도 지원 범위면 gix로 처리한다. 아니면 출력을 내기 전에 `{"fallback":true}`로 답하고, 호출자가 자기 환경에서 진짜 git을 실행한다. 그래서 모든 git 명령이 동작하고, 빨라지는 것은 직접 처리하는 형태뿐이다.
 - **왜 데몬이 대신 실행하지 않는가**: 데몬은 호출자의 환경 변수, stdin, 터미널을 모른다. 같은 `rev-parse HEAD`도 호출자의 `GIT_DIR`에 따라 답이 다르다. 호출자가 직접 실행하면 이 문제가 없고 데몬 쪽 코드도 줄어든다. 첫 뼈대(#2)의 데몬 쪽 실행은 `GITD_RUN_GIT=1`로 켜는 전송 시험용으로만 남았다.
@@ -33,7 +33,7 @@ native git 2.56.0 기준선([R5](research/R5-target-repos-baseline.md))에서 �
 - **직접 처리의 기준**: 진짜 git과 stdout, stderr, 종료 코드가 바이트까지 같아야 한다. 그래서 사람용 출력이 아니라 도구가 쓰는 기계용 형태(`--porcelain`, `--format`)부터 넣는다.
 - **기준 git 버전**: "진짜 git"은 git 2.44 이상을 뜻한다. git 버전에 따라 출력이 갈리는 형태는 2.44 이상의 동작을 따르고, 그 사실을 해당 모듈에 적는다(예: 중첩 태그의 `%(*objectname)`은 2.44부터 최종 객체를 가리킨다). 데몬은 호출자의 git 버전을 알 수 없으므로, 더 오래된 git을 쓰는 환경에서는 클라이언트가 데몬을 쓰지 않아야 한다. 클라이언트 쪽 버전 확인은 후속 이슈다.
 - **손상된 저장소에서의 경계**: 계약은 (가) 일관된 저장소와 (나) git이 파일을 **여는 시점에** 알아채는 손상(깨진 저장소 구조, 형식이 틀린 packed-refs, 서명·버전·크기가 틀린 commit-graph·multi-pack-index·pack 색인)까지다. (나)는 공용 조건이 판정해 fallback한다. 보조 색인이 열리기는 하지만 **내용이 객체와 어긋나는** 손상(예: commit-graph의 부모 위치가 틀림)은 계약 밖이다. git은 그 상태에서 색인을 믿고 답하거나 읽는 도중에 죽는데, 이를 따라 하려면 읽는 항목마다 색인과 객체를 대조해야 하고, 조용히 틀리는 상태를 똑같이 흉내 내는 것은 목표가 아니다. 형태가 git과 같은 출처(색인이 있으면 색인)에서 읽도록 구현돼 있으면 자연히 같아지고, 아니면 데몬은 객체 기준으로 답한다. 이 경계는 보고서의 한계에 적는다.
-- **쓰기와 네트워크**: commit, checkout, fetch, push, stash, submodule update는 직접 처리하지 않는다. hook, 서명, credential, LFS가 그대로 동작한다([R3](research/R3-rust-git-libs.md)).
+- **쓰기와 네트워크**: 운영 경로에서 데몬은 저장소를 바꾸지 않는다. commit, checkout, fetch, push, stash, submodule update는 직접 처리하지 않는다. hook, 서명, credential, LFS가 그대로 동작한다([R3](research/R3-rust-git-libs.md)).
 - **exe 클라이언트의 손익**: `gitc`는 그 자체가 프로세스 1개다. 직접 처리하는 읽기 명령에서도 git 1개가 `gitc` 1개로 바뀔 뿐이라 프로세스 수 이득은 없다([R2a](research/R2a-git-internals.md)). `gitc`는 셸과 스크립트용 호환 경로이고, 이득의 본체는 프로세스 없는 호출자다.
 
 ### 프로토콜
