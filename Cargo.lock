@@ -412,6 +412,7 @@ version = "0.0.0"
 dependencies = [
  "clap",
  "gitd",
+ "gitd-proto",
  "serde",
  "serde_json",
  "tempfile",

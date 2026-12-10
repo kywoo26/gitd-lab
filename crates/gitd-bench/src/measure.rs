@@ -1,6 +1,7 @@
+use std::collections::BTreeMap;
 use std::path::{self, PathBuf};
 use std::process::{Command, Output, Stdio};
-use std::time::Instant;
+use std::time::{Instant, SystemTime};
 use std::{env, fs};
 
 use crate::{Args, Result, config::Scenario, report::Sample};
@@ -66,7 +67,13 @@ impl Bench<'_> {
     fn invocation(&self, variant: &str, prefix: &[String], scenario: &Scenario) -> Result<Command> {
         let mut command = self.command(prefix, &scenario.args)?;
         command.env_remove("SPAWN_TAX_LOG");
-        if self.args.profile.is_none() && Self::forced(variant, prefix, scenario) {
+        if self.args.route_audit && prefix == ["gitc"] {
+            command.env("GITC_PROBE_ROUTE", "1");
+        }
+        if !self.args.route_audit
+            && self.args.profile.is_none()
+            && Self::forced(variant, prefix, scenario)
+        {
             command
                 .env("GITC_FORCE_DAEMON", "1")
                 .env_remove("GITD_DISABLE")
@@ -123,12 +130,31 @@ impl Bench<'_> {
         scenario: &Scenario,
     ) -> Result<(Output, Sample)> {
         let measured = self.fixture(&scenario.prepare).and_then(|()| {
+            let started_ms = SystemTime::now()
+                .duration_since(SystemTime::UNIX_EPOCH)?
+                .as_millis();
             let start = Instant::now();
-            let output = command.output()?;
+            let traced = command.get_envs().any(|(key, _)| key == "GITC_PROBE_ROUTE");
+            let child = command
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()?;
+            let pid = child.id();
+            let mut output = child.wait_with_output()?;
+            let seconds = start.elapsed().as_secs_f64();
+            let route = if traced {
+                take_route(&mut output.stderr)
+            } else {
+                Some("git")
+            };
             Ok((
                 output,
                 Sample {
-                    seconds: start.elapsed().as_secs_f64(),
+                    seconds,
+                    pid,
+                    started_ms,
+                    route,
                     matches_a0: true,
                 },
             ))
@@ -144,17 +170,25 @@ impl Bench<'_> {
         scenario: &Scenario,
         audited: Option<u32>,
         reference: &Output,
-    ) -> Result<(u32, &'static str, Option<&'static str>)> {
-        let forced = Self::forced(variant, prefix, scenario);
+    ) -> Result<ProcessCount> {
+        let forced = !self.args.route_audit && Self::forced(variant, prefix, scenario);
         if let Some(count) = audited {
             // The workflow audits an already started daemon for forced calls.
             let route = forced.then_some(if count == 1 { "daemon" } else { "git" });
-            return Ok((count, "audit_4688", route));
+            return Ok((count, "audit_4688", route, BTreeMap::new()));
         }
         let measured = self.fixture(&scenario.prepare).and_then(|()| {
             fs::write(&self.log, [])?;
             let mut command = self.invocation(variant, prefix, scenario)?;
-            let shim = self.args.preload.is_some();
+            let preload = self
+                .args
+                .preload
+                .as_ref()
+                .or(self.args.count_preload.as_ref());
+            let shim = preload.is_some();
+            if let Some(preload) = preload {
+                command.env("LD_PRELOAD", preload);
+            }
             if shim {
                 command.env("SPAWN_TAX_LOG", &self.log);
             } else {
@@ -167,11 +201,19 @@ impl Bench<'_> {
                 #[cfg(not(unix))]
                 command.env("GIT_TRACE2_EVENT", &self.log);
             }
-            let output = command.output()?;
+            let mut output = command.output()?;
+            let reported = take_route(&mut output.stderr);
             let log = fs::read(&self.log)?;
             let lines = log.split(|byte| *byte == b'\n');
+            let mut images = BTreeMap::new();
             let (count, source, fallback) = if shim {
-                let count = lines.filter(|line| line.starts_with(b"P ")).count();
+                for line in lines.filter_map(|line| line.strip_prefix(b"P ")) {
+                    if let Some((_, exe)) = String::from_utf8_lossy(line).split_once(' ') {
+                        let basename = exe.rsplit('/').next().unwrap_or(exe);
+                        *images.entry(basename.to_owned()).or_insert(0) += 1;
+                    }
+                }
+                let count: usize = images.values().map(|&n| n as usize).sum();
                 (count, "shim_exec", count > 1)
             } else {
                 let events =
@@ -195,7 +237,12 @@ impl Bench<'_> {
                     "daemon"
                 }
             });
-            Ok((count.try_into()?, source, route))
+            let route = if self.args.route_audit && !same_output(&output, reference) {
+                Some("unverified")
+            } else {
+                route.or(reported)
+            };
+            Ok((count.try_into()?, source, route, images))
         });
         self.fixture(&scenario.restore)?;
         measured
@@ -224,6 +271,32 @@ impl Bench<'_> {
             .env("GITD_BENCH_FALLBACK_LOG", &self.log);
         Ok(())
     }
+}
+
+type ProcessCount = (
+    u32,
+    &'static str,
+    Option<&'static str>,
+    BTreeMap<String, u32>,
+);
+
+fn take_route(stderr: &mut Vec<u8>) -> Option<&'static str> {
+    let mut start = 0;
+    for line in stderr.split_inclusive(|byte| *byte == b'\n') {
+        let route = match line {
+            b"gitc-probe: native\n" => "native",
+            b"gitc-probe: git\n" => "git",
+            b"gitc-probe: fallback\n" | b"gitc-probe: daemon git\n" => "fallback",
+            _ => {
+                start += line.len();
+                continue;
+            }
+        };
+        let end = start + line.len();
+        stderr.drain(start..end);
+        return Some(route);
+    }
+    None
 }
 
 pub(crate) fn same_output(left: &Output, right: &Output) -> bool {

@@ -16,6 +16,7 @@ mod distance;
 mod lines;
 mod rules;
 mod staged;
+mod submodule;
 mod untracked;
 mod v1;
 mod v2;
@@ -35,6 +36,34 @@ pub(super) fn answer(
 ) -> Option<Vec<u8>> {
     let config = repo.config_snapshot();
     let cwd = Path::new(&request.cwd);
+    let prefix = prefix(repo, &config, cwd)?;
+    let layout = v2::Layout {
+        nul: status.nul,
+        quote_high: config.boolean("core.quotePath").unwrap_or(true),
+        prefix: &prefix,
+    };
+    let (head, changes) = listed(status, repo, refreshes(request)?)?;
+    let mut out = Vec::new();
+    if status.branch {
+        let branch =
+            gix::trace::coarse!("gitd.branch").into_scope(|| branch::branch(repo, head))?;
+        v2::header(head, &branch, layout, &mut out);
+    }
+    let _span = gix::trace::coarse!("gitd.output");
+    match status.format {
+        Format::V1 => v1::body(&changes, &mut out),
+        Format::V2 => v2::body(&changes, layout, &mut out),
+    }
+    Some(out)
+}
+
+/// HEAD and what `status` lists as changed in `repo`.
+fn listed(
+    status: &Status,
+    repo: &gix::Repository,
+    refresh: bool,
+) -> Option<(gix::ObjectId, collect::Changes)> {
+    let config = repo.config_snapshot();
     let untracked = gix::trace::coarse!("gitd.status_checks")
         .into_scope(|| supported(status, repo, &config))?;
     // git looks HEAD up in the commit graph, and says so if it cannot
@@ -44,32 +73,27 @@ pub(super) fn answer(
         let head = super::head(repo)?;
         Some((head, repo.find_commit(head).ok()?.tree_id().ok()?.detach()))
     })?;
-    let prefix = prefix(repo, &config, cwd)?;
-    let layout = v2::Layout {
-        nul: status.nul,
-        quote_high: config.boolean("core.quotePath").unwrap_or(true),
-        prefix: &prefix,
-    };
-    let mut out = Vec::new();
-    if status.branch {
-        let branch =
-            gix::trace::coarse!("gitd.branch").into_scope(|| branch::branch(repo, head))?;
-        v2::header(head, &branch, layout, &mut out);
-    }
     let copies = ["status.renames", "diff.renames"]
         .into_iter()
         .find_map(|key| config.string(key))
         .is_some_and(|value| value == "copy" || value == "copies");
-    let changes = collect::changes(repo, head_tree, untracked, copies, refreshes(request)?)?;
-    let _span = gix::trace::coarse!("gitd.output");
-    match status.format {
-        Format::V1 => v1::body(&changes, &mut out),
-        Format::V2 => v2::body(&changes, layout, &mut out),
-    }
-    Some(out)
+    let changes = collect::changes(repo, head_tree, untracked, copies, refresh)?;
+    Some((head, changes))
 }
 
-pub(super) use collect::unstaged;
+/// What the `status` git runs inside the submodule `repo` lists, under
+/// the conditions of that form asked at the top of its work tree.
+fn inside(status: &Status, repo: &gix::Repository, refresh: bool) -> Option<collect::Changes> {
+    Some(listed(status, repo, refresh)?.1)
+}
+
+/// The index against the work tree for `git diff`, asked by `request`.
+pub(super) fn unstaged(
+    repo: &gix::Repository,
+    request: &Request,
+) -> Option<Vec<(gix::bstr::BString, u8)>> {
+    collect::unstaged(repo, refreshes(request))
+}
 
 /// What git keeps in its directory while one of these is under way.
 const UNDER_WAY: [&str; 7] = [

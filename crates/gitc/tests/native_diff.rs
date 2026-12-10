@@ -37,8 +37,8 @@ const FIXTURES: &[(Fixture, Expect)] = &[
     (Fixture::Replaced, Native),
     (Fixture::AmbiguousHead, Native),
     (Fixture::MergeConflict, Fallback),
-    (Fixture::SubmoduleClean, Fallback),
-    (Fixture::SubmoduleModified, Fallback),
+    (Fixture::SubmoduleClean, Native),
+    (Fixture::SubmoduleModified, Native),
     (Fixture::SparseIndex, Fallback),
     (Fixture::Reftable, Fallback),
 ];

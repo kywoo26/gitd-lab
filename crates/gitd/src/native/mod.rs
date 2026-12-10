@@ -73,7 +73,7 @@ pub(crate) fn answer(request: &Request) -> Answer {
                 Form::LsFilesStage(files) => ls_files::answer(&files, &repo, cwd),
                 Form::Show(target) => show::answer(&target, &repo, cwd),
                 Form::Status(status) => status::answer(&status, &repo, request),
-                Form::DiffNameStatus => diff::answer(&repo),
+                Form::DiffNameStatus => diff::answer(&repo, request),
                 Form::SubmoduleStatus => submodule_status::answer(&repo, Path::new(&request.cwd)),
                 Form::ConfigGet(key) => return config_get::answer(&key, &repo),
             };

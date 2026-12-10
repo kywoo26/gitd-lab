@@ -21,10 +21,8 @@ const MAX_FILE: u64 = 100 * 1024 * 1024;
 /// (`dir.c`, `add_patterns`): each `.gitignore` among `walked`, the paths of
 /// the index and what the walk found beside them, has to be a file that can
 /// be read, is not too large and has lines of the common shape, or be
-/// gone. git does not follow a link
-/// there, and whether it can open a directory of that name depends on the
-/// system (`plain_ignore_file`). So do the repository's and the user's exclude
-/// files, links followed.
+/// gone. git does not follow a link there, and whether it can open a
+/// directory of that name depends on the system (`plain_ignore_file`).
 pub(super) fn ignore_files_quiet(
     repo: &gix::Repository,
     walked: impl Iterator<Item = impl AsRef<[u8]>>,
@@ -45,6 +43,11 @@ pub(super) fn ignore_files_quiet(
             from = end;
         }
     }
+    Some(())
+}
+
+/// Git initializes the repository and user excludes for status even with -uno.
+pub(super) fn standard_excludes_quiet(repo: &gix::Repository) -> Option<()> {
     plain_ignore_file(&repo.common_dir().join("info/exclude"), true)?;
     let named = repo.config_snapshot().trusted_path("core.excludesFile");
     if let Some(file) = named.ok()?.or_else(|| user_file("ignore")) {
