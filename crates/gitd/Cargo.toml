@@ -6,6 +6,9 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+status-profile = ["gix/tracing-detail"]
+
 [dependencies]
 gitd-proto = { path = "../gitd-proto" }
 gix = { version = "0.91.0", default-features = false, features = ["sha1", "index", "status", "parallel"] }
