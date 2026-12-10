@@ -109,6 +109,27 @@ pub(super) const REFUSALS: &[Case] = &[
         },
         Fallback,
     ),
+    #[cfg(unix)]
+    dirty(
+        "negated tab-only ignore pattern inside",
+        |h| {
+            write(h, "module/.gitignore", "*\n!\t\n");
+            write(h, "module/\t", "x");
+        },
+        Fallback,
+    ),
+    Case {
+        args: DIFF,
+        ..dirty(
+            "descending attribute range inside",
+            |h| {
+                git_in(h, "module", &["config", "core.ignoreCase", "true"]);
+                write(h, "module/.gitattributes", "[z-a]* text eol=crlf\n");
+                compare_content(h);
+            },
+            Fallback,
+        )
+    },
     Case {
         args: DIFF,
         ..dirty(
