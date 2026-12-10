@@ -112,8 +112,6 @@ impl Harness {
     /// git's bytes and exit code in-process or hands the call back, as
     /// `expect` says.
     pub(crate) fn assert(&self, args: &[&str], expect: Expect) {
-        let git = self.git(args);
-        assert_git_eq(&self.name, args, &git, &self.gitc(args));
         let conn = self.connect();
         let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
         let mut from_daemon = BufReader::new(&conn);
@@ -126,6 +124,8 @@ impl Harness {
             &mut stderr,
         );
         let outcome = outcome.unwrap();
+        let git = self.git(args);
+        assert_git_eq(&self.name, args, &git, &self.gitc(args));
         let what = format!("{} git {args:?}", self.name);
         match expect {
             Expect::Native => {

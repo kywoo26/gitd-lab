@@ -31,6 +31,7 @@ pub(crate) struct Lab {
     pub(crate) repo: PathBuf,
     /// Where the forms are asked, relative to the repository.
     pub(crate) cwd: &'static str,
+    superproject: Option<PathBuf>,
     cases: u32,
     vars: BTreeMap<OsString, OsString>,
     env: Env,
@@ -71,6 +72,7 @@ impl Lab {
             repo: dir.path().to_owned(),
             cwd: "",
             dir,
+            superproject: None,
             cases: 0,
             vars,
             env,
@@ -85,7 +87,11 @@ impl Lab {
     pub(crate) fn fresh(&mut self) {
         if self.cases > 0 {
             self.unlock();
-            let _ = std::fs::remove_dir_all(&self.repo);
+            let _ = std::fs::remove_dir_all(
+                self.superproject
+                    .take()
+                    .unwrap_or_else(|| self.repo.clone()),
+            );
         }
         self.cases += 1;
         self.cwd = "";
@@ -106,6 +112,23 @@ impl Lab {
             std::fs::set_permissions(self.path("run.sh"), executable).unwrap();
         }
         self.commit("base");
+    }
+
+    /// Keep applying generated steps inside the gitlink and query its parent.
+    pub(crate) fn wrap_in_superproject(&mut self) {
+        let root = self.repo.with_extension("parent");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::rename(&self.repo, root.join("module")).unwrap();
+        self.repo.clone_from(&root);
+        self.ok(&["init", "-q", "--initial-branch=main"]);
+        self.write(
+            ".gitmodules",
+            b"[submodule \"module\"]\npath = module\nurl = ./module\n",
+        );
+        self.ok(&["add", ".gitmodules", "module"]);
+        self.commit("record gitlink");
+        self.repo.push("module");
+        self.superproject = Some(root);
     }
 
     pub(crate) fn path(&self, relative: &str) -> PathBuf {
@@ -147,6 +170,9 @@ impl Lab {
     /// The directory the forms are asked in: `cwd`, or the top if it is
     /// no longer a directory.
     fn asked_in(&self) -> PathBuf {
+        if let Some(root) = &self.superproject {
+            return root.clone();
+        }
         let dir = self.repo.join(self.cwd);
         if dir.is_dir() { dir } else { self.repo.clone() }
     }

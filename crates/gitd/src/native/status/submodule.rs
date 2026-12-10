@@ -46,9 +46,6 @@ pub(super) struct Look {
 pub(super) struct Submodules {
     pub(super) workdir: PathBuf,
     pub(super) look: Look,
-    /// Whether no setting tells git to look at a submodule in another way
-    /// than `look` says (`plain`).
-    pub(super) plain: bool,
 }
 
 impl SubmoduleStatus for Submodules {
@@ -82,7 +79,6 @@ impl Submodules {
             // Not checked out, and so not modified.
             return Some(Dirty::default());
         }
-        self.plain.then_some(())?;
         let untracked = (!self.look.untracked).then_some(Untracked::No);
         let status = Status {
             format: Format::V2,
@@ -141,5 +137,6 @@ pub(super) fn plain(repo: &gix::Repository, workdir: &Path) -> Option<bool> {
     let modules = std::fs::read(workdir.join(".gitmodules")).ok()?;
     let modules = gix::config::File::try_from(std::str::from_utf8(&modules).ok()?).ok()?;
     let set = config.string("diff.ignoreSubmodules").is_some();
-    Some(!set && !ignore(config.plumbing()) && !ignore(&modules))
+    let summary = config.boolean("status.submoduleSummary").unwrap_or(false);
+    Some(!summary && !set && !ignore(config.plumbing()) && !ignore(&modules))
 }

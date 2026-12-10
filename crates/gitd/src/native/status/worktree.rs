@@ -65,21 +65,20 @@ pub(super) fn compared(
 ) -> Option<Compared> {
     let workdir = repo.workdir()?;
     let links = index.entries().iter().any(|e| e.mode == Mode::COMMIT);
-    let plain = if links {
+    if links {
         // git reads `.gitmodules` to learn how to look at each submodule,
         // and warns or dies over what it does not like in it.
         crate::native::submodule_status::mappings(workdir)?;
-        super::submodule::plain(repo, workdir)?
-    } else {
-        true
-    };
+        super::submodule::plain(repo, workdir)?.then_some(())?;
+    }
+    let inert = super::rules::without_drivers(repo)?;
     let every_file = gix::dir::walk::EmissionMode::Matching;
     // Ignored names and empty directories are asked for to learn of
     // ignore files among them.
     let dirwalk = if untracked == Untracked::No {
         None
     } else {
-        let options = repo.dirwalk_options().ok()?;
+        let options = inert.dirwalk_options().ok()?;
         Some(
             options
                 .emit_untracked(every_file)
@@ -95,14 +94,12 @@ pub(super) fn compared(
         read: Vec::new(),
         stale: false,
         refused: false,
-        plain,
     };
     let submodules = Submodules {
         workdir: workdir.to_owned(),
         look,
-        plain,
     };
-    let outcome = repo
+    let outcome = inert
         .index_worktree_status(
             index,
             Vec::<BString>::new(),
@@ -146,7 +143,7 @@ pub(super) fn compared(
             let same_mode = *state == Worktree::Changed(*mode);
             (same_mode && *mode != Mode::SYMLINK).then_some(path.as_bstr())
         });
-        line_endings_kept(repo, index, read.collect())?;
+        line_endings_kept(&inert, index, read.collect())?;
     }
     Some(Compared {
         changed: seen.changed,
@@ -196,8 +193,6 @@ struct Seen {
     /// An unchanged file has stat data other than the index records.
     stale: bool,
     refused: bool,
-    /// No setting tells git to pass over changes to a submodule.
-    plain: bool,
 }
 
 type Status = EntryStatus<(), Option<Dirty>>;
@@ -228,9 +223,7 @@ impl Seen {
             }
             // The directory of a submodule is gone, which is a deletion
             // unless git is told to pass over the submodule.
-            EntryStatus::Change(Change::Removed) if entry.mode == Mode::COMMIT && self.plain => {
-                Worktree::Deleted
-            }
+            EntryStatus::Change(Change::Removed) if entry.mode == Mode::COMMIT => Worktree::Deleted,
             // A submodule that is replaced, or one whose state is git's.
             _ if entry.mode == Mode::COMMIT => {
                 self.refused = true;

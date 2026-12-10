@@ -108,7 +108,7 @@ pub(super) fn submodule(entry: &Entry) -> [u8; 4] {
     let link = |side: Side| side.is_some_and(|(mode, _)| mode == Mode::COMMIT);
     let dirty = match entry.worktree {
         Worktree::Submodule(dirty) => dirty,
-        _ if link(entry.head) || link(entry.index) => Default::default(),
+        _ if link(entry.head) || link(entry.index) => super::submodule::Dirty::default(),
         _ => return *b"N...",
     };
     let letter = |set: bool, letter: u8| if set { letter } else { b'.' };

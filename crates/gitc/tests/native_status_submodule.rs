@@ -10,9 +10,10 @@
 #[path = "common/status_cases.rs"]
 mod cases;
 mod common;
+#[path = "status_submodule/conditions.rs"]
+mod conditions;
 
 use std::fs;
-use std::path::Path;
 
 use cases::{Case, DESKTOP, DIFF, QUIET, V1, case, config, git, run, write};
 use common::{Expect, Harness};
@@ -29,7 +30,14 @@ fn git_in(harness: &Harness, dir: &str, args: &[&str]) {
 }
 
 fn commit_in(harness: &Harness, dir: &str) {
-    let commit = ["commit", "-q", "--no-gpg-sign", "--allow-empty", "-am", "more"];
+    let commit = [
+        "commit",
+        "-q",
+        "--no-gpg-sign",
+        "--allow-empty",
+        "-am",
+        "more",
+    ];
     git_in(harness, dir, &commit);
 }
 
@@ -69,13 +77,8 @@ fn stale(harness: &Harness) {
     fs::write(&path, content).unwrap();
 }
 
-/// The directory git keeps the submodule's repository in.
-fn module_dir(harness: &Harness) -> &Path {
-    harness.repo.path()
-}
-
 fn in_module_dir(harness: &Harness, path: &str, content: &str) {
-    let path = module_dir(harness).join(".git/modules/module").join(path);
+    let path = harness.repo.path().join(".git/modules/module").join(path);
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(path, content).unwrap();
 }
@@ -90,6 +93,7 @@ const fn dirty(name: &'static str, setup: fn(&Harness), expect: Expect) -> Case 
 const STATES: &[Case] = &[
     // What git learns of a checked-out submodule.
     dirty("clean", |_| {}, Native),
+    dirty("diverged superproject", cases::side_branch, Native),
     dirty("new commit", new_commit, Native),
     dirty("modified file", modified, Native),
     dirty("untracked file", untracked, Native),
@@ -118,7 +122,6 @@ const STATES: &[Case] = &[
     dirty(
         "ignored file inside",
         |h| {
-            write(h, "module/.git/info/exclude", "");
             in_module_dir(h, "info/exclude", "*.log\n");
             write(h, "module/build.log", "log\n");
         },
@@ -198,100 +201,6 @@ const STATES: &[Case] = &[
         fixture: Fixture::SubmoduleModified,
         ..case("the fixture with a modified file", |_| {}, Native)
     },
-    // The forms look at a submodule in their own ways.
-    Case {
-        args: DIFF,
-        ..dirty("diff: modified file", modified, Native)
-    },
-    Case {
-        args: DIFF,
-        ..dirty("diff: untracked file", untracked, Native)
-    },
-    Case {
-        args: V1,
-        ..dirty("first format: untracked file", untracked, Native)
-    },
-    Case {
-        args: &["status", "--porcelain=v2", "-uno"],
-        ..dirty("no untracked files: untracked file", untracked, Native)
-    },
-    // A setting that makes git look at submodules in another way.
-    dirty(
-        "ignore in .gitmodules",
-        |h| {
-            modified(h);
-            git(h, &["config", "-f", ".gitmodules", "submodule.module.ignore", "dirty"]);
-        },
-        Fallback,
-    ),
-    dirty(
-        "ignore in the configuration",
-        |h| {
-            modified(h);
-            config(h, "submodule.module.ignore", "all");
-        },
-        Fallback,
-    ),
-    dirty(
-        "diff.ignoreSubmodules",
-        |h| {
-            untracked(h);
-            config(h, "diff.ignoreSubmodules", "untracked");
-        },
-        Fallback,
-    ),
-    // What the status inside would say on stderr, or die of.
-    #[cfg(unix)]
-    dirty(
-        "ignore file inside is a link",
-        |h| std::os::unix::fs::symlink("missing", h.repo.path().join("module/.gitignore")).unwrap(),
-        Fallback,
-    ),
-    dirty(
-        "attribute name git rejects inside",
-        |h| {
-            write(h, "module/.gitattributes", "* [\n");
-            modified(h);
-        },
-        Fallback,
-    ),
-    dirty(
-        "commit graph git cannot load inside",
-        |h| in_module_dir(h, "objects/info/commit-graph", "no commit graph\n"),
-        Fallback,
-    ),
-];
-
-/// Cases that turn on what the request says about locks.
-const LOCKS: &[Case] = &[
-    dirty("stale stat data inside", stale, Fallback),
-    Case {
-        args: QUIET,
-        ..dirty("stale stat data inside, locks off", stale, Native)
-    },
-    Case {
-        args: DESKTOP,
-        ..dirty("stale stat data inside, locks off, -z", stale, Native)
-    },
-    Case {
-        args: DIFF,
-        ..dirty("diff: stale stat data inside", stale, Fallback)
-    },
-    Case {
-        args: DIFF,
-        env: &[("GIT_OPTIONAL_LOCKS", "0")],
-        ..dirty("diff: stale stat data inside, locks off", stale, Native)
-    },
-    Case {
-        args: DIFF,
-        env: &[("GIT_OPTIONAL_LOCKS", "junk")],
-        ..dirty("diff: no boolean for the locks", |_| {}, Fallback)
-    },
-    Case {
-        args: DIFF,
-        env: &[("GIT_OPTIONAL_LOCKS", "junk")],
-        ..dirty("diff: no boolean for the locks, new commit", new_commit, Native)
-    },
 ];
 
 /// The system's line endings are not what these cases are about.
@@ -301,10 +210,24 @@ fn without_system_line_endings(harness: &Harness) {
 
 #[test]
 fn submodule_states_match_git() {
-    run(STATES, without_system_line_endings);
+    for state in STATES {
+        for locks in [false, true] {
+            let mut h = Harness::new(state.fixture);
+            h.name = format!("{} locks off={locks}", state.name);
+            if locks {
+                h.env.push(("GIT_OPTIONAL_LOCKS".into(), "0".into()));
+            }
+            without_system_line_endings(&h);
+            (state.setup)(&h);
+            for args in [cases::V2_BRANCH, DESKTOP, V1, DIFF] {
+                h.assert(args, Native);
+            }
+        }
+    }
+    run(conditions::REFUSALS, without_system_line_endings);
 }
 
 #[test]
 fn what_the_status_inside_may_write_matches_git() {
-    run(LOCKS, without_system_line_endings);
+    run(conditions::LOCKS, without_system_line_endings);
 }
