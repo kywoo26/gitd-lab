@@ -2,9 +2,24 @@ use std::io::{self, Write};
 
 use serde_json::{Value, json};
 
-use crate::ab_transport::Reply;
+use crate::{ab_transport::Reply, report::milliseconds};
 
 pub(crate) const LOOPS: usize = 4;
+
+const NAMES: [&str; 12] = [
+    "status -z -uall",
+    "for-each-ref (upstream)",
+    "config --get",
+    "for-each-ref (objects)",
+    "status --porcelain=v2 -b",
+    "rev-parse HEAD",
+    "diff --name-status",
+    "log (VS Code)",
+    "ls-files --stage",
+    "cat-file -s",
+    "show --textconv",
+    "status (porcelain v2, all)",
+];
 
 pub(crate) struct Sample {
     pub ns: u128,
@@ -57,8 +72,9 @@ pub(crate) fn report(
         };
         writeln!(
             out,
-            "| {method} | {} | {routes} | {status} | {} | {} | {} |",
+            "| {method} | {}. {} | {routes} | {status} | {} | {} | {} |",
             form + 1,
+            NAMES.get(form).copied().unwrap_or("—"),
             number(first),
             number(median),
             number(p90)
@@ -78,7 +94,7 @@ pub(crate) fn report(
 }
 
 pub(crate) fn number(ns: Option<u128>) -> String {
-    ns.map_or_else(|| "—".to_owned(), |ns| ns.to_string())
+    ns.map_or_else(|| "—".to_owned(), milliseconds)
 }
 
 pub(crate) fn table(
@@ -86,7 +102,8 @@ pub(crate) fn table(
     metadata: &Value,
     forms: &[usize],
     baseline: &[Sample],
-    series: [(&str, Option<&[Sample]>); 4],
+    names: [&str; 4],
+    series: [Option<&[Sample]>; 4],
 ) -> io::Result<Vec<Value>> {
     writeln!(out_table, "| 환경 | 값 |\n|---|---|")?;
     for key in [
@@ -101,10 +118,10 @@ pub(crate) fn table(
     }
     writeln!(
         out_table,
-        "\n| 방식 | 호출 | 경로 | 결과 | 첫 회 ns | 중앙값 ns | p90 ns |\n|---|---:|---|---|---:|---:|---:|"
+        "\n| 방식 | 호출 | 경로 | 결과 | 첫 회 ms | 중앙값 ms | p90 ms |\n|---|---:|---|---|---:|---:|---:|"
     )?;
     let mut methods = Vec::new();
-    for (method, samples) in series {
+    for (method, samples) in names.into_iter().zip(series) {
         let value = if let Some(samples) = samples {
             report(out_table, method, forms, samples, baseline)?
         } else {
@@ -115,7 +132,7 @@ pub(crate) fn table(
     }
     writeln!(
         out_table,
-        "\n| 방식 | 1바퀴 ns | 2바퀴 ns | 3바퀴 ns | 4바퀴 ns |\n|---|---:|---:|---:|---:|"
+        "\n| 방식 | 1바퀴 ms | 2바퀴 ms | 3바퀴 ms | 4바퀴 ms |\n|---|---:|---:|---:|---:|"
     )?;
     for method in &methods {
         write!(
@@ -129,6 +146,7 @@ pub(crate) fn table(
         }
         writeln!(out_table)?;
     }
+    super::ab_summary::write(out_table, names, series, baseline, forms.len())?;
     Ok(methods)
 }
 
@@ -154,7 +172,7 @@ mod tests {
         assert!(
             String::from_utf8(table)
                 .unwrap()
-                .contains("| gitc | 1 | git | 불일치 4/4 | — | — | — |")
+                .contains("| gitc | 1. status -z -uall | git | 불일치 4/4 | — | — | — |")
         );
         assert_eq!(result["forms"][0]["calls"][0]["matches"], false);
         assert_eq!(result["loop_totals_ns"], json!([20, 20, 20, 20]));
