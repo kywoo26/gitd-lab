@@ -11,6 +11,7 @@ use gix::{
     refs::TargetRef,
 };
 
+mod objects;
 mod upstream;
 
 type Refs<'repo> = BTreeMap<String, gix::Reference<'repo>>;
@@ -43,17 +44,27 @@ pub(super) fn answer(form: &ForEachRef, repo: &Repository) -> Option<Vec<u8>> {
             return None;
         }
     }
-    let ids: BTreeMap<_, _> = refs
+    let direct: BTreeMap<_, _> = refs
         .keys()
         .map(|name| Some((name.as_str(), resolve(&refs, name)?)))
         .collect::<Option<_>>()?;
-    upstream::check_remotes(repo)?;
+    let tracking = form.atoms.contains(&Atom::Track);
+    let ids = if tracking {
+        upstream::check_remotes(repo)?;
+        direct.iter().map(|(&name, &(id, _))| (name, id)).collect()
+    } else {
+        BTreeMap::new()
+    };
     let mut out = Vec::new();
-    for (&name, &id) in &ids {
+    for (&name, &(id, peeled_hint)) in &direct {
         if !form.patterns.is_empty() && !form.patterns.iter().any(|p| matches(p, name)) {
             continue;
         }
-        let [short, track, remote, merge] = upstream::fields(repo, &ids, name, id)?;
+        let [short, track, remote, merge] = if tracking {
+            upstream::fields(repo, &ids, name, id)?
+        } else {
+            Default::default()
+        };
         for (index, atom) in form.atoms.iter().enumerate() {
             if index != 0 {
                 out.push(0);
@@ -61,6 +72,7 @@ pub(super) fn answer(form: &ForEachRef, repo: &Repository) -> Option<Vec<u8>> {
             let value = match atom {
                 Atom::RefName => name,
                 Atom::ObjectName => &id.to_string(),
+                Atom::PeeledObjectName => &objects::peeled(repo, id, peeled_hint)?,
                 Atom::UpstreamShort => &short,
                 Atom::Track => &track,
                 Atom::RemoteName => &remote,
@@ -132,11 +144,14 @@ fn check_loose_refs(dir: &Path, prefix: &str) -> Option<()> {
     Some(())
 }
 
-fn resolve<'a>(refs: &'a Refs<'_>, mut name: &'a str) -> Option<ObjectId> {
+fn resolve<'a>(refs: &'a Refs<'_>, mut name: &'a str) -> Option<(ObjectId, Option<ObjectId>)> {
     // Git's SYMREF_MAXDEPTH includes the terminal direct ref.
     for _ in 0..5 {
-        match refs.get(name)?.target() {
-            TargetRef::Object(id) => return (!id.is_null()).then_some(id.to_owned()),
+        let reference = refs.get(name)?;
+        match reference.target() {
+            TargetRef::Object(id) => {
+                return (!id.is_null()).then_some((id.to_owned(), reference.inner().peeled));
+            }
             TargetRef::Symbolic(target) => name = target.as_bstr().to_str().ok()?,
         }
     }

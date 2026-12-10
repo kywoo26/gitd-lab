@@ -231,3 +231,71 @@ fn generated_upstreams_match_git_or_fall_back_before_output() {
         }
     }
 }
+
+const OBJECTS: &str = "%(refname)%00%(objectname)%00%(*objectname)";
+
+#[test]
+fn object_format_matches_git_across_ref_storage_and_tag_kinds() {
+    for layout in ["loose", "packed", "mixed"] {
+        let mut harness = Harness::new(Fixture::Clean);
+        harness.name = format!("object refs, {layout}");
+        for (name, target) in [
+            ("annotated", "HEAD"),
+            ("nested", "annotated"),
+            ("nested-again", "nested"),
+            ("tree", "HEAD^{tree}"),
+            ("blob", "HEAD:tracked.txt"),
+        ] {
+            git_ok(
+                &harness,
+                &["tag", "--no-sign", "-a", "-m", "tag", name, target],
+            );
+        }
+        git_ok(&harness, &["tag", "lightweight", "HEAD"]);
+        if layout != "loose" {
+            git_ok(&harness, &["pack-refs", "--all"]);
+        }
+        if layout != "packed" {
+            git_ok(
+                &harness,
+                &["symbolic-ref", "refs/tags/alias", "refs/tags/nested"],
+            );
+        }
+        if layout == "mixed" {
+            git_ok(&harness, &["tag", "-f", "lightweight", "HEAD:tracked.txt"]);
+        }
+        let equals = format!("--format={OBJECTS}");
+        compare_stdio(
+            &harness,
+            &[
+                (&["for-each-ref", "--format", OBJECTS], Some(Native)),
+                (
+                    &["for-each-ref", &equals, "refs/tags", "refs/heads"],
+                    Some(Native),
+                ),
+                (&["for-each-ref", &equals, "refs/tags/nest*"], Some(Native)),
+            ],
+        );
+        harness.assert(&["for-each-ref", "--format", OBJECTS], Native);
+    }
+}
+
+#[test]
+fn bad_tag_target_falls_back_before_any_rows() {
+    let harness = Harness::new(Fixture::Clean);
+    let path = harness.repo.path().join("bad-tag");
+    fs::write(
+        &path,
+        b"object 1111111111111111111111111111111111111111\ntype commit\ntag bad\n\nmessage\n",
+    )
+    .unwrap();
+    let args = ["hash-object", "-t", "tag", "-w", "--literally", "bad-tag"];
+    let git = harness.git(&args);
+    assert!(git.status.success(), "git {args:?}: {git:?}");
+    let hash = String::from_utf8(git.stdout).unwrap();
+    git_ok(&harness, &["update-ref", "refs/tags/bad", hash.trim()]);
+    compare_stdio(
+        &harness,
+        &[(&["for-each-ref", "--format", OBJECTS], Some(Fallback))],
+    );
+}
