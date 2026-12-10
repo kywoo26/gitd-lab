@@ -125,60 +125,74 @@ impl Bench<'_> {
             fs::write(&self.log, [])?;
             let mut command = self.invocation(variant, prefix, scenario)?;
             let shim = self.args.preload.is_some();
-            let trace = self.log.with_extension("trace");
             if shim {
                 command.env("SPAWN_TAX_LOG", &self.log);
-            }
-            if forced {
-                // The daemon compares GIT_* environments. Set the trace target in
-                // the shared config so this probe keeps the timed request's environment.
-                fs::write(&trace, [])?;
-                let target = trace.to_str().ok_or("non-Unicode trace path")?;
-                let quoted = target.replace('\\', "\\\\").replace('"', "\\\"");
-                fs::write(
-                    &self.config,
-                    format!("[trace2]\n\teventTarget = \"{quoted}\"\n"),
-                )?;
-            } else if !shim {
+            } else {
+                #[cfg(unix)]
+                if forced {
+                    self.trace_fallback(&mut command)?;
+                } else {
+                    command.env("GIT_TRACE2_EVENT", &self.log);
+                }
+                #[cfg(not(unix))]
                 command.env("GIT_TRACE2_EVENT", &self.log);
             }
-            let output = command.output();
-            if forced {
-                fs::write(&self.config, [])?;
-            }
-            let output = output?;
-            let trace_events = if !shim || forced {
-                fs::read(if forced { &trace } else { &self.log })?
+            let output = command.output()?;
+            let log = fs::read(&self.log)?;
+            let lines = log.split(|byte| *byte == b'\n');
+            let (count, source, fallback) = if shim {
+                let count = lines.filter(|line| line.starts_with(b"P ")).count();
+                (count, "shim_exec", count > 1)
             } else {
-                Vec::new()
-            };
-            let events = trace_events
-                .split(|byte| *byte == b'\n')
-                .filter_map(|line| serde_json::from_slice::<serde_json::Value>(line).ok());
-            let route = forced.then(|| {
-                if events.clone().any(|event| event["event"] == "start") {
-                    "git"
-                } else if output.status.success() && same_output(&output, reference) {
-                    "daemon"
-                } else {
-                    "unverified"
-                }
-            });
-            if shim {
-                let count = fs::read(&self.log)?
-                    .split(|byte| *byte == b'\n')
-                    .filter(|line| line.starts_with(b"P "))
-                    .count();
-                Ok((count.try_into()?, "shim_exec", route))
-            } else {
-                let count = 1 + events
+                let events =
+                    lines.filter_map(|line| serde_json::from_slice::<serde_json::Value>(line).ok());
+                let started = events.clone().any(|event| event["event"] == "start");
+                let children = events
                     .filter(|event| event["event"] == "child_start")
                     .count();
-                Ok((count.try_into()?, "trace2_estimate", route))
-            }
+                (1 + children, "trace2_estimate", started)
+            };
+            let route = forced.then(|| {
+                if (cfg!(windows) && !shim)
+                    || count == 0
+                    || !same_output(&output, reference)
+                    || !output.status.success()
+                {
+                    "unverified"
+                } else if fallback {
+                    "git"
+                } else {
+                    "daemon"
+                }
+            });
+            Ok((count.try_into()?, source, route))
         });
         self.fixture(&scenario.restore)?;
         measured
+    }
+    #[cfg(unix)]
+    fn trace_fallback(&self, command: &mut Command) -> Result<()> {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        // Trace2 must be absent from the client and daemon environments.
+        // Set it when gitc execs git, restoring the original executable search path.
+        let path = env::var_os("PATH").ok_or("PATH is required to trace gitc fallback")?;
+        let bin = self.log.with_extension("bin");
+        fs::create_dir_all(&bin)?;
+        let git = bin.join("git");
+        fs::write(
+            &git,
+            "#!/bin/sh\nPATH=\"$GITD_BENCH_ORIGINAL_PATH\" GIT_TRACE2_EVENT=\"$GITD_BENCH_FALLBACK_LOG\" exec git \"$@\"\n",
+        )?;
+        fs::set_permissions(git, fs::Permissions::from_mode(0o700))?;
+        command
+            .env(
+                "PATH",
+                env::join_paths(std::iter::once(bin).chain(env::split_paths(&path)))?,
+            )
+            .env("GITD_BENCH_ORIGINAL_PATH", path)
+            .env("GITD_BENCH_FALLBACK_LOG", &self.log);
+        Ok(())
     }
 }
 

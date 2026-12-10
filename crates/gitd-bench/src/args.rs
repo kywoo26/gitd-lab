@@ -13,6 +13,7 @@ pub struct Args {
     pub variants: Vec<String>,
     #[arg(long, default_value = "31")]
     pub runs: NonZeroUsize,
+    /// Read 4688 counts as a JSON object keyed by scenario, then variant.
     #[arg(long)]
     pub proc_counts: Option<PathBuf>,
     #[arg(long)]

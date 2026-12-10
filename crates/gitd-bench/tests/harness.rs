@@ -51,7 +51,7 @@ fn reports_matching_and_mismatching_variants() {
     fs::write(
         bench.join("variants.toml"),
         "
-a0 = ['git', '-c', 'alias.probe=!echo a0 >> order']
+a0 = ['git', '-c', 'alias.probe=!echo a0 ${GIT_TRACE2_EVENT:+trace} >> order']
 same = ['gitc', '-c', 'alias.probe=!echo same >> order']
 different = ['gitc', '--version']
 stderr = ['gitc', '-c', 'alias.probe=!echo stderr >> order; echo different >&2']
@@ -83,7 +83,7 @@ stderr = ['gitc', '-c', 'alias.probe=!echo stderr >> order; echo different >&2']
     assert_eq!(
         order.lines().collect::<Vec<_>>(),
         [
-            "a0", "same", "stderr", "same", "stderr", "a0", "a0", "same", "stderr"
+            "a0", "same", "stderr", "same", "stderr", "a0", "a0 trace", "same", "stderr"
         ]
     );
     assert_cells(&cells);
