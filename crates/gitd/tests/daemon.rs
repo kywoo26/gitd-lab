@@ -321,6 +321,12 @@ fn refuses_a_path_that_is_not_its_own() {
 #[test]
 fn a_request_without_its_newline_is_not_run() {
     let daemon = Daemon::start("cut", "5000");
+    let init = Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(daemon.dir.path())
+        .output()
+        .unwrap();
+    assert!(init.status.success(), "{init:?}");
     let marker = daemon.dir.path().join("marker");
     let mut line = daemon.request(&["-c", "alias.mark=!echo ran >marker", "mark"]);
     let send = |line: &[u8]| {
