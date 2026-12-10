@@ -93,6 +93,7 @@ impl Submodules {
         };
         // Even when diff already knows the gitlink changed, establish that
         // the checkout satisfies the same repository conditions as its parent.
+        crate::native::pack_index::check(&repo)?;
         let changes = super::inside(&status, &repo, self.look.refresh?)?;
         dirty.untracked = !changes.untracked.is_empty();
         for entry in changes.tracked.values() {

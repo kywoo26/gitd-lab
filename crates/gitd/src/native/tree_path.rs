@@ -14,6 +14,7 @@ use gix::objs::tree::{EntryMode, name_order};
 /// The blob (or symbolic link) the path names. A directory, a submodule
 /// commit, a missing path and a missing object are all `None`.
 pub(super) fn blob(repo: &gix::Repository, target: &TreePath) -> Option<ObjectId> {
+    super::pack_index::check(repo)?;
     // git reads a replaced object in place of the original.
     let refs = repo.references().ok()?;
     if refs.prefixed("refs/replace/").ok()?.next().is_some() {
