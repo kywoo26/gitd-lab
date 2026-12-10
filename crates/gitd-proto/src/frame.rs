@@ -53,57 +53,26 @@ const MAX_MESSAGE_CHARS: usize = 256;
 
 /// Writes `bytes` as data frames. Nothing is written for no bytes.
 pub fn write_data(out: &mut impl Write, stream: Stream, bytes: &[u8]) -> io::Result<()> {
-    write_frames(out, stream, bytes, b"")
-}
-
-/// Native output is ready in full. Send its last data frame and exit frame
-/// together so the reader can receive the complete reply in one pipe write.
-pub fn write_native_reply(out: &mut impl Write, stdout: &[u8], code: i32) -> io::Result<()> {
-    let exit = exit_line(code, Route::Native);
-    write_frames(out, Stream::Stdout, stdout, exit.as_bytes())?;
-    out.flush()
-}
-
-fn write_frames(
-    out: &mut impl Write,
-    stream: Stream,
-    bytes: &[u8],
-    last_header: &[u8],
-) -> io::Result<()> {
-    if bytes.is_empty() {
-        return out.write_all(last_header);
-    }
     let name = match stream {
         Stream::Stdout => "stdout",
         Stream::Stderr => "stderr",
     };
-    let mut chunks = bytes.chunks(MAX_DATA_BYTES).peekable();
-    while let Some(chunk) = chunks.next() {
+    for chunk in bytes.chunks(MAX_DATA_BYTES) {
+        // One write per frame, so frames from two threads cannot interleave.
         let header = format!("{{\"stream\":\"{name}\",\"len\":{}}}\n", chunk.len());
-        let trailer = if chunks.peek().is_none() {
-            last_header
-        } else {
-            b""
-        };
-        let mut frame = Vec::with_capacity(header.len() + chunk.len() + trailer.len());
-        frame.extend_from_slice(header.as_bytes());
+        let mut frame = header.into_bytes();
         frame.extend_from_slice(chunk);
-        frame.extend_from_slice(trailer);
         out.write_all(&frame)?;
     }
     Ok(())
 }
 
-fn exit_line(code: i32, route: Route) -> String {
+pub fn write_exit(out: &mut impl Write, code: i32, route: Route) -> io::Result<()> {
     let route = match route {
         Route::Native => "native",
         Route::Git => "git",
     };
-    format!("{{\"exit\":{code},\"route\":\"{route}\"}}\n")
-}
-
-pub fn write_exit(out: &mut impl Write, code: i32, route: Route) -> io::Result<()> {
-    out.write_all(exit_line(code, route).as_bytes())?;
+    out.write_all(format!("{{\"exit\":{code},\"route\":\"{route}\"}}\n").as_bytes())?;
     out.flush()
 }
 

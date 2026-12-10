@@ -57,7 +57,10 @@ pub(crate) fn respond(
         }
     };
     match native::answer(&request) {
-        Answer::Native(reply) => frame::write_native_reply(out, &reply.stdout, reply.code),
+        Answer::Native(reply) => {
+            frame::write_data(out, Stream::Stdout, &reply.stdout)?;
+            frame::write_exit(out, reply.code, Route::Native)
+        }
         Answer::Fallback if std::env::var_os(RUN_GIT_ENV).is_some_and(|on| on == "1") => {
             run_git(&request, out)
         }
