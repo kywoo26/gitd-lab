@@ -301,9 +301,9 @@ fn entries() -> Vec<Entry> {
         entry("tilde~1", text("tilde\n"), true),
         entry("dots..txt", text("dots\n"), true),
         entry("caret^x", text("caret\n"), true),
-        entry("x-g1234abcd", text("describe\n"), true),
+        entry("x-g1234abcd", text("describe\n"), false),
         entry("x-gnot", text("not describe\n"), true),
-        entry("x-1-g1234abcd", text("describe\n"), true),
+        entry("x-1-g1234abcd", text("describe\n"), false),
         entry("empty", Content::File(Vec::new()), true),
         entry("bin.dat", Content::File(bytes(300)), true),
         entry("crlf.txt", text("a\r\nb\r\n"), true),
@@ -367,7 +367,7 @@ fn lab(mut entries: Vec<Entry>) -> (Harness, String, Vec<Entry>) {
         entries.push(entry(
             &describe,
             Content::File(b"describe\n".to_vec()),
-            true,
+            false,
         ));
     }
     git(repo, &["rm", "-q", "--cached", "tracked.txt"]);
@@ -417,6 +417,16 @@ const DIRECTORIES: &[&str] = &["", "dir", "dir/sub", "dir/sub/deep", "libs/mod"]
 #[test]
 fn every_spelling_of_every_path_is_git_s_or_left_to_it() {
     let (mut harness, id, entries) = lab(entries());
+    let first = git(&harness.repo, &["rev-parse", "HEAD^"]);
+    let name = format!("HEAD:x-g{}", &first[..7]);
+    for args in [
+        &["cat-file", "-s", &name][..],
+        &["cat-file", "-e", &name],
+        &["show", &name],
+        &["show", "--textconv", &name],
+    ] {
+        harness.assert(args, Fallback);
+    }
     let mut probe_counts = (0, 0);
     for directory in DIRECTORIES {
         harness.cwd = harness.repo.path().join(directory);

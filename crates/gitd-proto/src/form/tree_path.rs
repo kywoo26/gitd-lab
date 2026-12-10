@@ -43,6 +43,12 @@ impl TreePath {
     pub(super) fn parse(arg: &str) -> Option<Self> {
         let (rev, path) = arg.split_once(':')?;
         let rev = Rev::parse(rev)?;
+        // Git 2.44 tries a describe suffix before splitting the object path.
+        if path.rsplit_once("-g").is_some_and(|(_, suffix)| {
+            (4..=40).contains(&suffix.len()) && suffix.bytes().all(|b| b.is_ascii_hexdigit())
+        }) {
+            return None;
+        }
         let names = !path.is_empty()
             && path
                 .split('/')
