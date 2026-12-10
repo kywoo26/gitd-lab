@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { basename, dirname, extname, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
+import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 
 const exec = promisify(execFile);
@@ -63,4 +64,17 @@ export async function withAgent(profile, preload, gitd, env, run) {
     await closed;
     await rm(dir, { recursive: true, force: true });
   }
+}
+
+// The shared daemon can idle while Node is waiting for an expensive fallback.
+export async function snapshotDaemon(child, log) {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  if (!child.kill('SIGUSR1')) return;
+  const deadline = performance.now() + 5000;
+  while (performance.now() < deadline) {
+    const counters = await readFile(log, 'utf8');
+    if (counters.split('\n').some(line => line.startsWith(`O ${child.pid} `))) return;
+    await delay(10);
+  }
+  throw new Error('missing shim counters for the Node daemon');
 }
