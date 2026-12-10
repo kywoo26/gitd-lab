@@ -384,7 +384,7 @@
 <p>git은 서브모듈마다 자식 프로세스를 띄운다. 서브모듈 13개를 체크아웃한 rust 저장소에서 <code>git submodule status</code> 한 번은 Linux에서 프로세스 <span data-pick="formprocs|ubuntu|none|rust|submodule status|git"></span>개를 만들고, <code>git status</code>는 <span data-pick="formprocs|ubuntu|none|rust|status --porcelain=v2 -b|git"></span>개를 만든다(3절의 조사 때는 서브모듈 10개로 셌다). 데몬은 같은 답을 프로세스 안에서 계산한다. 두 명령은 시간의 자릿수가 달라서 따로 그렸다. 이 두 차트는 저장소 선택과 무관하게 rust 저장소의 값이다.</p>
 <figure class="viz" data-chart="submodules" data-forms="submodule" data-scoped>
   <p class="viz-title"><code>submodule status</code>의 호출당 시간</p>
-  <p class="viz-sub">rust-lang/rust, 서브모듈 10개. 깨끗한 상태와 서브모듈 하나의 파일을 고친 상태.</p>
+  <p class="viz-sub">rust-lang/rust, 서브모듈 13개. 깨끗한 상태와 서브모듈 하나의 파일을 고친 상태.</p>
   <div class="viz-plot"></div>
 </figure>
 <figure class="viz" data-chart="submodules" data-forms="status" data-scoped>
@@ -472,6 +472,7 @@ gitd-probe.exe ab --repo C:\path\to\repo --out ab.json  # 같은 호출 48건을
   <li><strong>사내 PC에서 재지 않았다.</strong> 이 보고서의 Windows 수치는 Defender만 있는 GitHub 러너의 것이다. 사내 보안 제품의 단가, 검사 결과를 캐시하는지, named pipe나 상주 프로세스에 어떻게 반응하는지는 모른다. 결론은 9절의 프로브를 돌린 뒤에 내야 한다.</li>
   <li><strong>모사는 구조만 닮았다.</strong> 모사기는 Defender를 켠 러너와 몇 가지 값이 맞는 것까지 확인했다. DRM의 DLL 주입, EDR의 사용자 모드 후킹, 드물게 수십 초씩 멈추는 지연은 담지 않았다. 모사기 틀 자체의 부하가 호출 방식 사이의 차이만큼 커서, 검사 에이전트 모사(v2)에서는 방식 사이의 작은 차이를 읽지 않는다. 데몬이 쓰는 라이브러리는 Linux에서 stat을 libc 없이 직접 불러 모사기에 잡히지 않으므로, 이번 측정에서는 stat에 비용을 붙이지 않았다.</li>
   <li><strong>표본이 적다.</strong> 형태별 측정은 조건마다 <span data-count="form-n"></span>회, 세션은 <span data-count="session-n"></span>회를 쟀다. 이 수로는 수 %의 차이를 가릴 수 없다. Defender를 켠 조건과 끈 조건, 동시 호출 수가 다른 조건은 서로 다른 러너에서 쟀으므로 같은 줄 안의 방식끼리만 비교한다. 호출열의 순서는 고정이고, 세션의 첫 호출에는 helper나 데몬을 띄우는 비용이 들어 있다.</li>
+  <li><strong>빈 칸이 하나 있다.</strong> Windows 러너에서 Defender를 켜고 rust 저장소의 서브모듈 형태를 재는 잡은 제한 시간 20분에 걸려 끝나지 못했다. Defender를 끈 같은 잡은 19분이 걸렸다. 이 칸의 값은 보고서와 데이터에 없고, 8.4의 Windows 수치는 Defender를 끈 러너의 것이다.</li>
   <li><strong>Windows에서 서브모듈이 있는 큰 저장소의 status가 넘어간다.</strong> rust 저장소에서 <code>status</code>와 <code>diff</code>가 Windows에서만 넘어갔고, 넘기기 전에 쓴 시간 때문에 git을 바로 부를 때보다 느렸다(8.4). 원인을 찾아 고치기 전에는 이 조합에서 쓰면 안 된다(<a href="https://github.com/kywoo26/gitd-lab/issues/103">#103</a>). 넘길 호출을 저장소를 훑기 전에 가려내는 것도 같이 풀어야 한다.</li>
   <li><strong>직접 처리하는 형태가 좁다.</strong> 10개 명령의 정해진 인자만 직접 답한다. 사내 앱이 실제로 보내는 호출의 기록을 받아 그 형태를 기준으로 넓혀야 한다. 넘기는 호출이 많으면 이득도 그만큼 준다.</li>
   <li><strong>status는 파일 접근이 그대로다.</strong> 데몬은 프로세스를 없앨 뿐 작업 트리 확인은 그대로 한다. Windows에서 디렉터리가 많은 저장소는 데몬의 status가 git보다 느리다. git은 디렉터리를 한 번 읽어 두 검사가 같이 쓰고 데몬은 두 번 읽는다. 고치려면 라이브러리(gix)에 손을 대야 해서 후속으로 남겼다(8.5절, <a href="https://github.com/kywoo26/gitd-lab/issues/83">#83</a>).</li>

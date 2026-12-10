@@ -114,7 +114,7 @@
     const note = el('p', 'viz-sub viz-n', `${mark} 하나는 표본 ${range}개의 중앙값이다.${low < 5 ? ' 표본이 적어서 작은 차이는 읽지 않는다.' : ''}`);
     (figure.querySelector('details.viz-table') ?? figure.querySelector('figcaption') ?? { before: node => figure.append(node) }).before(note);
   }
-  function empty(figure, text = '이 조건의 데이터가 아직 없습니다.') {
+  function empty(figure, text = '이 조건에서는 재지 않았다.') {
     el('div', 'viz-empty', text, plotOf(figure));
   }
 

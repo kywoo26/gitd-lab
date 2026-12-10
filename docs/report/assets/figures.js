@@ -42,7 +42,7 @@
     },
     'forms-fallback'(figure) {
       const rows = scoped(D.forms).filter(row => !D.direct(row));
-      if (!rows.length) return empty(figure, '이 조건에서는 넘긴 호출이 없습니다.');
+      if (!rows.length) return empty(figure, '이 조건에서는 넘긴 호출이 없다.');
       const sub = row => (row.expect === 'native' ? '직접 처리 형태지만 이 조건에서는 넘김' : '넘기는 호출');
       bars(figure, { series: VARIANTS, rows: formRows(rows, sub), axisTitle: PER_CALL });
     },
@@ -71,7 +71,7 @@
     },
     'process-count'(figure) {
       const rows = MODE_ORDER.map(mode => [mode, D.sessionProcs(env().os, mode, env().defender, state.repo)]).filter(([, hit]) => hit);
-      if (!rows.length) return empty(figure, '이 조건에서는 프로세스 수를 세지 못했습니다.');
+      if (!rows.length) return empty(figure, '이 조건에서는 프로세스 수를 세지 못했다.');
       bars(figure, {
         unit: '개', labelWidth: 280, axisTitle: '세션 하나에서 새로 만든 프로세스',
         series: [{ key: 'n', label: '프로세스' }],
@@ -117,7 +117,10 @@
     'submodules'(figure) {
       const own = figure.dataset.forms === 'submodule';
       const rows = D.submodules.filter(row => inEnv(row) && (row.form === 'submodule status') === own);
-      if (!rows.length) return empty(figure);
+      if (!rows.length) {
+        const cut = (D.meta.missing ?? []).some(cell => cell.includes('submodules') && cell.includes(D.env().os) && cell.endsWith(`-${D.env().defender}`));
+        return empty(figure, cut ? '이 조건은 측정 잡이 제한 시간 20분에 걸려 끝나지 못했다. 값이 없다.' : undefined);
+      }
       const sub = row => [D.stateName(row.state), D.direct(row) ? null : '이 조건에서는 넘김'].filter(Boolean).join(' · ');
       bars(figure, { series: VARIANTS, rows: formRows(rows, sub), axisTitle: PER_CALL });
     },
