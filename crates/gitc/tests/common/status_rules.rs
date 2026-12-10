@@ -267,3 +267,57 @@ const STATES: &[Case] = &[
 fn rule_files_and_surroundings_match_git() {
     run(STATES, |_| {});
 }
+
+#[test]
+fn racy_regular_file_with_ident_in_a_separate_tree() {
+    let mut h = Harness::new(testkit::Fixture::Clean);
+    h.env.push(("GIT_OPTIONAL_LOCKS".into(), "0".into()));
+    write(&h, ".gitattributes", "link ident\n");
+    git(&h, &["add", ".gitattributes"]);
+    let tree = h.git(&["write-tree"]);
+    assert!(tree.status.success());
+    let tree = String::from_utf8(tree.stdout).unwrap();
+    git(&h, &["rm", "-f", ".gitattributes"]);
+    write(&h, "link", "$Id: abc $");
+    git(&h, &["add", "link"]);
+    git(&h, &["commit", "-qm", "raw ident"]);
+
+    let root = h.repo.path();
+    let index = root.join(".git/index");
+    let bytes = fs::read(&index).unwrap();
+    let stamp = fs::metadata(root.join("link")).unwrap().modified().unwrap();
+    let restore = || {
+        fs::write(&index, &bytes).unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&index)
+            .unwrap()
+            .set_modified(stamp)
+            .unwrap();
+    };
+    for route in [Native, Fallback] {
+        if route == Fallback {
+            config(&h, "attr.tree", tree.trim());
+        }
+        for args in [&["status", "--porcelain=v2"][..], super::cases::DIFF] {
+            restore();
+            let oracle = h.git(args);
+            assert!(oracle.status.success());
+            assert_eq!(oracle.stderr, b"");
+            if route == Native {
+                assert_eq!(oracle.stdout, b"");
+            } else if args == super::cases::DIFF {
+                assert_eq!(oracle.stdout, b"M\0link\0");
+            } else {
+                assert!(
+                    oracle
+                        .stdout
+                        .starts_with(b"1 .M N... 100644 100644 100644 ")
+                );
+                assert!(oracle.stdout.ends_with(b" link\n"));
+            }
+            restore();
+            h.assert_route(args, route, Some(oracle));
+        }
+    }
+}
