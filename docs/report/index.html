@@ -12,7 +12,8 @@
 
 <nav class="toc" aria-label="목차">
   <ol>
-    <li><a href="#summary">1. 요약</a></li>
+    <li><a href="#m4">M4. 최종 후보</a></li>
+    <li><a href="#summary">1. M3 요약</a></li>
     <li><a href="#answers">2. 처음 질문에 대한 답</a></li>
     <li><a href="#cost">3. 비용은 어디서 나오나</a></li>
     <li><a href="#prior">4. 선례와 대안</a></li>
@@ -32,11 +33,50 @@
   <p class="kicker">gitd-lab 최종 보고서 · <span data-meta="date"></span></p>
   <h1>프로세스 생성에 비용이 붙는 PC에서 git 호출 줄이기</h1>
   <p class="lede">보안 프로그램이 프로세스 생성과 파일 열기마다 개입하는 Windows PC에서는 git 명령 하나가 수백 ms에서 수 초까지 걸린다. 이 보고서는 그 비용이 어디서 나오는지 조사하고, 자주 부르는 git 읽기 명령을 프로세스를 만들지 않고 답하는 상주 프로세스 <code>gitd</code>를 Rust로 만들어, 진짜 git과 A/B로 잰 결과를 정리한다.</p>
-  <p class="meta">저장소 <a href="https://github.com/kywoo26/gitd-lab">kywoo26/gitd-lab</a> · 기준 commit <code data-meta="commit"></code> · 측정 실행 <a data-meta="run" href="#">워크플로 실행</a></p>
+  <p class="meta">저장소 <a href="https://github.com/kywoo26/gitd-lab">kywoo26/gitd-lab</a> · M3 기준 commit <code data-meta="commit"></code> · 측정 실행 <a data-meta="run" href="#">워크플로 실행</a></p>
 </header>
 
+<section id="m4">
+<h2>M4. 조각 단위 읽기 엔진과 v0.3.0 후보</h2>
+<p class="meta">초안. 최종 수치는 <a href="https://github.com/kywoo26/gitd-lab/issues/128">#128 측정</a>과 <a href="https://github.com/kywoo26/gitd-lab/issues/129">#129 독립 감사</a> 뒤에 확정한다. 1–12절에는 v0.1.0 기준 M3의 결과와 당시 판단을 보존했다.</p>
+<h3>다른 앱의 Git 호출도 처리할 수 있나</h3>
+<p>앱은 기존 Git 인자를 그대로 보낸다. 지원하는 리비전·포맷·옵션 조각을 새로 조합하면 여러 앱의 호출을 같은 엔진이 처리할 수 있다. 허용 목록 밖의 조각이나 검증할 수 없는 저장소·설정은 출력 전에 fallback하고, 호출자가 원래 인자와 환경으로 Git을 실행한다. 앱을 위한 별도 API 없이 Git을 대조 기준으로 유지한다. 새 앱에 적용할 때는 실제 호출열을 재생해 어떤 조각과 저장소 상태가 fallback을 일으키는지 확인한다. diff 본문, grep, cat-file batch, stash 목록과 쓰기·네트워크 명령은 Git이 맡는다. <a href="https://github.com/kywoo26/gitd-lab/issues/110">#110 설계 결정</a></p>
+<p><a href="https://github.com/kywoo26/gitd-lab/blob/main/docs/research/R13-resident-git.md">R13</a>은 Git 본체를 상주시키는 대안도 조사했다. Git의 공개 라이브러리 경계는 일반 CLI 읽기 요청을 실행할 진입점을 제공하지 않는다. 내부 builtin은 프로세스 전역 상태와 종료 경로를 격리해야 한다. 요청마다 새 Wasm 인스턴스를 만드는 방법은 Windows 경로·파일 동작 및 출력 호환성이 미검증이다. Git 자체의 장기 실행 batch는 일부 객체를 읽을 수 있지만, 경로가 없을 때의 진단과 종료 코드부터 일반 호출과 다르다.</p>
+
+<h3>여섯 엔진의 생성식 대조</h3>
+<p>지원 조합은 native route와 stdout·stderr 바이트 및 종료 코드를, 범위 밖의 조합은 출력 전 fallback을 검사한다. Git 2.44.0과 2.56.0을 Ubuntu·Windows에서 각각 사용하는 <a href="https://github.com/kywoo26/gitd-lab/blob/main/bench/node/GIT-VERSION-MATRIX.md">교차 검증</a>은 선택한 버전·커밋, 시험 로그와 #112 호출별 결과를 보존한다.</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col">엔진</th><th scope="col">조합과 시험 코드</th></tr></thead>
+<tbody>
+<tr><td>리비전 표현</td><td>ref·객체 종류·경로와 실패 경계. <a href="https://github.com/kywoo26/gitd-lab/blob/main/crates/gitc/tests/object_expressions.rs">object_expressions</a> · <a href="https://github.com/kywoo26/gitd-lab/blob/main/crates/gitc/tests/revision_queries.rs">revision_queries</a></td></tr>
+<tr><td>리비전 순회</td><td>커밋 쌍에 범위·개수·조상 판정을 결합한다. <a href="https://github.com/kywoo26/gitd-lab/blob/main/crates/gitc/tests/common/revision_walk.rs">revision_walk</a></td></tr>
+<tr><td>커밋 포맷</td><td>포맷 조각과 커밋·인코딩 변형. <a href="https://github.com/kywoo26/gitd-lab/blob/main/crates/gitd/tests/log_format.rs">log_format</a></td></tr>
+<tr><td>ref 포맷</td><td>ref 이름·HEAD·symref·upstream atom의 조합. <a href="https://github.com/kywoo26/gitd-lab/blob/main/crates/gitc/tests/common/ref_names.rs">ref_names</a> · <a href="https://github.com/kywoo26/gitd-lab/blob/main/crates/gitc/tests/common/ref_upstream.rs">ref_upstream</a></td></tr>
+<tr><td>작업 트리 상태</td><td>porcelain·NUL·미추적·서브모듈 옵션과 작업 트리 상태의 변형. <a href="https://github.com/kywoo26/gitd-lab/blob/main/crates/gitc/tests/status_submodule/options.rs">options</a> · <a href="https://github.com/kywoo26/gitd-lab/blob/main/crates/gitd/tests/status_states.rs">status_states</a></td></tr>
+<tr><td>나열</td><td>트리·index의 나열 옵션과 이름 단위 diff. <a href="https://github.com/kywoo26/gitd-lab/blob/main/crates/gitc/tests/list_entries.rs">list_entries</a> · <a href="https://github.com/kywoo26/gitd-lab/blob/main/crates/gitc/tests/native_diff.rs">native_diff</a></td></tr>
+</tbody>
+</table></div>
+
+<h3>호출열마다 처리율을 따로 읽는다</h3>
+<p>기존 48건은 M3부터 구현과 벤치에 쓰였으며 완전한 holdout이 아니다. R8의 공개 앱 소스에서 별도로 뽑은 24건은 M4의 결과를 보기 전에 순서·인자·stdin을 동결했다. 고정한 24건으로 다른 인자 조합에 대한 적용 범위를 확인한다. 각 호출열의 모든 호출을 분모로 유지하고 native·fallback·IPC 우회·불일치·미실행을 구별한다. 두 호출열의 비율을 합산하지 않는다. <a href="https://github.com/kywoo26/gitd-lab/pull/143">#135 입력 동결</a></p>
+<p>#112는 #110 부록의 순서를 best 22건과 typical 28건으로 복원했다. 합성 저장소 각각에 200파일과 1,617디렉터리를 두고, best는 clean, typical은 staged·unstaged·untracked 변경을 포함한다. typical에는 stash reflog를 읽는 자식 Git도 있다. <a href="https://github.com/kywoo26/gitd-lab/blob/main/bench/node/APP-BASELINE.md">호출 목록과 fixture 검증</a></p>
+
+<h3>세션 시간과 실행 이미지</h3>
+<p>순수 Git은 호출할 때마다 Git을 실행한다. cold helper는 새 helper를 띄우는 비용을 포함하고, warm helper는 그 helper로 호출열을 다시 돈다. Linux 모사는 실행 이미지마다 0·300·1,000 ms의 비용을 주입한다. shim에 기록된 Git·gitd 이미지를 집계하므로 버전·설정 조회와 stash의 자식 Git도 포함한다. Windows 현장 재생의 프로세스 열은 Node 직계 자식 수다. fixture 준비와 정답 대조 호출은 세션 시간과 집계에서 제외한다. cold·warm은 helper 수명 기준이다.</p>
+<p class="meta">감사 뒤 이 자리에 48건·R8 24건 처리율, #112의 순수 Git·cold·warm 시간과 이미지 수, status open/stat, 전체 행렬과 결측의 원자료 링크를 넣는다.</p>
+
+<h3>첫 응답과 status 파일 접근</h3>
+<p>#127은 인자·환경만으로 fallback이 확정된 요청에 곧바로 응답하도록 바꿨다. Windows 러너의 별도 30회 전후 실험에서 첫 fallback 프레임은 25.610 → 4.182 ms, 첫 native 응답은 27.463 → 27.099 ms였다. 첫 native 후보는 Git 버전 확인과 gix 초기화를 여전히 기다린다. 이 실험의 #112 호출열은 두 경우 모두 native 후보를 만나므로 세션 전체 Git 기동 수는 전후 같았다. <a href="https://github.com/kywoo26/gitd-lab/pull/157">#127 전후 로그와 계수</a></p>
+<p>#83은 한 요청 안에서 추적 검사와 미추적 탐색이 Windows 디렉터리 열거를 공유하는 실험이다. cargo의 열거 중앙값은 3,235 → 1,649회였고 Git 대비 격차가 줄었다. 합성 저장소에서는 공유할 중복 열거가 적었으며, 운영 경로 채택은 보류했다. Linux의 open/stat 비용 주입은 일부 libc 심볼만 계측한다. 별도 패치 실험과 최종 후보 운영 경로의 측정은 각각의 조건에서 읽는다. <a href="https://github.com/kywoo26/gitd-lab/blob/main/docs/research/R12b-status-sharing.md">R12b 실험 조건·패치·원자료</a></p>
+
+<h3>현장 재생</h3>
+<p>Windows 또는 Linux x64 묶음을 푼 폴더에서 Git 2.44 이상과 Node.js 24 이상으로 실행한다.</p>
+<pre><code>node bench/node/field-replay.mjs</code></pre>
+<p>Linux 묶음의 <code>--linux-delays</code>는 비용 모사다. 현장 Windows PC에서 기본 명령을 실행해야 그 PC의 실제 시간을 얻는다. 결과를 공유할 때 회사·앱·보안 제품의 이름은 공개 보고에서 제외한다. <a href="https://github.com/kywoo26/gitd-lab/blob/main/docs/FIELD-GUIDE.md">현장 가이드</a></p>
+</section>
+
 <section id="summary">
-<h2>1. 요약</h2>
+<h2>1. M3 요약</h2>
 <div class="tiles">
   <div class="tile"><div class="t-label"><code>rev-parse HEAD</code> 한 번<br>Windows 러너, git 실행 → helper</div><div class="t-value"><span data-pick="form|windows|off|cargo|rev-parse HEAD|git"></span> → <span data-pick="form|windows|off|cargo|rev-parse HEAD|helper"></span><small>ms</small></div><div class="t-sub">프로세스를 만들지 않고 답한다</div></div>
   <div class="tile"><div class="t-label">앱의 호출 48건 한 세션<br>Windows 러너, git 실행 → helper</div><div class="t-value"><span data-pick="session|windows|off|cargo|C0"></span> → <span data-pick="session|windows|off|cargo|C2"></span><small>ms</small></div><div class="t-sub">넘긴 호출의 git 실행 시간 포함</div></div>
