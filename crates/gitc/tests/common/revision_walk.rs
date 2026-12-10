@@ -342,3 +342,73 @@ fn ordered_ranges_leave_unsafe_shapes_to_git() {
     harness.assert(&["rev-list", "--parents", "main..HEAD", "--"], Fallback);
     harness.assert(&log("main..HEAD"), Fallback);
 }
+
+#[test]
+fn ordered_ranges_fall_back_on_conflicting_commit_graph_records() {
+    use sha1::{Digest as _, Sha1};
+
+    let harness = Harness::new(Fixture::Clean);
+    setup(&harness, &["branch", "base", "HEAD"]);
+    for name in ["middle", "tip"] {
+        setup(&harness, &["commit", "--allow-empty", "-m", name]);
+    }
+    setup(&harness, &["repack", "-ad"]);
+    setup(&harness, &["commit-graph", "write", "--reachable"]);
+    let calls: [&[&str]; 2] = [
+        &["rev-list", "--parents", "base..HEAD", "--"],
+        &[
+            "log",
+            "--reverse",
+            "-n2",
+            "--pretty=format:%s:%P",
+            "base..HEAD",
+            "--",
+        ],
+    ];
+    for args in calls {
+        harness.assert(args, Native);
+    }
+
+    let path = harness.cwd.join(".git/objects/info/commit-graph");
+    let original = fs::read(&path).unwrap();
+    fs::rename(&path, path.with_extension("original")).unwrap();
+    let offset = |chunk: &[u8; 4]| {
+        let table = &original[8..8 + 12 * usize::from(original[6])];
+        let record = table
+            .as_chunks::<12>()
+            .0
+            .iter()
+            .find(|record| &record[..4] == chunk)
+            .unwrap();
+        usize::try_from(u64::from_be_bytes(record[4..].try_into().unwrap())).unwrap()
+    };
+    let middle = setup(&harness, &["rev-parse", "HEAD^"]);
+    let middle: Vec<_> = middle
+        .as_bytes()
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|hex| u8::from_str_radix(std::str::from_utf8(hex).unwrap(), 16).unwrap())
+        .collect();
+    let pos = original[offset(b"OIDL")..offset(b"CDAT")]
+        .as_chunks::<20>()
+        .0
+        .iter()
+        .position(|oid| oid.as_slice() == middle)
+        .unwrap();
+    let entry = offset(b"CDAT") + 36 * pos;
+    for (offset, bytes) in [
+        (20, 0x7000_0000_u32.to_be_bytes()),
+        (32, 0_u32.to_be_bytes()),
+    ] {
+        let mut graph = original.clone();
+        graph[entry + offset..entry + offset + 4].copy_from_slice(&bytes);
+        let trailer = graph.len() - 20;
+        let sum = Sha1::digest(&graph[..trailer]);
+        graph[trailer..].copy_from_slice(&sum);
+        fs::write(&path, graph).unwrap();
+        for args in calls {
+            harness.assert(args, Fallback);
+        }
+    }
+}

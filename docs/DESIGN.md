@@ -148,7 +148,7 @@ C1u는 같은 Node 재생 벤치에서 Windows 파이프 비용을 따로 측정
 
 - `rev-list --parents A..B [--]`는 기본 날짜순으로 커밋 ID와 원래 부모 ID를 출력한다. 범위 밖의 부모도 출력한다. `--parents`는 범위 앞뒤에 둘 수 있다. `--`를 생략하면 같은 이름의 작업 트리 경로가 있는 요청은 fallback한다.
 - `log [--reverse] [<개수 제한>] --format=<템플릿> [-z] A..B --`는 기존 포맷 조각과 개수 표기, `--pretty=` 별칭을 조합한다. 옵션과 범위는 마지막 `--` 앞에서 순서를 바꿀 수 있다. 개수 제한은 역순으로 바꾸기 전에 적용한다. 기존의 개수 제한이 있는 HEAD 및 단건 ref 요청도 `--reverse`를 쓸 수 있다.
-- 두 점 범위의 양 끝은 #120에서 허용한 단순 ref 이름이나 전체 커밋 ID다. 생략한 끝점, 세 점 범위, 축약 ID, revision 연산자, 모호한 이름, 경로 필터, 순서·이력 필터와 `rev-list --parents`에 덧붙인 다른 옵션은 fallback한다. 저장소의 shallow 경계, graft, replace ref, 검증에 실패한 객체, 부모가 자식보다 최신인 커밋 시각도 범위 순회에서는 fallback한다.
+- 두 점 범위의 양 끝은 #120에서 허용한 단순 ref 이름이나 전체 커밋 ID다. 생략한 끝점, 세 점 범위, 축약 ID, revision 연산자, 모호한 이름, 경로 필터, 순서·이력 필터와 `rev-list --parents`에 덧붙인 다른 옵션은 fallback한다. 저장소의 shallow 경계, graft, replace ref, 검증에 실패한 객체, 부모가 자식보다 최신인 커밋 시각도 범위 순회에서는 fallback한다. 범위 순회에서 읽은 commit-graph의 부모나 시각이 커밋 객체와 다르면 fallback한다.
 
 ## crate
 

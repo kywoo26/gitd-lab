@@ -62,13 +62,7 @@ pub(super) fn answer(log: &Log, repo: &gix::Repository) -> Option<Vec<u8>> {
             .as_ref()
             .and_then(|graph| Some((graph, graph.commit_by_id(*id)?)))
         {
-            walk::Commit {
-                date: commit.committer_timestamp(),
-                parents: commit
-                    .iter_parents()
-                    .map(|pos| Some(graph.id_at(pos.ok()?).to_owned()))
-                    .collect::<Option<_>>()?,
-            }
+            super::commit_graph::walk_record(graph, commit)?
         } else {
             check_packs()?;
             let mut object = repo.find_commit(*id).ok()?;

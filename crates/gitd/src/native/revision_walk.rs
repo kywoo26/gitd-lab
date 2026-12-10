@@ -4,9 +4,15 @@ use std::{collections::HashMap, io::ErrorKind, path::Path};
 
 use gix::{ObjectId, Repository};
 
-use super::log::{Commit, walk};
+use super::{
+    commit_graph,
+    log::{Commit, walk},
+};
 
-pub(super) struct History<'repo>(&'repo Repository);
+pub(super) struct History<'repo> {
+    repo: &'repo Repository,
+    graph: Option<gix::commitgraph::Graph>,
+}
 
 impl<'repo> History<'repo> {
     pub(super) fn new(repo: &'repo Repository) -> Option<Self> {
@@ -27,18 +33,18 @@ impl<'repo> History<'repo> {
         {
             return None;
         }
-        super::commit_graph::load(repo).ok()?;
+        let graph = commit_graph::load(repo).ok()?;
         super::pack_index::check(repo)?;
-        Some(Self(repo))
+        Some(Self { repo, graph })
     }
 
     pub(super) fn endpoints(&self, [left, right]: &[String; 2]) -> Option<[ObjectId; 2]> {
-        Some([resolve(self.0, left)?, resolve(self.0, right)?])
+        Some([resolve(self.repo, left)?, resolve(self.repo, right)?])
     }
 
     fn commit(&self, id: ObjectId) -> Option<Commit<ObjectId>> {
-        let loose = super::loose_commit::open(self.0, id).ok()?;
-        let commit = self.0.find_commit(id).ok()?;
+        let loose = super::loose_commit::open(self.repo, id).ok()?;
+        let commit = self.repo.find_commit(id).ok()?;
         if let Some(file) = loose {
             super::loose_commit::check(file, &commit.data)?;
         }
@@ -57,14 +63,16 @@ impl<'repo> History<'repo> {
     ) -> Option<Vec<(ObjectId, Commit<ObjectId>)>> {
         let [left, right] = self.endpoints(range)?;
         let mut excluded = self.walk(left);
-        for id in excluded.by_ref() {
-            id.ok()?;
+        while let Some(entry) = excluded.next_commit() {
+            let (id, commit) = entry.ok()?;
+            self.check_graph_record(id, &commit)?;
         }
         let mut included = self.walk(right);
         included.seen = excluded.seen;
         let mut commits = HashMap::new();
         while let Some(entry) = included.next_commit() {
             let (id, commit) = entry.ok()?;
+            self.check_graph_record(id, &commit)?;
             commits.insert(id, commit);
         }
         if !commits.contains_key(&right) {
@@ -78,6 +86,16 @@ impl<'repo> History<'repo> {
         ids.into_iter()
             .map(|id| Some((id, commits.remove(&id)?)))
             .collect()
+    }
+
+    fn check_graph_record(&self, id: ObjectId, commit: &Commit<ObjectId>) -> Option<()> {
+        if let Some(graph) = &self.graph
+            && let Some(record) = graph.commit_by_id(id)
+            && commit_graph::walk_record(graph, record)? != *commit
+        {
+            return None;
+        }
+        Some(())
     }
 
     pub(super) fn walk(&self, tip: ObjectId) -> Walk<'_> {
