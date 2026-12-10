@@ -104,7 +104,7 @@ fn check_versions() {
         let stdio = command(&gitd);
         let request = request(&stdio);
         let expected = native.then_some(head.stdout.as_slice());
-        let stdio_time = check_stdio(stdio, &request, expected, version);
+        let stdio_time = check_stdio(stdio, &request, expected, version, &probes);
 
         let start = Instant::now();
         let mut daemon = command(&gitd).spawn().unwrap();
@@ -180,16 +180,32 @@ fn check_stdio(
     request: &Request,
     expected: Option<&[u8]>,
     version: Option<&str>,
+    probes: &Path,
 ) -> Duration {
     let start = Instant::now();
     let mut helper = command
         .arg("--stdio")
+        .env_remove("GITD_RUN_GIT")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
     let mut to = helper.stdin.take().unwrap();
     let mut from = BufReader::new(helper.stdout.take().unwrap());
+    let mut unsupported = request.clone();
+    unsupported.argv = vec!["--version".into()];
+    check_route(&mut to, &mut from, &unsupported, None, version);
+    assert!(
+        !probes.exists(),
+        "unsupported request ran the version probe"
+    );
+    let mut mismatched = request.clone();
+    mismatched.env = None;
+    check_route(&mut to, &mut from, &mismatched, None, version);
+    assert!(
+        !probes.exists(),
+        "environment mismatch ran the version probe"
+    );
     check_route(&mut to, &mut from, request, expected, version);
     let elapsed = start.elapsed();
     assert!(

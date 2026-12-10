@@ -75,17 +75,23 @@ macro_rules! declare_answers {
 gitd_proto::gitd_commands!(declare_answers);
 
 pub(crate) fn answer(request: &Request) -> Answer {
-    let reply = same_environment(request)
+    request_form(request).map_or(Answer::Fallback, |form| answer_form(request, &form))
+}
+
+pub(crate) fn request_form(request: &Request) -> Option<Form> {
+    same_environment(request)
         .then(|| form::parse(&request.argv))
         .flatten()
-        .and_then(|form| {
-            let cwd = Path::new(&request.cwd);
-            let repo = open(cwd, &form)?;
-            if needs_work_tree(&form) && in_git_directory(cwd, repo.workdir()?) {
-                return None;
-            }
-            dispatch(&form, &repo, cwd, request)
-        });
+}
+
+pub(crate) fn answer_form(request: &Request, form: &Form) -> Answer {
+    let cwd = Path::new(&request.cwd);
+    let reply = open(cwd, form).and_then(|repo| {
+        if needs_work_tree(form) && in_git_directory(cwd, repo.workdir()?) {
+            return None;
+        }
+        dispatch(form, &repo, cwd, request)
+    });
     reply.map_or(Answer::Fallback, Answer::Native)
 }
 
