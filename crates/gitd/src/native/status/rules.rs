@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use gix::bstr::{BStr, BString, ByteSlice as _};
 use gix::index::entry::Mode;
 
-use super::lines::{self, Source};
+use super::lines;
 
 /// git ignores, with a warning, an attributes file of this size
 /// (`attr.h`). `dir.c` sets the same limit for an ignore file and reads
@@ -20,9 +20,10 @@ const MAX_FILE: u64 = 100 * 1024 * 1024;
 /// Whether git opens every ignore file of a walk without a warning
 /// (`dir.c`, `add_patterns`): each `.gitignore` among `walked`, the paths of
 /// the index and what the walk found beside them, has to be a file that can
-/// be read and is not too large, or be gone. git does not follow a link
+/// be read, is not too large and has lines of the common shape, or be
+/// gone. git does not follow a link
 /// there, and whether it can open a directory of that name depends on the
-/// system (`small_enough`). So do the repository's and the user's exclude
+/// system (`plain_ignore_file`). So do the repository's and the user's exclude
 /// files, links followed.
 pub(super) fn ignore_files_quiet(
     repo: &gix::Repository,
@@ -39,31 +40,32 @@ pub(super) fn ignore_files_quiet(
                 && matches!(path.get(end), None | Some(b'/'));
             if whole {
                 let file = workdir.join(gix::path::from_bstr(path[..end].as_bstr()).ok()?);
-                small_enough(&file, false)?;
+                plain_ignore_file(&file, false)?;
             }
             from = end;
         }
     }
-    small_enough(&repo.common_dir().join("info/exclude"), true)?;
+    plain_ignore_file(&repo.common_dir().join("info/exclude"), true)?;
     let named = repo.config_snapshot().trusted_path("core.excludesFile");
     if let Some(file) = named.ok()?.or_else(|| user_file("ignore")) {
-        small_enough(&file, true)?;
+        plain_ignore_file(&file, true)?;
     }
     Some(())
 }
 
-/// An ignore file git reads, or none: not one it warns about. Where a
+/// An ignore file git reads as gix does and without a warning, or none:
+/// not too large, and of the common shape (`lines::common`). Where a
 /// directory can be opened, git opens one of that name and gets nothing
 /// out of it, without a word.
-fn small_enough(file: &Path, follow: bool) -> Option<()> {
+fn plain_ignore_file(file: &Path, follow: bool) -> Option<()> {
     if cfg!(unix) && !follow && file.symlink_metadata().is_ok_and(|found| found.is_dir()) {
         return Some(());
     }
-    let small = match readable(file, follow)? {
-        Found::File(len) => len < MAX_FILE,
+    let plain = match readable(file, follow)? {
+        Found::File(len) => len < MAX_FILE && lines::common(&std::fs::read(file).ok()?),
         Found::Nothing => true,
     };
-    small.then_some(())
+    plain.then_some(())
 }
 
 /// Whether git reads the attributes of the `read` files without a word
@@ -100,7 +102,7 @@ pub(super) fn attribute_files_quiet(
         let top = dir.is_empty();
         let quiet = match readable(&file, false)? {
             Found::File(len) if len >= MAX_FILE => return None,
-            Found::File(_) => lines::quiet(&std::fs::read(&file).ok()?, top, Source::File),
+            Found::File(_) => lines::quiet(&std::fs::read(&file).ok()?, top),
             // git reads the file from the index when the work tree has none.
             Found::Nothing => match index.entry_by_path(name.as_bstr()) {
                 None => continue,
@@ -109,7 +111,7 @@ pub(super) fn attribute_files_quiet(
                     let size = repo.find_header(entry.id).ok()?.size();
                     (size < MAX_FILE).then_some(())?;
                     let blob = repo.find_object(entry.id).ok()?;
-                    lines::quiet(&blob.data, top, Source::Blob)
+                    lines::quiet(&blob.data, top)
                 }
             },
         };
@@ -122,7 +124,7 @@ pub(super) fn attribute_files_quiet(
         match readable(&file, true)? {
             Found::File(len) if len >= MAX_FILE => return None,
             Found::File(_) => {
-                lines::quiet(&std::fs::read(&file).ok()?, true, Source::File).then_some(())?;
+                lines::quiet(&std::fs::read(&file).ok()?, true).then_some(())?;
             }
             Found::Nothing => {}
         }

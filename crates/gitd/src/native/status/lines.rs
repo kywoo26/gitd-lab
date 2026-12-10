@@ -1,34 +1,47 @@
-//! The lines of an attributes file, as far as git reads them without a
-//! diagnostic (`attr.c`, `parse_attr_line`).
+//! The bytes of ignore and attribute files, as far as git and gix are
+//! known to read them alike and git without a diagnostic (`attr.c`,
+//! `parse_attr_line`; `dir.c`, `add_patterns_from_buffer`).
+//!
+//! The two read the common shape of such a file the same way, wherever it
+//! is read from. They part ways over the uncommon ones, each in its own
+//! detail: a byte order mark git skips in a file and keeps in a blob of
+//! the index, a carriage return that ends no line, a line near the length
+//! git refuses. Those are not followed one by one: a file that is not of
+//! the common shape is git's to read.
 
-/// `attr.h`: git ignores, with a warning, a line of this length.
-const MAX_LINE: usize = 2048;
+/// A line this long is not a common one. git refuses an attributes line
+/// of twice this length (`attr.h`).
+const MAX_LINE: usize = 1024;
 
-/// Where the lines are from, which decides where git ends one.
-#[derive(Clone, Copy)]
-pub(super) enum Source {
-    /// A file: a carriage return before the line feed is not of the line.
-    File,
-    /// A blob of the index: it is.
-    Blob,
+/// Whether `bytes` are lines as rule files commonly have them: no byte
+/// order mark, no NUL, every line ended the same way, by a line feed or by
+/// a carriage return and a line feed (the last one may have no end), and
+/// none of them long.
+pub(super) fn common(bytes: &[u8]) -> bool {
+    if bytes.starts_with(b"\xef\xbb\xbf") || bytes.contains(&0) {
+        return false;
+    }
+    let mut lines: Vec<&[u8]> = bytes.split(|&byte| byte == b'\n').collect();
+    // What follows the last line feed has no end of its own.
+    let last = lines.pop().unwrap_or_default();
+    let returned = lines.iter().filter(|line| line.ends_with(b"\r")).count();
+    let one_ending = returned == 0 || returned == lines.len();
+    let plain = |line: &[u8]| {
+        let line = line.strip_suffix(b"\r").unwrap_or(line);
+        line.len() <= MAX_LINE && !line.contains(&b'\r')
+    };
+    one_ending && lines.into_iter().all(plain) && plain(last) && !last.ends_with(b"\r")
 }
 
-/// Whether git reads these attribute lines without a diagnostic: none is
-/// too long, names an attribute outside `[-._0-9A-Za-z]` or in git's own
-/// `builtin_` namespace, has a pattern that starts with `!`, or defines a
-/// macro where it may not (`macros`). A pattern in quotes is followed when
-/// it has no escape in it, which git and gix would have to undo alike; a
-/// NUL is not followed at all.
-pub(super) fn quiet(lines: &[u8], macros: bool, source: Source) -> bool {
-    let lines = lines.strip_prefix(b"\xef\xbb\xbf").unwrap_or(lines);
-    !lines.contains(&0)
-        && lines.split(|&byte| byte == b'\n').all(|line| {
-            let line = match source {
-                Source::File => line.strip_suffix(b"\r").unwrap_or(line),
-                Source::Blob => line,
-            };
-            line.len() < MAX_LINE && line_quiet(line, macros)
-        })
+/// Whether git reads these attribute lines without a diagnostic and as
+/// gix does: they are of the common shape, and none names an attribute
+/// outside `[-._0-9A-Za-z]` or in git's own `builtin_` namespace, has a
+/// pattern that starts with `!`, or defines a macro where it may not
+/// (`macros`). A pattern in quotes is followed when it has no escape in
+/// it, which git and gix would have to undo alike.
+pub(super) fn quiet(lines: &[u8], macros: bool) -> bool {
+    let attributes = |line: &[u8]| line_quiet(line.strip_suffix(b"\r").unwrap_or(line), macros);
+    common(lines) && lines.split(|&byte| byte == b'\n').all(attributes)
 }
 
 fn blank(byte: u8) -> bool {
@@ -87,10 +100,46 @@ fn line_quiet(line: &[u8], macros: bool) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{Source, quiet};
+    use super::{common, quiet};
 
     fn lines_quiet(lines: &[u8], macros: bool) -> bool {
-        quiet(lines, macros, Source::File)
+        quiet(lines, macros)
+    }
+
+    #[test]
+    fn the_common_shape_of_a_rule_file() {
+        let long = |len: usize| [&[b'x'; 1][..]].repeat(len).concat();
+        let shaped: &[&[u8]] = &[
+            b"",
+            b"\n",
+            b"*.log\n/build/\n",
+            b"*.log\n/build/",
+            b"*.log\r\n/build/\r\n",
+            b"*.log\r\n/build/",
+            b"\r\n\r\n",
+            b"# \xed\x95\x9c\xea\xb8\x80\n",
+            &[&long(1024)[..], b"\n"].concat(),
+            &[&long(1024)[..], b"\r\n"].concat(),
+        ];
+        for bytes in shaped {
+            assert!(common(bytes), "{:?}", String::from_utf8_lossy(bytes));
+        }
+        let odd: &[&[u8]] = &[
+            b"\xef\xbb\xbf*.log\n",
+            b"*.log\0\n",
+            b"*.log\r",
+            b"*.log\n/build/\r",
+            b"*.log\r/build/\n",
+            b"a\rb\r\n",
+            b"*.log\r\n/build/\n",
+            b"*.log\n/build/\r\n",
+            &[&long(1025)[..], b"\n"].concat(),
+            &long(1025),
+            &[b"ok\n", &long(2048)[..]].concat(),
+        ];
+        for bytes in odd {
+            assert!(!common(bytes), "{:?}", String::from_utf8_lossy(bytes));
+        }
     }
 
     #[test]
@@ -100,7 +149,6 @@ mod tests {
             "\n\n",
             "# comment\n  # indented\n",
             "*.txt text eol=lf -diff !merge\n",
-            "\u{feff}*.c diff=cpp\n",
             "a\\ b.txt binary\r\n",
             "\\!bang text\n",
             "[attr] text\n",
@@ -116,11 +164,6 @@ mod tests {
             assert!(lines_quiet(lines.as_bytes(), false), "{lines:?}");
         }
         assert!(lines_quiet(b"[attr]binary -diff -merge -text\n", true));
-        assert!(lines_quiet(&[b"a ", &[b'x'; 2045][..]].concat(), false));
-        // A file's line ends before the carriage return, a blob's after it.
-        let long = [b"a ", &[b'x'; 2045][..], b"\r\n"].concat();
-        assert!(quiet(&long, false, Source::File));
-        assert!(!quiet(&long, false, Source::Blob));
     }
 
     #[test]
@@ -138,7 +181,6 @@ mod tests {
             "* \u{d55c}\n",
             "[attr]binary -diff\n",
             "ok text\n* bad^name\n",
-            "* text\0\n",
             "\"!f\" text\n",
             "\"f\" [\n",
             // Quotes git or gix may read another way.
@@ -147,12 +189,16 @@ mod tests {
             "\"f\"x text\n",
             "\"\" text\n",
             "\"[attr]binary\" -diff\n",
+            // Not the common shape.
+            "\u{feff}*.c diff=cpp\n",
+            "* text\0\n",
+            "* text\r",
         ];
         for lines in loud {
             assert!(!lines_quiet(lines.as_bytes(), false), "{lines:?}");
         }
         assert!(!lines_quiet(b"[attr]-bad text\n", true));
         assert!(!lines_quiet(b"[attr]builtin_x text\n", true));
-        assert!(!lines_quiet(&[b"a ", &[b'x'; 2046][..]].concat(), false));
+        assert!(!lines_quiet(&[b"a ", &[b'x'; 1023][..]].concat(), false));
     }
 }

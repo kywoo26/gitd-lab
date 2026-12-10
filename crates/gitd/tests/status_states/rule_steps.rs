@@ -61,6 +61,46 @@ pub(crate) fn rule_file(lab: &mut Lab, rng: &mut Rng) -> String {
     format!("{file}:{what}")
 }
 
+/// A rule file in one of the shapes git and gix may read differently, or
+/// git with a warning, beside the common ones: a byte order mark, a
+/// carriage return that ends no line, mixed line ends, no line end at the
+/// end, a NUL, a line near a length that matters. In the work tree or, now
+/// and then, in the index alone.
+pub(crate) fn shape(lab: &mut Lab, rng: &mut Rng) -> String {
+    let file = rng.pick(RULE_FILES);
+    let rules: [&[u8]; 2] = if file.ends_with(".gitignore") {
+        [b"*.txt", b"un*"]
+    } else {
+        [b"*.txt text eol=crlf", b"\"sp ace.txt\" -text"]
+    };
+    let [one, two] = rules;
+    let padded = |len: usize| [one, b" ", &[b'x'; 2100][..]].concat()[..len].to_vec();
+    let what = rng.below(14);
+    let content: Vec<u8> = match what {
+        0 => [b"\xef\xbb\xbf", one, b"\n", two, b"\n"].concat(),
+        1 => [one, b"\n", two, b"\r"].concat(),
+        2 => [one, b"\r", two, b"\n"].concat(),
+        3 => [one, b"\r\n", two, b"\n"].concat(),
+        4 => [one, b"\r\n", two, b"\r\n"].concat(),
+        5 => [one, b"\n", two].concat(),
+        6 => [one, b"\r\n", two].concat(),
+        7 => [one, b"\0\n", two, b"\n"].concat(),
+        8 => [one, b"\n\n# ", two, b"\n"].concat(),
+        _ => {
+            let len = [1023, 1024, 1025, 2046, 2047, 2048][rng.below(6)];
+            let end: &[u8] = [&b"\n"[..], b"\r\n", b"\r", b""][rng.below(4)];
+            [&padded(len)[..], end].concat()
+        }
+    };
+    lab.write(file, &content);
+    let indexed = rng.below(4) == 0;
+    if indexed {
+        lab.git(&["add", "-f", file]);
+        let _ = fs::remove_file(lab.path(file));
+    }
+    format!("{file}:{what}:{indexed}")
+}
+
 /// Attribute lines git reports, or skips with a warning. A long one last.
 const LOUD: &[&str] = &[
     "* [",
