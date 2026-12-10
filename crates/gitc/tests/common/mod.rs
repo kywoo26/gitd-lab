@@ -109,7 +109,8 @@ impl Harness {
     }
 
     /// git and `gitc` print the same, and the daemon, asked directly, gives
-    /// git's bytes in-process or hands the call back, as `expect` says.
+    /// git's bytes and exit code in-process or hands the call back, as
+    /// `expect` says.
     pub(crate) fn assert(&self, args: &[&str], expect: Expect) {
         let git = self.git(args);
         assert_git_eq(&self.name, args, &git, &self.gitc(args));
@@ -128,7 +129,7 @@ impl Harness {
         let what = format!("{} git {args:?}", self.name);
         match expect {
             Expect::Native => {
-                let (code, route) = (0, Route::Native);
+                let (code, route) = (git.status.code().unwrap(), Route::Native);
                 assert_eq!(outcome, Outcome::Exit { code, route }, "{what}");
                 let native = Output {
                     status: git.status,

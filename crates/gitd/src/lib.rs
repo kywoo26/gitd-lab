@@ -85,8 +85,8 @@ pub fn repeat(
         last = Some(answer);
     }
     let elapsed = started.elapsed().as_nanos();
-    if let Some(native::Answer::Native(out)) = last {
-        stdout.write_all(&out)?;
+    if let Some(native::Answer::Native(reply)) = last {
+        stdout.write_all(&reply.stdout)?;
     }
     writeln!(
         stderr,

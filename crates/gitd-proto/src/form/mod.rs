@@ -7,10 +7,12 @@
 //! for its answer; adding a command adds an arm to `parse` and to `gitd`'s
 //! `native::answer`.
 
+mod config_get;
 mod log;
 mod rev_parse;
 mod submodule_status;
 
+pub use config_get::ConfigGet;
 pub use log::{Ending, Log};
 
 /// A call the daemon may answer in-process.
@@ -20,6 +22,8 @@ pub enum Form {
     RevParseHead,
     /// `git log -n <N> --format=%H` and its spellings.
     Log(Log),
+    /// `git config --get <key>`
+    ConfigGet(ConfigGet),
     /// `git submodule status`
     SubmoduleStatus,
 }
@@ -35,6 +39,7 @@ pub fn parse(argv: &[String]) -> Option<Form> {
     match command.as_str() {
         "rev-parse" => rev_parse::parse(rest),
         "log" => log::parse(rest).map(Form::Log),
+        "config" => config_get::parse(rest).map(Form::ConfigGet),
         "submodule" => submodule_status::parse(rest),
         _ => None,
     }
@@ -49,17 +54,28 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
         max_count: 1,
         ending: Ending::Terminator,
     };
-    [Form::RevParseHead, Form::Log(log), Form::SubmoduleStatus]
-        .into_iter()
-        .map(|form| {
-            let argv: &'static [&'static str] = match form {
-                Form::RevParseHead => &["rev-parse", "HEAD"],
-                Form::SubmoduleStatus => &["submodule", "status"],
-                Form::Log(_) => &["log", "-n", "1", "--format=%H"],
-            };
-            (form, argv)
-        })
-        .collect()
+    let config_get = ConfigGet {
+        section: "core".to_owned(),
+        subsection: None,
+        name: "bare".to_owned(),
+    };
+    [
+        Form::RevParseHead,
+        Form::Log(log),
+        Form::ConfigGet(config_get),
+        Form::SubmoduleStatus,
+    ]
+    .into_iter()
+    .map(|form| {
+        let argv: &'static [&'static str] = match form {
+            Form::RevParseHead => &["rev-parse", "HEAD"],
+            Form::Log(_) => &["log", "-n", "1", "--format=%H"],
+            Form::ConfigGet(_) => &["config", "--get", "core.bare"],
+            Form::SubmoduleStatus => &["submodule", "status"],
+        };
+        (form, argv)
+    })
+    .collect()
 }
 
 #[cfg(test)]
@@ -95,6 +111,15 @@ mod tests {
                 &["--no-pager", "--no-pager", "log", "-1", "--format=%H"],
                 Some(log),
             ),
+            (
+                &["config", "--get", "commit.template"],
+                Some(Form::ConfigGet(ConfigGet {
+                    section: "commit".to_owned(),
+                    subsection: None,
+                    name: "template".to_owned(),
+                })),
+            ),
+            (&["config", "commit.template"], None),
             (&[], None),
             (&["--no-pager"], None),
             (&["-c", "x.y=z", "rev-parse", "HEAD"], None),
