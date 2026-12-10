@@ -222,6 +222,35 @@ mod tests {
     }
 
     #[test]
+    fn unknown_keys_pass_and_config_get_reads_only_what_starts_git() {
+        let examples = gitd_proto::form::examples();
+        let passes =
+            |form: &Form, text: &str| supported(form, &gix::config::File::try_from(text).unwrap());
+        for (form, argv) in &examples {
+            // Unknown keys of sections git reads are passed over.
+            for text in ["[mailmap]\n\tfoo = x\n", "[log]\n\tfoo = x\n\tFoo\n"] {
+                assert!(passes(form, text), "{argv:?} {text}");
+            }
+            // A known key git cannot parse.
+            let valueless = "[mailmap]\n\tfile\n";
+            let config_get = matches!(form, Form::ConfigGet(_));
+            assert_eq!(passes(form, valueless), config_get, "{argv:?} {valueless}");
+            for text in ["[core]\n\tabbrev = bogus\n", "[core]\n\tsomethingNew = 1\n"] {
+                assert_eq!(passes(form, text), config_get, "{argv:?} {text}");
+            }
+            for text in [
+                "[core]\n\trepositoryformatversion = bogus\n",
+                "[core]\n\tbare = bogus\n",
+                "[extensions]\n\tsomethingNew = 1\n",
+                "[trace2]\n\teventTarget = 2\n",
+                "[Include]\n\tpath\n",
+            ] {
+                assert!(!passes(form, text), "{argv:?} {text}");
+            }
+        }
+    }
+
+    #[test]
     fn only_submodule_status_selects_submodule_keys_and_index_threads() {
         let extra = |key: &Key| {
             key.section == "submodule" || key.section == "index" && key.name == "threads"
