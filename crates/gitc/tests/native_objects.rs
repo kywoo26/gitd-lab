@@ -294,7 +294,6 @@ fn entries() -> Vec<Entry> {
         entry("-dash", text("dash\n"), true),
         entry("#hash", text("hash\n"), true),
         entry("it's", text("apostrophe\n"), true),
-        entry("star*.txt", text("star\n"), true),
         entry("[bracket]", text("bracket\n"), true),
         entry("percent%20", text("percent\n"), true),
         entry("brace{1}", text("brace\n"), true),
@@ -336,6 +335,8 @@ fn entries() -> Vec<Entry> {
     if !cfg!(windows) {
         let names = [
             "with\"quote",
+            "star*.txt",
+            "question?",
             "back\\slash",
             "tab\there",
             "new\nline",
