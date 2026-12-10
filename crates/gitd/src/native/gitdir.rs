@@ -64,20 +64,28 @@ fn validate(repo: &gix::Repository) -> Option<()> {
 
 fn check_worktree(repo: &gix::Repository, linked: bool) -> Option<()> {
     let config = repo.config_snapshot();
-    let per_worktree = config.boolean("extensions.worktreeConfig") == Some(true);
-    // setup.c gets this value from the repository format files, without
-    // following includes. Linked worktrees ignore it without worktreeConfig.
-    let Ok(raw) = config
-        .plumbing()
-        .raw_value_filter("core.worktree", |section| {
-            section.level == 0
-                && match section.source {
-                    Source::Local => per_worktree || !linked,
-                    Source::Worktree => per_worktree,
-                    _ => false,
-                }
+    let file = config.plumbing();
+    // The format is read from the common config alone. Only then does
+    // setup.c read core.bare and core.worktree from config.worktree.
+    let per_worktree = file
+        .boolean_filter("extensions.worktreeConfig", |section| {
+            section.source == Source::Local && section.level == 0
         })
-    else {
+        .ok()?
+        .unwrap_or(false);
+    let setup = |section: &gix::config::file::Metadata| {
+        section.level == 0
+            && match section.source {
+                Source::Local => per_worktree || !linked,
+                Source::Worktree => per_worktree,
+                _ => false,
+            }
+    };
+    // gix determines bareness before loading config.worktree.
+    if per_worktree && file.boolean_filter("core.bare", setup).ok()? == Some(true) {
+        return None;
+    }
+    let Ok(raw) = file.raw_value_filter("core.worktree", setup) else {
         return Some(());
     };
     if raw.is_empty() {

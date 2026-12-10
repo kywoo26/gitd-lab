@@ -404,3 +404,53 @@ fn check_worktree_commands(harness: &Harness, expected: Expect) {
         harness.assert(args, expected);
     }
 }
+
+#[test]
+fn worktree_config_extension_is_read_from_the_repository_format() {
+    for (fixture, linked) in [(Fixture::Clean, false), (Fixture::LinkedWorktree, true)] {
+        let mut h = Harness::new(fixture);
+        let root = h.repo.path();
+        let common = if linked {
+            root.parent().unwrap().join("repo/.git")
+        } else {
+            root.join(".git")
+        };
+        let git_dir = if linked {
+            common.join("worktrees/linked")
+        } else {
+            common.clone()
+        };
+        let config = common.join("config");
+        let original = fs::read_to_string(&config).unwrap();
+        let bad_worktree = "[core]\n\tworktree = ../missing/..\n";
+        let disable = "[extensions]\n\tworktreeConfig = false\n";
+        fs::write(common.join("disable.cfg"), disable).unwrap();
+        for (name, included, per_worktree) in [
+            ("config.worktree", "", disable),
+            ("an included file", "[include]\n\tpath = disable.cfg\n", ""),
+        ] {
+            let local_worktree = if linked { bad_worktree } else { "" };
+            let per_worktree_path = if linked { "" } else { bad_worktree };
+            fs::write(
+                &config,
+                format!(
+                    "{original}\n[core]\n\trepositoryFormatVersion = 1\n\
+                     [extensions]\n\tworktreeConfig = true\n{local_worktree}{included}"
+                ),
+            )
+            .unwrap();
+            fs::write(
+                git_dir.join("config.worktree"),
+                format!("{per_worktree}{per_worktree_path}"),
+            )
+            .unwrap();
+            h.name = format!("{fixture:?}, worktreeConfig overridden in {name}");
+            check_worktree_commands(&h, Fallback);
+        }
+        if !linked {
+            h.name = "core.bare in config.worktree".into();
+            fs::write(git_dir.join("config.worktree"), "[core]\n\tbare = true\n").unwrap();
+            check_worktree_commands(&h, Fallback);
+        }
+    }
+}
