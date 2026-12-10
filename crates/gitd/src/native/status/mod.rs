@@ -12,7 +12,6 @@
 
 mod branch;
 mod collect;
-mod distance;
 mod lines;
 pub(super) mod rules;
 mod staged;

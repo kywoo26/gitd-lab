@@ -82,6 +82,7 @@ fn compare_stdio(harness: &Harness, cases: &[(&[&str], Option<Expect>)]) {
         match outcome {
             Outcome::Fallback => {
                 assert_ne!(expected, Some(Native), "{} {args:?}: {git:?}", harness.name);
+                assert!(stdout.is_empty() && stderr.is_empty(), "{args:?}");
             }
             Outcome::Exit {
                 code,
@@ -559,3 +560,98 @@ mod ref_names;
 
 #[path = "ref_upstream.rs"]
 mod ref_upstream;
+
+#[test]
+fn generated_tracking_dags_match_git_or_fall_back() {
+    use std::io::Write as _;
+
+    let harness = Harness::new(Fixture::AheadBehind);
+    for (key, value) in [
+        ("branch.main.remote", "."),
+        ("branch.main.merge", "refs/heads/base"),
+    ] {
+        git_ok(&harness, &["config", key, value]);
+    }
+    for seed in 1..=6_u32 {
+        let mut rng = seed;
+        let mut next = |bound| {
+            rng = rng.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (rng >> 8) % bound
+        };
+        let mut import = harness
+            .command("git")
+            .args(["fast-import", "--quiet"])
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut input = import.stdin.take().unwrap();
+        for id in 1..=64 {
+            // The last graph hides a newer shared ancestor beyond Git's
+            // date cutoff. The set difference is 1/1, but Git can say 2/1.
+            let date = match (seed, id) {
+                (6, 1) => 500,
+                (6, 63) => 800,
+                (6, 64) => 700,
+                (6, _) => id + 10,
+                (1..=2, _) => id / 3 + 1,
+                _ => 1 + next(64),
+            };
+            writeln!(
+                input,
+                "commit refs/heads/gen/{seed}/{id}\nmark :{id}\ncommitter t <t@t> {date} +0000\ndata 0"
+            )
+            .unwrap();
+            if seed == 6 && id > 1 {
+                writeln!(input, "from :{}", (id - 1).min(62)).unwrap();
+                if id == 63 {
+                    writeln!(input, "merge :1").unwrap();
+                }
+            } else if id > 2 && next(5) != 0 {
+                let parent = 1 + next(id - 1);
+                writeln!(input, "from :{parent}").unwrap();
+                let merge = 1 + next(id - 1);
+                if merge != parent && next(2) == 0 {
+                    writeln!(input, "merge :{merge}").unwrap();
+                }
+            }
+            writeln!(input).unwrap();
+        }
+        drop(input);
+        assert!(import.wait().unwrap().success());
+
+        for graph in ["false", "true"] {
+            git_ok(&harness, &["config", "core.commitGraph", graph]);
+            if graph == "true" {
+                git_ok(&harness, &["commit-graph", "write", "--reachable"]);
+            }
+            for (ours, theirs) in [(64, 63), (63, 64), (60, 44), (63, 1), (2, 2)] {
+                for (name, id) in [("main", ours), ("base", theirs)] {
+                    git_ok(
+                        &harness,
+                        &[
+                            "update-ref",
+                            &format!("refs/heads/{name}"),
+                            &format!("refs/heads/gen/{seed}/{id}"),
+                        ],
+                    );
+                }
+                git_ok(&harness, &["read-tree", "--reset", "-u", "HEAD"]);
+                let expected = if seed == 6 && ours >= 63 && theirs >= 63 {
+                    Some(Fallback)
+                } else {
+                    (seed <= 2 || ours == theirs).then_some(Native)
+                };
+                compare_stdio(
+                    &harness,
+                    &[
+                        (&["status", "--porcelain=v2", "-b"], expected),
+                        (
+                            &["for-each-ref", "--format", TRACK, "refs/heads/main"],
+                            expected,
+                        ),
+                    ],
+                );
+            }
+        }
+    }
+}
