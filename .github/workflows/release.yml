@@ -51,7 +51,7 @@ jobs:
           set -euo pipefail
           mkdir -p "stage/$NAME"
           for b in gitd gitc gitd-probe; do cp "$OUT/$b$EXT" "stage/$NAME/"; done
-          cp -r clients/node "stage/$NAME/clients-node"
+          mkdir -p "stage/$NAME/clients" && cp -r clients/node "stage/$NAME/clients/node"
           cp LICENSE-MIT LICENSE-APACHE "stage/$NAME/"
           if [ -f docs/FIELD-GUIDE.md ]; then cp docs/FIELD-GUIDE.md "stage/$NAME/"; fi
           cargo tree --locked --target "${{ matrix.target }}" -p gitd -p gitc -p gitd-probe > "stage/$NAME/DEPENDENCIES.txt"
