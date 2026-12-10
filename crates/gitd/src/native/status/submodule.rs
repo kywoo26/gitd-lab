@@ -46,6 +46,7 @@ pub(super) struct Look {
 pub(super) struct Submodules {
     pub(super) workdir: PathBuf,
     pub(super) look: Look,
+    pub(super) plain: bool,
 }
 
 impl SubmoduleStatus for Submodules {
@@ -79,6 +80,7 @@ impl Submodules {
             // Not checked out, and so not modified.
             return Some(Dirty::default());
         }
+        self.plain.then_some(())?;
         let untracked = (!self.look.untracked).then_some(Untracked::No);
         let status = Status {
             format: Format::V2,

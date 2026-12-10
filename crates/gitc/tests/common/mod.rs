@@ -112,6 +112,12 @@ impl Harness {
     /// git's bytes and exit code in-process or hands the call back, as
     /// `expect` says.
     pub(crate) fn assert(&self, args: &[&str], expect: Expect) {
+        let git = self.git(args);
+        self.assert_route(args, expect, Some(git));
+    }
+
+    /// Check the route before the Git oracle can refresh an index.
+    pub(crate) fn assert_route(&self, args: &[&str], expect: Expect, oracle: Option<Output>) {
         let conn = self.connect();
         let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
         let mut from_daemon = BufReader::new(&conn);
@@ -124,7 +130,7 @@ impl Harness {
             &mut stderr,
         );
         let outcome = outcome.unwrap();
-        let git = self.git(args);
+        let git = oracle.unwrap_or_else(|| self.git(args));
         assert_git_eq(&self.name, args, &git, &self.gitc(args));
         let what = format!("{} git {args:?}", self.name);
         match expect {

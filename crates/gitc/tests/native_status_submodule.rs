@@ -229,5 +229,16 @@ fn submodule_states_match_git() {
 
 #[test]
 fn what_the_status_inside_may_write_matches_git() {
-    run(conditions::LOCKS, without_system_line_endings);
+    for case in conditions::LOCKS {
+        let mut h = Harness::new(case.fixture);
+        case.name.clone_into(&mut h.name);
+        h.env = case
+            .env
+            .iter()
+            .map(|&(k, v)| (k.into(), v.into()))
+            .collect();
+        without_system_line_endings(&h);
+        (case.setup)(&h);
+        h.assert_route(case.args, case.expect, None);
+    }
 }

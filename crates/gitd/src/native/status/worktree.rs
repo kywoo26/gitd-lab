@@ -65,12 +65,14 @@ pub(super) fn compared(
 ) -> Option<Compared> {
     let workdir = repo.workdir()?;
     let links = index.entries().iter().any(|e| e.mode == Mode::COMMIT);
-    if links {
+    let plain = if links {
         // git reads `.gitmodules` to learn how to look at each submodule,
         // and warns or dies over what it does not like in it.
         crate::native::submodule_status::mappings(workdir)?;
-        super::submodule::plain(repo, workdir)?.then_some(())?;
-    }
+        super::submodule::plain(repo, workdir)?
+    } else {
+        true
+    };
     let inert = super::rules::without_drivers(repo)?;
     let every_file = gix::dir::walk::EmissionMode::Matching;
     // Ignored names and empty directories are asked for to learn of
@@ -94,10 +96,12 @@ pub(super) fn compared(
         read: Vec::new(),
         stale: false,
         refused: false,
+        plain,
     };
     let submodules = Submodules {
         workdir: workdir.to_owned(),
         look,
+        plain,
     };
     let outcome = inert
         .index_worktree_status(
@@ -193,6 +197,7 @@ struct Seen {
     /// An unchanged file has stat data other than the index records.
     stale: bool,
     refused: bool,
+    plain: bool,
 }
 
 type Status = EntryStatus<(), Option<Dirty>>;

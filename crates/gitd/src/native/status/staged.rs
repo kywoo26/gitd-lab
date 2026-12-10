@@ -61,12 +61,13 @@ pub(super) fn staged(
             let gitlink =
                 |side: super::collect::Side| side.is_some_and(|(mode, _)| mode == Mode::COMMIT);
             // Leave type changes and suppressed staged deletions to Git.
-            if gitlink(head) && index.is_none() {
+            if gitlink(head) || gitlink(index) {
                 let plain = repo
                     .workdir()
                     .and_then(|root| super::submodule::plain(repo, root));
                 refused |= plain != Some(true);
-            } else if head.is_some() && index.is_some() {
+            }
+            if head.is_some() && index.is_some() {
                 refused |= gitlink(head) != gitlink(index);
             }
             added |= head.is_none();
