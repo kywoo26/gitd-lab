@@ -2,7 +2,8 @@
 
 use std::io::Write as _;
 
-use gix::bstr::BStr;
+use gix::bstr::{BStr, ByteSlice as _};
+use gix::index::entry::Mode;
 
 use super::branch::Branch;
 use super::collect::{Changes, Entry, Side, Worktree, change};
@@ -43,9 +44,10 @@ pub(super) fn body(changes: &Changes, layout: Layout, out: &mut Vec<u8>) {
     for (path, entry) in &changes.tracked {
         let _ = write!(
             out,
-            "1 {}{} N... {:06o} {:06o} {:06o} {} {} ",
+            "1 {}{} {} {:06o} {:06o} {:06o} {} {} ",
             staged(entry) as char,
             unstaged(entry) as char,
+            submodule(entry).as_bstr(),
             mode(entry.head),
             mode(entry.index),
             worktree_mode(entry),
@@ -95,8 +97,27 @@ pub(super) fn unstaged(entry: &Entry) -> u8 {
         (Worktree::Unchanged, _) => b'.',
         (Worktree::Deleted, _) => b'D',
         (Worktree::Changed(now), Some((index, _))) => change(index, now),
-        (Worktree::Changed(_), None) => b'M',
+        (Worktree::Changed(_) | Worktree::Submodule(_), _) => b'M',
     }
+}
+
+/// The submodule field (`wt_porcelain_v2_submodule_state`): `N...` for a
+/// path that is none on any side, else `S` and a letter each for another
+/// commit, changed tracked files and untracked files.
+pub(super) fn submodule(entry: &Entry) -> [u8; 4] {
+    let link = |side: Side| side.is_some_and(|(mode, _)| mode == Mode::COMMIT);
+    let dirty = match entry.worktree {
+        Worktree::Submodule(dirty) => dirty,
+        _ if link(entry.head) || link(entry.index) => super::submodule::Dirty::default(),
+        _ => return *b"N...",
+    };
+    let letter = |set: bool, letter: u8| if set { letter } else { b'.' };
+    [
+        b'S',
+        letter(dirty.new_commits, b'C'),
+        letter(dirty.modified, b'M'),
+        letter(dirty.untracked, b'U'),
+    ]
 }
 
 /// git fills the work tree's mode with the index's where it did not look.
@@ -105,6 +126,7 @@ fn worktree_mode(entry: &Entry) -> u32 {
         Worktree::Unchanged => mode(entry.index),
         Worktree::Deleted => 0,
         Worktree::Changed(mode) => mode.bits(),
+        Worktree::Submodule(_) => Mode::COMMIT.bits(),
     }
 }
 
