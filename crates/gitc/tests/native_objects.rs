@@ -1837,6 +1837,98 @@ mod ls_files_extensions {
         cases
     }
 
+    /// The index git writes in every version, with and without the offset
+    /// table that threads bring, is answered. (v4 drops from each name the
+    /// part it has in common with the one before, but for the first of each
+    /// block of the table, which drops all of the name before it.)
+    #[test]
+    fn indexes_git_writes_with_offset_tables_are_answered() {
+        let entries: Vec<Entry> = entries()
+            .into_iter()
+            .filter(|entry| !entry.path.starts_with("size/"))
+            .collect();
+        let (mut harness, _, _) = lab(entries);
+        let file = harness.repo.path().join(".git/index");
+        let lines: &[&[&str]] = &[
+            &["ls-files", "--stage", "--", "a.txt"],
+            &["ls-files", "--stage", "--", "dir"],
+            &[
+                "ls-files",
+                "--stage",
+                "--",
+                "dir/b.txt",
+                "bin/run.sh",
+                "link",
+            ],
+        ];
+        // (version, whether an entry is flagged, so that v3 needs extra bytes)
+        let kinds = [("2", false), ("3", true), ("4", false), ("4", true)];
+        for (version, flagged) in kinds {
+            for threads in ["1", "2", "3", "4"] {
+                let repo = &harness.repo;
+                git(repo, &["read-tree", "HEAD"]);
+                git(repo, &["update-index", "--index-version", "2"]);
+                if flagged {
+                    git(
+                        repo,
+                        &["update-index", "--skip-worktree", "a.txt", "dir/b.txt"],
+                    );
+                }
+                git(repo, &["update-index", "--index-version", version]);
+                git(repo, &["config", "index.threads", threads]);
+                git(repo, &["update-index", "--force-write-index"]);
+                format!("version {version} flagged {flagged} threads {threads}")
+                    .clone_into(&mut harness.name);
+                let written = fs::read(&file).unwrap();
+                let expected = if flagged && version == "2" {
+                    "3"
+                } else {
+                    version
+                };
+                assert_eq!(
+                    &written[4..8],
+                    &u32::from_str_radix(expected, 10).unwrap().to_be_bytes()
+                );
+                {
+                    let mut probe = Probe::new(&harness);
+                    for args in lines {
+                        probe.expect(args, Native);
+                    }
+                }
+                if threads == "1" {
+                    continue;
+                }
+                let parts = split(&written);
+                let at = parts
+                    .extensions
+                    .iter()
+                    .position(|(signature, _)| signature == b"IEOT")
+                    .unwrap_or_else(|| panic!("no IEOT in {}", harness.name));
+                if version != "4" {
+                    continue;
+                }
+                // Spoil the name of the first entry of the second block: it
+                // drops nothing of the name before it, which git ignores when
+                // it reads by blocks and gix does not.
+                let block = be32(&parts.extensions[at].1[4 + 8..]);
+                let flags = u16::from_be_bytes([parts.head[block + 60], parts.head[block + 61]]);
+                let fixed = if flags & 0x4000 != 0 { 64 } else { 62 };
+                let mut spoilt = Parts {
+                    head: parts.head.clone(),
+                    extensions: parts.extensions.clone(),
+                };
+                assert!(spoilt.head[block + fixed] < 0x80 && spoilt.head[block + fixed] > 0);
+                spoilt.head[block + fixed] = 0;
+                fs::write(&file, join(&spoilt, true)).unwrap();
+                format!("{} spoilt", harness.name).clone_into(&mut harness.name);
+                let mut probe = Probe::new(&harness);
+                for args in lines {
+                    probe.expect(args, Fallback);
+                }
+            }
+        }
+    }
+
     #[test]
     fn extensions_are_read_as_git_reads_them_or_left_to_it() {
         let entries: Vec<Entry> = entries()

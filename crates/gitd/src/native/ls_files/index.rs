@@ -46,8 +46,10 @@ fn layout(data: &[u8], state: &State) -> Option<Layout> {
     let mut at = HEADER;
     let mut starts = Vec::with_capacity(state.entries().len());
     let mut strips = Vec::new();
-    for _ in state.entries() {
+    let mut name_lens = Vec::with_capacity(starts.capacity());
+    for entry in state.entries() {
         starts.push(at);
+        name_lens.push(entry.path(state).len());
         let flags = u16::from_be_bytes(data.get(at + 60..at + 62)?.try_into().ok()?);
         let extended = version >= 3 && flags & 0x4000 != 0;
         let fixed = if extended { 64 } else { 62 };
@@ -70,6 +72,7 @@ fn layout(data: &[u8], state: &State) -> Option<Layout> {
     Some(Layout {
         starts,
         strips,
+        name_lens,
         end: at,
     })
 }

@@ -19,6 +19,8 @@ pub(super) struct Layout {
     /// For a version 4 index, how many bytes of the name before each entry
     /// it drops. Empty for the others.
     pub strips: Vec<u64>,
+    /// How long each entry's whole name is.
+    pub name_lens: Vec<usize>,
     /// Where the entries end and the extensions begin.
     pub end: usize,
 }
@@ -128,11 +130,20 @@ fn offsets(data: &[u8], layout: &Layout) -> Option<()> {
     for block in table.chunks(8) {
         let offset = usize::try_from(u32::from_be_bytes(block[..4].try_into().ok()?)).ok()?;
         let count = usize::try_from(u32::from_be_bytes(block[4..].try_into().ok()?)).ok()?;
-        // A block is a run of entries; a version 4 name at its start drops
-        // nothing, as git reads it with no name before it.
+        // A block is a run of entries. git reads the first entry of a block
+        // with no name before it, so what it drops of one is not looked at;
+        // the entries one after the other, as gix reads them, give the same
+        // names only if it drops the whole name before it, which is what git
+        // writes (the first entry has none before it).
         let starts_there = layout.starts.get(entry) == Some(&offset);
-        let drops = layout.strips.get(entry).is_some_and(|&strip| strip != 0);
-        if count == 0 || !starts_there || drops {
+        let before = entry
+            .checked_sub(1)
+            .map_or(0, |last| layout.name_lens[last]);
+        let drops_part = layout
+            .strips
+            .get(entry)
+            .is_some_and(|&strip| strip != before as u64);
+        if count == 0 || !starts_there || drops_part {
             return None;
         }
         entry = entry.checked_add(count)?;
@@ -201,6 +212,7 @@ mod tests {
         let layout = |strips: Vec<u64>| Layout {
             starts: vec![12, 100, 200, 300],
             strips,
+            name_lens: vec![5, 7, 9, 11],
             end: 400,
         };
         let table = |blocks: &[(u32, u32)]| {
@@ -225,10 +237,15 @@ mod tests {
         ] {
             assert!(offsets(&bad, &plain).is_none(), "{bad:?}");
         }
-        // A name that drops part of the one before cannot start a block.
-        let version_4 = layout(vec![0, 0, 3, 0]);
-        assert!(offsets(&table(&[(12, 2), (200, 2)]), &version_4).is_none());
-        assert!(offsets(&table(&[(12, 4)]), &version_4).is_some());
+        // A block starts with a name that drops the whole name before it
+        // (7, the length of the second entry's, for the third), none for the first.
+        let git_wrote = layout(vec![0, 2, 7, 1]);
+        assert!(offsets(&table(&[(12, 2), (200, 2)]), &git_wrote).is_some());
+        assert!(offsets(&table(&[(12, 4)]), &git_wrote).is_some());
+        for strips in [vec![0, 2, 0, 1], vec![0, 2, 3, 1], vec![1, 2, 7, 1]] {
+            let version_4 = layout(strips);
+            assert!(offsets(&table(&[(12, 2), (200, 2)]), &version_4).is_none());
+        }
     }
 
     #[test]
