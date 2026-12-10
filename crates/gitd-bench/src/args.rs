@@ -1,0 +1,24 @@
+use std::{num::NonZeroUsize, path::PathBuf};
+
+use clap::Parser;
+
+#[derive(Parser)]
+#[command(about = "Benchmark Git commands using the bench/*.toml files in the current directory.")]
+pub struct Args {
+    #[arg(long)]
+    pub repo: PathBuf,
+    #[arg(long)]
+    pub out: PathBuf,
+    #[arg(long, value_delimiter = ',', default_value = "a0,b")]
+    pub variants: Vec<String>,
+    #[arg(long, default_value = "31")]
+    pub runs: NonZeroUsize,
+    #[arg(long)]
+    pub proc_counts: Option<PathBuf>,
+    #[arg(long)]
+    pub preload: Option<PathBuf>,
+    #[arg(long, requires = "preload")]
+    pub proc_tax_ms: Option<u64>,
+    #[arg(long, requires = "preload")]
+    pub open_tax_us: Option<u64>,
+}

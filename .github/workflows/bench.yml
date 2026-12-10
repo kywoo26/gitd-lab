@@ -44,6 +44,7 @@ jobs:
           if [ -f crates/spawn-tax/Cargo.toml ]; then
             for delay in 0 100 300 1000; do
               out="out/delay-${delay}ms"
+              export GITD_SOCKET="$RUNNER_TEMP/gitd-bench-${delay}.sock"
               target/release/gitd-bench --repo .scratch/cargo --out "$out" --variants "$variants" \
                 --preload target/release/libspawn_tax.so --proc-tax-ms "$delay"
               printf '\n### proc delay %s ms\n\n' "$delay" >> "$GITHUB_STEP_SUMMARY"
@@ -56,87 +57,100 @@ jobs:
           fi
 
 
+      - name: Process count audit, event 4688 (windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          auditpol /set /subcategory:"Process Creation" /success:enable
+          if ($LASTEXITCODE) { throw "Could not enable process creation audit" }
+          $t = Get-Date
+          $exes = [ordered]@{ a0 = $env:GITD_BENCH_GIT; a0w = $env:GITD_BENCH_GITW }
+          if ($env:GITD_BENCH_GITC) { $exes.b = $env:GITD_BENCH_GITC }
+          $env:GIT_CONFIG_GLOBAL = (New-Item -Force "$env:RUNNER_TEMP\empty.gitconfig").FullName
+          $env:GIT_PAGER = 'cat'; $env:GIT_OPTIONAL_LOCKS = '0'
+          Remove-Item Env:GIT_TRACE2_EVENT -ErrorAction SilentlyContinue
+          $env:GITD_SOCKET = '\\.\pipe\gitd-bench-audit'
+          $names = Select-String -Path bench/scenarios.toml -Pattern '^name = "(.*)"' | ForEach-Object { $_.Matches[0].Groups[1].Value }
+          $argLines = Select-String -Path bench/scenarios.toml -Pattern '^args = (\[.*\])$' | ForEach-Object { $_.Matches[0].Groups[1].Value }
+          function ConvPid($v) { if ($v -is [string]) { [Convert]::ToInt64($v, 16) } else { [int64]$v } }
+          $runs = @()
+          $io = @{ NoNewWindow = $true; PassThru = $true
+            RedirectStandardInput = $env:GIT_CONFIG_GLOBAL
+            RedirectStandardOutput = "$env:RUNNER_TEMP\audit-stdout.txt"
+            RedirectStandardError = "$env:RUNNER_TEMP\audit-stderr.txt" }
+          Push-Location .scratch/cargo
+          for ($i = 0; $i -lt $names.Count; $i++) {
+            $gitArgs = $argLines[$i] | ConvertFrom-Json
+            foreach ($v in $exes.Keys) {
+              if ($v -eq 'b' -and ($gitArgs -join ' ') -ceq 'rev-parse HEAD') {
+                $env:GITC_FORCE_DAEMON = '1'
+                # Exclude one-time daemon startup from the per-call process count.
+                $warmup = Start-Process $exes[$v] -ArgumentList $gitArgs @io
+                $warmup.WaitForExit()
+                if ($warmup.ExitCode -ne 0) { throw "Audit daemon warmup failed" }
+              }
+              $p = Start-Process $exes[$v] -ArgumentList $gitArgs @io
+              $p.WaitForExit()
+              if ($p.ExitCode -ne 0) { throw "Audit command failed: $($names[$i])/$v" }
+              $runs += [pscustomobject]@{ scenario = $names[$i]; variant = $v; root = [int64]$p.Id }
+              Remove-Item Env:GITC_FORCE_DAEMON -ErrorAction SilentlyContinue
+            }
+          }
+          Pop-Location
+          Start-Sleep 3
+          # The timestamp limits the log query. Tree membership follows creator PIDs in record order.
+          $events = Get-WinEvent -Oldest -FilterHashtable @{LogName='Security'; Id=4688; StartTime=$t}
+          $roots = @{}
+          foreach ($w in $runs) {
+            if ($roots.ContainsKey($w.root)) { throw "Repeated audit root PID $($w.root)" }
+            $roots[$w.root] = $w
+          }
+          $owners = @{}
+          $counts = @{}
+          foreach ($event in $events) {
+            $child = ConvPid $event.Properties[4].Value
+            $parent = ConvPid $event.Properties[7].Value
+            $owner = if ($parent -eq $PID -and $roots.ContainsKey($child)) { $roots[$child] }
+                     else { $owners[$parent] }
+            if ($owner) {
+              if (-not $counts.ContainsKey($owner.scenario)) { $counts[$owner.scenario] = @{} }
+              $counts[$owner.scenario][$owner.variant]++
+              $owners[$child] = $owner
+            } else {
+              $owners.Remove($child)
+            }
+          }
+          New-Item -ItemType Directory -Force out | Out-Null
+          $counts | ConvertTo-Json -Depth 3 | Set-Content out/proc-counts.json
+          Get-Content out/proc-counts.json
+
       - name: Bench, runner default state (windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $variants = 'a0,a0w'
-          if (Test-Path crates/gitc/Cargo.toml) { $variants += ',b' }
-          target/release/gitd-bench --repo .scratch/cargo --out out/default --variants $variants
+          if ($env:GITD_BENCH_GITC) { $variants += ',b' }
+          $env:GITD_SOCKET = '\\.\pipe\gitd-bench-default'
+          target/release/gitd-bench --repo .scratch/cargo --out out/default --variants $variants --proc-counts out/proc-counts.json
           if ($LASTEXITCODE) { throw "gitd-bench exit $LASTEXITCODE" }
           "## windows: default state (a0 = real exe, a0w = cmd\git.exe wrapper)`n" >> $env:GITHUB_STEP_SUMMARY
           Get-Content out/default/summary.md >> $env:GITHUB_STEP_SUMMARY
 
-      - name: Process count audit, event 4688 (windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        continue-on-error: true
-        run: |
-          "## windows: process count, 4688 audit vs harness estimate" >> $env:GITHUB_STEP_SUMMARY
-          auditpol /set /subcategory:"Process Creation" /success:enable
-          auditpol /get /subcategory:"Process Creation"
-          reg add HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System\Audit /v ProcessCreationIncludeCmdLine_Enabled /t REG_DWORD /d 1 /f
-          # Prove the audit works before trusting it.
-          $t = Get-Date; cmd /c exit 0; Start-Sleep 3
-          $probe = @(Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4688; StartTime=$t} -ErrorAction SilentlyContinue)
-          "probe events: $($probe.Count)"
-          if ($probe.Count -eq 0) {
-            "Not possible: no 4688 events after enabling audit (see step log). **proc count not cross-checked**" >> $env:GITHUB_STEP_SUMMARY
-            return
-          }
-          $exes = [ordered]@{ a0 = $env:GITD_BENCH_GIT; a0w = $env:GITD_BENCH_GITW }
-          if ($env:GITD_BENCH_GITC) { $exes.b = $env:GITD_BENCH_GITC }
-          $est = Get-Content out/default/results.json -Raw | ConvertFrom-Json
-          $env:GIT_CONFIG_GLOBAL = (New-Item -Force "$env:RUNNER_TEMP\empty.gitconfig").FullName
-          $env:GIT_PAGER = 'cat'; $env:GIT_OPTIONAL_LOCKS = '0'
-          $names = Select-String -Path bench/scenarios.toml -Pattern '^name = "(.*)"' | ForEach-Object { $_.Matches[0].Groups[1].Value }
-          $argLines = Select-String -Path bench/scenarios.toml -Pattern '^args = (\[.*\])$' | ForEach-Object { $_.Matches[0].Groups[1].Value }
-          function ConvPid($v) { if ($v -is [string]) { [Convert]::ToInt64($v, 16) } else { [int64]$v } }
-          $runs = @()
-          $out = "$env:RUNNER_TEMP\audit-stdout.txt"
-          Push-Location .scratch/cargo
-          for ($i = 0; $i -lt $names.Count; $i++) {
-            $gitArgs = $argLines[$i] | ConvertFrom-Json
-            foreach ($v in $exes.Keys) {
-              $p = Start-Process $exes[$v] -ArgumentList $gitArgs -NoNewWindow -Wait -PassThru -RedirectStandardOutput $out
-              $runs += [pscustomobject]@{ scenario = $names[$i]; variant = $v; root = [int64]$p.Id }
-            }
-          }
-          Pop-Location
-          Start-Sleep 3
-          $events = Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4688; StartTime=$t}
-          $all = @($events | ForEach-Object { [pscustomobject]@{ pid = ConvPid $_.Properties[4].Value; parent = ConvPid $_.Properties[7].Value; image = $_.Properties[5].Value; cmd = [string]$_.Properties[8].Value } })
-          $rows = foreach ($w in $runs) {
-            # The root is the process we started; count it and everything below it by creator PID.
-            $tree = @($w.root); $in = @($all | Where-Object { $_.pid -eq $w.root })
-            do {
-              $next = @($all | Where-Object { $_.parent -in $tree -and $_.pid -notin $tree })
-              $tree += $next.pid; $in += $next
-            } while ($next.Count)
-            $cell = $est | Where-Object { $_.scenario -eq $w.scenario -and $_.variant -eq $w.variant }
-            $images = ($in | ForEach-Object { Split-Path $_.image -Leaf } | Group-Object | ForEach-Object { "$($_.Name)x$($_.Count)" }) -join ' '
-            $in | ForEach-Object { "  [$($w.scenario)/$($w.variant)] $($_.pid) <- $($_.parent): $($_.cmd)" } | Write-Host
-            "| $($w.scenario) | $($w.variant) | $($in.Count) | $($cell.runs[0].proc_count) | $images |"
-          }
-          $table = "| Scenario | Variant | 4688 count | harness estimate | images |`n| --- | --- | --- | --- | --- |`n$($rows -join "`n")"
-          $table >> $env:GITHUB_STEP_SUMMARY
-          $table > out/audit.md
-
       - name: Bench with Defender re-enabled (windows)
         if: runner.os == 'Windows'
         shell: pwsh
-        continue-on-error: true
         run: |
           if ($env:DEFENDER_ON -ne 'True') {
             "## windows: Defender-on condition`nSkipped: Defender could not be re-enabled with exclusions removed." >> $env:GITHUB_STEP_SUMMARY
             return
           }
           Set-MpPreference -DisableRealtimeMonitoring $false
-          $ex = 'C:\', 'D:\'
-          Remove-MpPreference -ExclusionPath $ex -ErrorAction SilentlyContinue
+          Remove-MpPreference -ExclusionPath 'C:\', 'D:\' -ErrorAction SilentlyContinue
           $variants = 'a0,a0w'
-          if (Test-Path crates/gitc/Cargo.toml) { $variants += ',b' }
-          target/release/gitd-bench --repo .scratch/cargo --out out/defender-on --variants $variants
+          if ($env:GITD_BENCH_GITC) { $variants += ',b' }
+          $env:GITD_SOCKET = '\\.\pipe\gitd-bench-defender'
+          target/release/gitd-bench --repo .scratch/cargo --out out/defender-on --variants $variants --proc-counts out/proc-counts.json
+          if ($LASTEXITCODE) { throw "gitd-bench exit $LASTEXITCODE" }
           "## windows: Defender re-enabled`n" >> $env:GITHUB_STEP_SUMMARY
           Get-Content out/defender-on/summary.md >> $env:GITHUB_STEP_SUMMARY
 
