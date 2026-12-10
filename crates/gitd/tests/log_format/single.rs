@@ -28,6 +28,23 @@ fn ordered_pairs_on_a_named_merge() {
             }
         }
     }
+    // Fixed xorshift32 seed. Exercise longer runs and repeated fields as
+    // well as every ordered pair above; the format is the failure label.
+    let mut seed = 0x1190_abcd_u32;
+    let mut next = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        seed
+    };
+    for _ in 0..64 {
+        let len = 1 + next() % 24;
+        let mut format = String::new();
+        for _ in 0..len {
+            format.push_str(atoms[(next() % 4) as usize]);
+        }
+        assert!(worker.check(&format, &call(&format, "topic")), "{format}");
+    }
     assert!(worker.git(&["pack-refs", "--all"], None).status.success());
     assert!(worker.check("packed", &call("%H%x00%s%x00%P", "refs/heads/topic")));
     worker.set_ref("refs/tags/topic", &other);
