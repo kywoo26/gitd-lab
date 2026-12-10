@@ -1,0 +1,530 @@
+//! The `log` template form against git, generated: commits written byte
+//! by byte (idents, messages, encodings, parents), mailmaps, refs and HEAD
+//! combined, and for each the form sent to `gitd --stdio`. A fallback is
+//! always right; an in-process answer must be git's stdout, stderr and
+//! exit code. Plain cases must be answered in-process.
+
+#![expect(clippy::unwrap_used, reason = "test helpers fail by panicking")]
+
+use std::collections::BTreeMap;
+use std::ffi::OsString;
+use std::io::{BufReader, Write as _};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Output, Stdio};
+
+use gitd_proto::env::{self, Env};
+use gitd_proto::frame::{Frame, Route, Stream, read_frame};
+use gitd_proto::request::Request;
+
+const FORMAT: &str = "--format=%H%n%aN%n%aE%n%at%n%ct%n%P%n%D%n%B";
+const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+const AUTHOR: &[u8] = b"A U Thor <author@x> 1700000000 +0900";
+
+/// The call VS Code makes, for two commits: the case's and its parent.
+fn vscode(count: &str) -> Vec<String> {
+    let argv = [
+        "-c",
+        "i18n.logOutputEncoding=UTF-8",
+        "log",
+        "-n",
+        count,
+        FORMAT,
+        "-z",
+    ];
+    argv.iter().map(|&arg| arg.to_owned()).collect()
+}
+
+/// `author` lines after `author `.
+#[rustfmt::skip]
+const IDENTS: &[&[u8]] = &[
+    AUTHOR, b"Commit Name <commit@d> 1 +0000", b"commit name <COMMIT@D> 1 +0000",
+    b"Other <commit@d> 1 +0000", b"Spaced   Name  \t<spaced@x> 1 +0000", b" Lead <lead@x> 1 +0000",
+    b"<noname@x> 1 +0000", b"Empty <> 1 +0000", b"Weird <w@x> y> 0001 -0000",
+    b"\xc3\x9cn\xc3\xaf <\xc3\xbc@x> 1 +0000", b"Lat\xe9 <latin@x> 1 +0000", b"Two <a@x> <b@x> 1 +0000",
+    b"NoZone <nz@x> 1", b"NoDate <nd@x>", b"Broken w@x> 1 +0000", b"Late <l@x> 1 x",
+];
+
+/// `.mailmap` contents.
+#[rustfmt::skip]
+const MAILMAPS: &[&[u8]] = &[
+    b"Proper Name <commit@d>\n", b"<proper@d> <commit@d>\n", b"Proper Name <proper@d> <commit@d>\n",
+    b"Proper Name <proper@d> Commit Name <commit@d>\n",
+    b"Proper Name <proper@d> Commit Name <commit@d>\nSimple <simple@d> <commit@d>\n",
+    b"# comment\n\nP <p@x> <spaced@x>\nE <e@x> <>\nN <n@x> <noname@x>\n \xc3\x9c <u@x> <\xc3\xbc@x>\n",
+    b"A <a@x>\r\nB <b@x> <lead@x>\r\nC <c@x> <W@X>", b"<a@x> # not <b@x>\n", b"Bad <>\nNo email\n",
+    b"Proper <proper@d> <author@x>\nOther <other@d> <AUTHOR@X>\n",
+    b"P1 <p1@d> Commit Name <commit@d>\nP2 <p2@d> commit name <COMMIT@D>\n",
+];
+
+#[rustfmt::skip]
+const MESSAGES: &[&[u8]] = &[
+    b"", b"subject", b"subject\n", b"subject\n\nbody\n\n", b"\n\nx", b"\xff\xfe broken\n",
+    b"crlf\r\n\r\nbody\r\n", b"\xed\x95\x9c\xea\xb8\x80\n", b"nul\0x\n", b"tab\tand %H\n",
+];
+
+const ENCODINGS: &[Option<&str>] = &[
+    None,
+    Some("UTF-8"),
+    Some("utf8"),
+    Some("ISO-8859-1"),
+    Some("bogus"),
+];
+
+fn environment(dir: &Path) -> BTreeMap<OsString, OsString> {
+    let mut vars: BTreeMap<OsString, OsString> = std::env::vars_os()
+        .filter(|(name, _)| {
+            let name = name.to_string_lossy().to_ascii_uppercase();
+            !name.starts_with("GIT_") && name != "XDG_CONFIG_HOME"
+        })
+        .collect();
+    vars.insert("HOME".into(), dir.join("home").into());
+    vars.insert("GIT_CONFIG_NOSYSTEM".into(), "1".into());
+    vars.insert("LC_ALL".into(), "C".into());
+    vars
+}
+
+struct Worker {
+    _dir: tempfile::TempDir,
+    repo: PathBuf,
+    git_dir: PathBuf,
+    config: Vec<u8>,
+    base: String,
+    vars: BTreeMap<OsString, OsString>,
+    env: Env,
+    daemon: Child,
+    input: ChildStdin,
+    output: BufReader<ChildStdout>,
+    native: usize,
+    wrong: Vec<String>,
+}
+
+impl Worker {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path().join("repo");
+        std::fs::create_dir_all(&repo).unwrap();
+        std::fs::create_dir_all(dir.path().join("home")).unwrap();
+        let vars = environment(dir.path());
+        let env = env::compared(vars.clone()).unwrap();
+        let mut daemon = Command::new(env!("CARGO_BIN_EXE_gitd"))
+            .arg("--stdio")
+            .current_dir(dir.path())
+            .env_clear()
+            .envs(&vars)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let input = daemon.stdin.take().unwrap();
+        let output = BufReader::new(daemon.stdout.take().unwrap());
+        let git_dir = repo.join(".git");
+        let mut worker = Self {
+            _dir: dir,
+            repo,
+            git_dir,
+            config: Vec::new(),
+            base: String::new(),
+            vars,
+            env,
+            daemon,
+            input,
+            output,
+            native: 0,
+            wrong: Vec::new(),
+        };
+        worker.git(&["init", "-q", "--initial-branch=main"], None);
+        worker.config = std::fs::read(worker.git_dir.join("config")).unwrap();
+        worker.base = worker.commit(AUTHOR, b"", b"base\n", &[]);
+        worker
+    }
+
+    fn git(&self, args: &[&str], stdin: Option<&[u8]>) -> Output {
+        let mut git = Command::new("git");
+        git.args(args)
+            .current_dir(&self.repo)
+            .env_clear()
+            .envs(&self.vars)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let mut child = git.spawn().unwrap();
+        let mut input = child.stdin.take().unwrap();
+        input.write_all(stdin.unwrap_or_default()).unwrap();
+        drop(input);
+        child.wait_with_output().unwrap()
+    }
+
+    fn object(&self, kind: &str, raw: &[u8]) -> String {
+        let args = ["hash-object", "-t", kind, "-w", "--stdin", "--literally"];
+        let done = self.git(&args, Some(raw));
+        assert!(done.status.success(), "{done:?}");
+        String::from_utf8(done.stdout).unwrap().trim().to_owned()
+    }
+
+    fn commit(&self, author: &[u8], headers: &[u8], message: &[u8], parents: &[&str]) -> String {
+        let mut raw = format!("tree {EMPTY_TREE}\n").into_bytes();
+        for parent in parents {
+            raw.extend_from_slice(format!("parent {parent}\n").as_bytes());
+        }
+        raw.extend_from_slice(b"author ");
+        raw.extend_from_slice(author);
+        raw.extend_from_slice(b"\ncommitter C O Mitter <c@x> 1700000001 +0000\n");
+        raw.extend_from_slice(headers);
+        raw.push(b'\n');
+        raw.extend_from_slice(message);
+        self.object("commit", &raw)
+    }
+
+    fn tag(&self, name: &str, target: &str, kind: &str) -> String {
+        let raw =
+            format!("object {target}\ntype {kind}\ntag {name}\ntagger T <t@x> 1 +0000\n\nt\n");
+        self.object("tag", raw.as_bytes())
+    }
+
+    /// Every ref, the mailmap and the configuration as they were; `main` at
+    /// `head` with HEAD on it.
+    fn reset(&self, head: &str) {
+        let refs = self.git_dir.join("refs");
+        let _ = std::fs::remove_dir_all(&refs);
+        let _ = std::fs::remove_file(self.git_dir.join("packed-refs"));
+        let mailmap = self.repo.join(".mailmap");
+        let _ = std::fs::remove_file(&mailmap).or_else(|_| std::fs::remove_dir_all(&mailmap));
+        std::fs::write(self.git_dir.join("config"), &self.config).unwrap();
+        self.set_ref("refs/heads/main", head);
+        self.set_ref("HEAD", "ref: refs/heads/main");
+    }
+
+    /// Writes a loose ref: an id, or `ref: <name>`.
+    fn set_ref(&self, name: &str, target: &str) {
+        let path = self.git_dir.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, format!("{target}\n")).unwrap();
+    }
+
+    fn ask(&mut self, argv: &[String]) -> Option<Output> {
+        let request = Request {
+            cwd: self.repo.to_str().unwrap().to_owned(),
+            argv: argv.to_vec(),
+            env: Some(self.env.clone()),
+        };
+        self.input.write_all(request.to_line().as_bytes()).unwrap();
+        self.input.flush().unwrap();
+        let mut stdout = Vec::new();
+        loop {
+            match read_frame(&mut self.output).unwrap() {
+                Frame::Data(Stream::Stdout, bytes) => stdout.extend_from_slice(&bytes),
+                Frame::Fallback => return None,
+                Frame::Exit { code, route } => {
+                    assert_eq!(route, Route::Native);
+                    assert_eq!(code, 0);
+                    return Some(Output {
+                        status: success(),
+                        stdout,
+                        stderr: Vec::new(),
+                    });
+                }
+                other => unreachable!("{other:?}"),
+            }
+        }
+    }
+
+    /// Runs `argv` both ways. Returns whether the daemon answered.
+    fn check(&mut self, case: &str, argv: &[String]) -> bool {
+        let Some(native) = self.ask(argv) else {
+            return false;
+        };
+        self.native += 1;
+        let words: Vec<&str> = argv.iter().map(String::as_str).collect();
+        let git = self.git(&words, None);
+        if (&git.status, &git.stdout, &git.stderr)
+            != (&native.status, &native.stdout, &native.stderr)
+        {
+            let lossy = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+            self.wrong.push(format!(
+                "{case} {argv:?}:\n git    {:?} {:?} {:?}\n daemon {:?}",
+                git.status,
+                lossy(&git.stdout),
+                lossy(&git.stderr),
+                lossy(&native.stdout),
+            ));
+        }
+        true
+    }
+
+    fn report(&self) {
+        assert!(
+            self.wrong.is_empty(),
+            "{} differ:\n{}",
+            self.wrong.len(),
+            self.wrong.join("\n")
+        );
+    }
+}
+
+impl Drop for Worker {
+    fn drop(&mut self) {
+        let _ = self.daemon.kill();
+        let _ = self.daemon.wait();
+    }
+}
+
+#[cfg(unix)]
+fn success() -> std::process::ExitStatus {
+    std::os::unix::process::ExitStatusExt::from_raw(0)
+}
+
+#[cfg(windows)]
+fn success() -> std::process::ExitStatus {
+    std::os::windows::process::ExitStatusExt::from_raw(0)
+}
+
+fn lossy(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+#[test]
+fn idents_under_every_mailmap() {
+    let mut worker = Worker::new();
+    let argv = vscode("2");
+    for author in IDENTS {
+        let base = worker.base.clone();
+        let commit = worker.commit(author, b"", b"m\n", &[&base]);
+        worker.reset(&commit);
+        let plain = *author == AUTHOR;
+        let native = worker.check(&format!("author {}", lossy(author)), &argv);
+        assert!(native || !plain, "a plain commit fell back");
+        for mailmap in MAILMAPS {
+            worker.reset(&commit);
+            std::fs::write(worker.repo.join(".mailmap"), mailmap).unwrap();
+            let case = format!("author {} mailmap {}", lossy(author), lossy(mailmap));
+            let native = worker.check(&case, &argv);
+            assert!(native || !plain, "{case}: fell back");
+        }
+    }
+    worker.report();
+}
+
+#[test]
+fn mailmaps_git_reads_otherwise_fall_back() {
+    let mut worker = Worker::new();
+    let argv = vscode("1");
+    let base = worker.base.clone();
+    let mailmap = worker.repo.join(".mailmap");
+    let long = format!("{} <author@x>\n", "x".repeat(1100));
+    worker.reset(&base);
+    std::fs::write(&mailmap, long).unwrap();
+    assert!(!worker.check("long line", &argv));
+    worker.reset(&base);
+    std::fs::create_dir(&mailmap).unwrap();
+    assert!(!worker.check("directory", &argv));
+    worker.reset(&base);
+    worker.git(&["config", "mailmap.file", "/nowhere"], None);
+    assert!(!worker.check("mailmap.file", &argv));
+    #[cfg(unix)]
+    {
+        worker.reset(&base);
+        let target = worker.repo.join("map");
+        std::fs::write(&target, "P <p@x> <author@x>\n").unwrap();
+        std::os::unix::fs::symlink(&target, &mailmap).unwrap();
+        assert!(!worker.check("symbolic link", &argv));
+        std::fs::remove_file(target).unwrap();
+    }
+    // Without the configuration `%aN` does not read, it is answered.
+    worker.reset(&base);
+    worker.git(&["config", "log.mailmap", "false"], None);
+    assert!(worker.check("log.mailmap", &argv));
+    worker.report();
+}
+
+#[test]
+fn messages_in_every_encoding() {
+    let mut worker = Worker::new();
+    let argv = vscode("2");
+    for message in MESSAGES {
+        for encoding in ENCODINGS {
+            let headers = encoding.map_or(String::new(), |name| format!("encoding {name}\n"));
+            let base = worker.base.clone();
+            let commit = worker.commit(AUTHOR, headers.as_bytes(), message, &[&base]);
+            worker.reset(&commit);
+            let case = format!("message {:?} encoding {encoding:?}", lossy(message));
+            let native = worker.check(&case, &argv);
+            let plain = *message == b"subject\n" && encoding.is_none();
+            assert!(native || !plain, "{case}: fell back");
+        }
+    }
+    // A header without the empty line after it, and a second author.
+    for raw in [
+        format!("tree {EMPTY_TREE}\nauthor A <a> 1 +0000\ncommitter C <c> 1 +0000\n"),
+        format!("tree {EMPTY_TREE}\nauthor A <a> 1 +0000\ncommitter C <c> 1 +0000"),
+        format!(
+            "tree {EMPTY_TREE}\nauthor A <a> 1 +0000\ncommitter C <c> 1 +0000\nauthor B <b> 2 +0000\n\nm\n"
+        ),
+    ] {
+        let commit = worker.object("commit", raw.as_bytes());
+        worker.reset(&commit);
+        worker.check(&format!("raw {raw:?}"), &argv);
+    }
+    worker.report();
+}
+
+/// Refs that may point at the commit, each in turn on or off.
+const REFS: [&str; 8] = [
+    "refs/heads/feature",
+    "refs/tags/v1",
+    "refs/tags/v2",
+    "refs/tags/v3",
+    "refs/remotes/origin/main",
+    "refs/remotes/origin/HEAD",
+    "refs/stash",
+    "refs/notes/commits",
+];
+
+#[test]
+fn every_combination_of_refs_and_head() {
+    let mut worker = Worker::new();
+    let argv = vscode("2");
+    let base = worker.base.clone();
+    let commit = worker.commit(AUTHOR, b"", b"tip\n", &[&base]);
+    let annotated = worker.tag("v2", &commit, "commit");
+    let inner = worker.tag("inner", &commit, "commit");
+    let nested = worker.tag("v3", &inner, "tag");
+    for set in 0..1_u32 << REFS.len() {
+        for detached in [false, true] {
+            worker.reset(&commit);
+            worker.set_ref("refs/heads/old", &base);
+            worker.set_ref("refs/tags/base", &base);
+            let mut names = Vec::new();
+            for (bit, name) in REFS.iter().enumerate() {
+                if set & (1 << bit) == 0 {
+                    continue;
+                }
+                let target = match *name {
+                    "refs/tags/v2" => annotated.clone(),
+                    "refs/tags/v3" => nested.clone(),
+                    "refs/remotes/origin/HEAD" => "ref: refs/remotes/origin/main".to_owned(),
+                    _ => commit.clone(),
+                };
+                worker.set_ref(name, &target);
+                names.push(*name);
+            }
+            if detached {
+                worker.set_ref("HEAD", &commit);
+            }
+            let case = format!("refs {names:?} detached {detached}");
+            // A dangling origin/HEAD falls back.
+            let dangling = names.contains(&"refs/remotes/origin/HEAD")
+                && !names.contains(&"refs/remotes/origin/main");
+            let native = worker.check(&case, &argv);
+            assert!(native || dangling, "{case}: fell back");
+        }
+    }
+    worker.report();
+}
+
+#[test]
+fn decoration_settings_and_odd_refs() {
+    let mut worker = Worker::new();
+    let argv = vscode("2");
+    let base = worker.base.clone();
+    let commit = worker.commit(AUTHOR, b"", "tip \u{e9}\n".as_bytes(), &[&base]);
+    let settings: &[(&str, &str)] = &[
+        ("log.excludeDecoration", "refs/tags"),
+        ("log.decorate", "full"),
+        ("log.decorate", "short"),
+        ("log.initialDecorationSet", "all"),
+        ("log.showSignature", "false"),
+        ("i18n.logOutputEncoding", "ISO-8859-1"),
+        ("i18n.commitEncoding", "ISO-8859-1"),
+        ("core.abbrev", "12"),
+    ];
+    for (key, value) in settings {
+        worker.reset(&commit);
+        worker.set_ref("refs/tags/v1", &commit);
+        worker.git(&["config", key, value], None);
+        worker.check(&format!("{key}={value}"), &argv);
+        // Without `-c`, the configured encoding is the output's.
+        worker.check(&format!("{key}={value} without -c"), &argv[2..]);
+    }
+    let odd: &[(&str, &str)] = &[
+        ("refs/stash/x", "commit"),
+        ("refs/heads/refs/tags/x", "commit"),
+        (
+            "refs/tags/missing",
+            "1111111111111111111111111111111111111111",
+        ),
+        ("refs/heads/garbage", "garbage"),
+        ("refs/heads/link", "ref: refs/heads/main"),
+        ("refs/prefetch/remotes/origin/main", "commit"),
+    ];
+    for (name, target) in odd {
+        worker.reset(&commit);
+        let target = if *target == "commit" {
+            commit.as_str()
+        } else {
+            target
+        };
+        worker.set_ref(name, target);
+        worker.check(&format!("ref {name}"), &argv);
+    }
+    // A branch at a tag object decorates the commit as a tag.
+    worker.reset(&commit);
+    let tag = worker.tag("v1", &commit, "commit");
+    worker.set_ref("refs/heads/tagged", &tag);
+    assert!(worker.check("branch at a tag", &argv));
+    // HEAD on a branch through another symbolic ref.
+    worker.reset(&commit);
+    worker.set_ref("refs/heads/link", "ref: refs/heads/main");
+    worker.set_ref("HEAD", "ref: refs/heads/link");
+    worker.check("HEAD through a symbolic ref", &argv);
+    // A tag of a tree, and refs in packed-refs.
+    worker.reset(&commit);
+    let tree_tag = worker.tag("t", EMPTY_TREE, "tree");
+    worker.set_ref("refs/tags/tree", &tree_tag);
+    worker.set_ref("refs/tags/v1", &commit);
+    assert!(worker.check("tag of a tree", &argv));
+    worker.git(&["pack-refs", "--all"], None);
+    assert!(worker.check("packed refs", &argv));
+    worker.report();
+}
+
+#[test]
+fn merges_and_every_shape_of_output() {
+    let mut worker = Worker::new();
+    let base = worker.base.clone();
+    let one = worker.commit(AUTHOR, b"", b"one\n", &[&base]);
+    let two = worker.commit(AUTHOR, b"", b"two", &[&base]);
+    let merge = worker.commit(AUTHOR, b"", b"merge\n", &[&one, &two]);
+    let octopus = worker.commit(AUTHOR, b"", b"", &[&merge, &one, &two]);
+    let root = worker.commit(AUTHOR, b"", b"root\n", &[]);
+    let tip = worker.commit(AUTHOR, b"", b"tip\n", &[&octopus, &root]);
+    worker.reset(&tip);
+    worker.set_ref("refs/tags/v1", &merge);
+    let templates = [
+        FORMAT,
+        "--format=tformat:%H%n%aN%n%aE%n%at%n%ct%n%P%n%D%n%B",
+        "--format=format:%H%n%aN%n%aE%n%at%n%ct%n%P%n%D%n%B",
+        "--pretty=%B",
+        "--format=%P",
+        "--format=[%D]%%%n",
+        "--format=%aN <%aE> %at %ct",
+    ];
+    for template in templates {
+        for count in ["0", "1", "3", "10"] {
+            for (c, z) in [(true, true), (true, false), (false, true), (false, false)] {
+                let mut argv: Vec<String> = Vec::new();
+                if c {
+                    argv.extend(["-c".into(), "i18n.logOutputEncoding=UTF-8".into()]);
+                }
+                argv.extend(["log".into(), "-n".into(), count.into(), template.into()]);
+                if z {
+                    argv.push("-z".into());
+                }
+                assert!(
+                    worker.check(&format!("{template} {count}"), &argv),
+                    "{argv:?}"
+                );
+            }
+        }
+    }
+    worker.report();
+}
