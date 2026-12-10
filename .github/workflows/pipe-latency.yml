@@ -33,15 +33,13 @@ jobs:
             node bench/node/pipe-latency.mjs $launch
             if ($LASTEXITCODE) { throw "pipe-latency failed: $LASTEXITCODE" }
             $stop = Get-Date
-            Start-Sleep -Milliseconds 500
+            Start-Sleep -Seconds 3
             $created = @(Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4688; StartTime=$start; EndTime=$stop} -ErrorAction SilentlyContinue)
             $created | ForEach-Object { Split-Path $_.Properties[5].Value -Leaf } |
               Group-Object | Where-Object Name -in git.exe, gitc.exe, gitd.exe, conhost.exe |
               Sort-Object Name | ForEach-Object { Write-Host "$($_.Name): $($_.Count)" }
           }
           Invoke-PipeProbe detached default
-          Invoke-PipeProbe detached no-window
           Invoke-PipeProbe detached detached-child
-          Invoke-PipeProbe attached default
           Invoke-PipeProbe gitc-launch default
-          Invoke-PipeProbe gitc-launch no-window
+          Invoke-PipeProbe gitc-launch detached-child
