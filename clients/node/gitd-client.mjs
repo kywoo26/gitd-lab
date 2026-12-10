@@ -37,9 +37,9 @@ export function compared(env) {
 }
 
 // close() releases idle connections and lets already queued exchanges finish.
-// A subsequent run can open a fresh pool.
+// A subsequent run can open fresh connections.
 export function createClient({ env = process.env, git = 'git', gitd = env.GITD_EXE,
-  connect = connectSocket, maxConnections = 2 } = {}) {
+  connect = connectSocket, maxConnections = 4 } = {}) {
   if (!Number.isSafeInteger(maxConnections) || maxConnections < 1) {
     throw new RangeError('maxConnections must be a positive integer');
   }
