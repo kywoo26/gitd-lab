@@ -16,7 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 3
+          fetch-depth: 4
       - uses: ./.github/actions/setup
         with:
           target-sha: d3fb0863100f26c643d2cc19b3ad8db84c66a7e8
@@ -24,12 +24,18 @@ jobs:
         shell: bash
         run: |
           mkdir -p .scratch/old
-          git archive HEAD~2 clients/node bench/node | tar -x -C .scratch/old
+          git archive HEAD~3 clients/node bench/node | tar -x -C .scratch/old
+          node --input-type=module - <<'EOF'
+          import { readFileSync, writeFileSync } from 'node:fs';
+          const calls = JSON.parse(readFileSync('bench/node/calls-agent-loop.json', 'utf8'));
+          const mixed = calls.flatMap((call, i) => i % 12 === 11 ? [call, ['rev-parse', '--show-prefix']] : [call]);
+          writeFileSync('out/mixed-calls.json', JSON.stringify(mixed, null, 2));
+          EOF
       - name: Node helper replay sweep
         shell: pwsh
         run: |
           $env:PATH = "$(Split-Path $env:GITD_BENCH_GIT);$env:PATH"
-          $replay = @('--repo', '.scratch/cargo', '--calls', 'bench/node/calls-agent-loop.json',
+          $replay = @('--repo', '.scratch/cargo', '--calls', 'out/mixed-calls.json',
             '--gitd', "$PWD\target\release\gitd.exe", '--git', $env:GITD_BENCH_GIT, '--sessions', '3')
           "git $(git --version), node $(node --version)" | Set-Content out/versions.txt
           foreach ($n in 1, 4, 8) {
@@ -59,7 +65,7 @@ jobs:
           const windows = process.platform === 'win32';
           const gitd = resolve('target/release', windows ? 'gitd.exe' : 'gitd');
           const cwd = resolve('.scratch/cargo');
-          const argv = JSON.parse(await readFile('bench/node/calls-agent-loop.json', 'utf8'));
+          const argv = JSON.parse(await readFile('out/mixed-calls.json', 'utf8'));
           const env = { ...process.env, GIT_OPTIONAL_LOCKS: '0' };
           async function sample(measuredEnv) {
             let child, closed;

@@ -2,7 +2,7 @@ import { responseReader } from './frames.mjs';
 
 export function connectionPool(connect, maxConnections) {
   const idle = [], waiting = [];
-  let size = 0, closed = false;
+  let size = 0, generation = 0;
 
   function disconnect(slot) {
     slot.connection?.close();
@@ -10,12 +10,14 @@ export function connectionPool(connect, maxConnections) {
   }
 
   return {
+    get generation() { return generation; },
     close() {
-      closed = true;
+      generation++;
+      size -= idle.length;
       for (const slot of idle.splice(0)) disconnect(slot);
     },
-    async request(request) {
-      if (closed) return;
+    async request(request, requestedGeneration) {
+      if (requestedGeneration !== generation) return;
       let slot = idle.pop();
       if (!slot) {
         if (size < maxConnections) {
@@ -42,12 +44,11 @@ export function connectionPool(connect, maxConnections) {
         disconnect(slot);
         return { fallback: true };
       } finally {
+        if (requestedGeneration !== generation) disconnect(slot);
         const next = waiting.shift();
         if (next) next(slot);
-        else if (closed || !slot.connection) {
-          disconnect(slot);
-          size--;
-        } else idle.push(slot);
+        else if (slot.connection) idle.push(slot);
+        else size--;
       }
     },
   };

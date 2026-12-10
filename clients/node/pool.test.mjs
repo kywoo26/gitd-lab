@@ -12,25 +12,25 @@ test('overlapping stdio calls reuse bounded helpers and survive losing one', asy
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^git/i.test(name)));
   const gitd = resolve('target/debug', process.platform === 'win32' ? 'gitd.exe' : 'gitd');
   const children = [];
-  let firstHelper, victim;
+  let victim;
   const client = createClient({ env, gitd, maxConnections: 2, async connect(options) {
-    let child;
+    let child, closed;
     const connection = await connectStdio({ ...options, onLaunch(launched) {
       child = launched;
-      firstHelper ??= child;
-      children.push(once(child, 'close'));
+      closed = once(child, 'close');
+      children.push({ child, closed });
     } });
     return { ...connection, writable: { write(request, complete) {
       if (victim !== child) return connection.writable.write(request, complete);
       victim = undefined;
       // Kill the busy helper before it can deliver this request's response.
       child.kill();
-      children[0].then(() => connection.writable.write(request, complete));
+      closed.then(() => connection.writable.write(request, complete));
     } } };
   } });
   t.after(async () => {
     client.close();
-    await Promise.all(children);
+    await Promise.all(children.map(({ closed }) => closed));
     await rm(cwd, { recursive: true, force: true });
   });
   const init = args => runGit(args, { cwd, env });
@@ -56,10 +56,14 @@ test('overlapping stdio calls reuse bounded helpers and survive losing one', asy
   assert.deepEqual(await burst(), native);
   assert.equal(children.length, 2);
   // Arm the first helper for its next write, while the other stays available.
-  victim = firstHelper;
+  victim = children[0].child;
   const routes = await burst();
   assert.equal(routes.filter(route => route === 'fallback').length, 1);
   assert.equal(routes.filter(route => route === 'native').length, commands.length - 1);
   assert.deepEqual(await burst(), native);
   assert.equal(children.length, 3);
+  client.close();
+  await Promise.all(children.map(({ closed }) => closed));
+  assert.equal((await run(commands[0])).route, 'native');
+  assert.equal(children.length, 4);
 });

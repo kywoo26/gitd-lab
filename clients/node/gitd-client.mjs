@@ -43,13 +43,9 @@ export function createClient({ env = process.env, git = 'git', gitd = env.GITD_E
   if (!Number.isSafeInteger(maxConnections) || maxConnections < 1) {
     throw new RangeError('maxConnections must be a positive integer');
   }
-  const makePool = () => connectionPool(() => connect({ env, gitd }), maxConnections);
-  let pool = makePool();
-  return { close() {
-    pool.close();
-    pool = makePool();
-  }, async run(argv, { cwd = process.cwd(), input } = {}) {
-    const connections = pool;
+  const pool = connectionPool(() => connect({ env, gitd }), maxConnections);
+  return { close: pool.close, async run(argv, { cwd = process.cwd(), input } = {}) {
+    const generation = pool.generation;
     const fallback = async (daemon = false) => ({
       ...await runGit(argv, { cwd, env, git, input }), route: 'fallback', daemon,
     });
@@ -58,17 +54,17 @@ export function createClient({ env = process.env, git = 'git', gitd = env.GITD_E
         Object.entries(env).some(([k, v]) => k.toUpperCase() === 'GITD_DISABLE' && v === '1') ||
         Object.keys(env).some(k => repoEnv.test(k)) || input !== undefined ||
         argv.includes('--stdin') || ![cwd, ...argv].every(value => value.isWellFormed())) {
-      return await fallback();
+      return fallback();
     }
     const vars = compared(env);
     if (!Object.entries(vars).every(pair => pair.every(text => text.isWellFormed()))) {
-      return await fallback();
+      return fallback();
     }
     const dir = await directory(cwd);
-    if (dir === undefined) return await fallback();
+    if (dir === undefined) return fallback();
     const request = JSON.stringify({ v: 2, cwd: dir, argv, env: vars }) + '\n';
-    if (Buffer.byteLength(request) > MAX_BYTES) return await fallback();
-    const result = await connections.request(request);
+    if (Buffer.byteLength(request) > MAX_BYTES) return fallback();
+    const result = await pool.request(request, generation);
     return !result || result.fallback ? fallback(Boolean(result)) : result;
   } };
 }
