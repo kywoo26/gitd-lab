@@ -19,6 +19,8 @@ mod staged;
 mod untracked;
 mod v1;
 mod v2;
+#[cfg(windows)]
+mod windows_links;
 mod worktree;
 
 use std::path::Path;
