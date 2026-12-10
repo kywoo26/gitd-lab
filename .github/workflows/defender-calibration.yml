@@ -4,8 +4,6 @@ name: defender-calibration
 # Only Defender's own on/off and scan-level switches are changed; MAPS, sample submission, BAFS and ASR are never set.
 on:
   workflow_dispatch:
-  push:
-    branches: [39-defender-calibration]
 
 permissions:
   contents: read
