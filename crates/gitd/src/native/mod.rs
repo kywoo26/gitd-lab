@@ -15,6 +15,7 @@ pub(crate) mod config;
 mod config_files;
 mod environment;
 mod gitdir;
+mod history;
 mod local_ref;
 mod loose_commit;
 mod mailmap_files;

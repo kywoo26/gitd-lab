@@ -12,7 +12,6 @@
 
 mod branch;
 pub(super) mod collect;
-mod distance;
 mod lines;
 pub(super) mod rules;
 pub(super) mod staged;
