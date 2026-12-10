@@ -4,6 +4,8 @@
 //! the daemon's own answer is either the native one with git's exact bytes
 //! or a fallback, as the table expects. To cover a case, add a line.
 
+#[path = "common/commit_graph.rs"]
+mod commit_graph;
 mod common;
 #[path = "common/for_each_ref.rs"]
 mod for_each_ref;

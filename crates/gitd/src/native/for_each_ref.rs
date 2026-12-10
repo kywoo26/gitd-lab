@@ -68,6 +68,9 @@ pub(super) fn answer(form: &ForEachRef, repo: &Repository) -> Option<Vec<u8>> {
         .map(|name| Some((name.as_str(), resolve(&refs, name)?)))
         .collect::<Option<_>>()?;
     let tracking = form.atoms.contains(&Atom::Track);
+    if form.atoms.contains(&Atom::PeeledObjectName) {
+        super::commit_graph::load(repo).ok()?;
+    }
     let ids = if tracking {
         upstream::check_remotes(repo)?;
         direct.iter().map(|(&name, &(id, _))| (name, id)).collect()

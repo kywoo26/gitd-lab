@@ -26,6 +26,7 @@ pub(super) fn answer(log: &Log, repo: &gix::Repository) -> Option<Vec<u8>> {
         return None;
     }
     let start = super::head(repo)?;
+    super::commit_graph::load(repo).ok()?;
     let max_count = usize::try_from(log.max_count).ok()?;
     let ids = walk(start, max_count, |id| {
         let object = repo.try_find_object(*id).ok()??;
