@@ -489,6 +489,18 @@ mod conditions {
         Probe::new(&harness).expect(&["cat-file", "-s", "HEAD:tracked.txt"], expect);
     }
 
+    /// `cat-file` reads the diff drivers' keys as the configuration is
+    /// read: a value git rejects costs it its answer, and not the forms
+    /// that do not read it.
+    #[test]
+    fn a_diff_driver_key_costs_only_cat_file() {
+        let harness = Harness::new(Fixture::Clean);
+        git(&harness.repo, &["config", "diff.x.binary", "bogus"]);
+        let mut probe = Probe::new(&harness);
+        probe.expect(&["cat-file", "-s", "HEAD:tracked.txt"], Fallback);
+        probe.expect(&["rev-parse", "HEAD"], Native);
+    }
+
     #[test]
     fn the_object_database_is_read_as_git_reads_it() {
         run("nothing", |_| {}, Native);
