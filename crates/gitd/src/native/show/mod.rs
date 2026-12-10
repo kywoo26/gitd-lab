@@ -21,7 +21,6 @@ use std::io::ErrorKind;
 use std::path::Path;
 
 use gitd_proto::form::Show;
-use gix::bstr::ByteSlice as _;
 use gix::object::Kind;
 
 /// The largest blob answered. A larger one is read from the object
@@ -58,13 +57,14 @@ pub(super) fn answer(show: &Show, repo: &gix::Repository, cwd: &Path) -> Option<
     if super::mailmap_files::on(repo) {
         super::mailmap_files::opens(repo)?;
     }
-    // Parsing HEAD can warn about grafts or die on a malformed shallow file,
-    // even when showing a blob.
-    if repo.common_dir().join("info/grafts").try_exists().ok()? {
-        return None;
+    // Git registers shallow IDs as commits, which can affect blob lookup.
+    // Grafts can also change resolution and emit diagnostics.
+    for name in ["shallow", "info/grafts"] {
+        match repo.common_dir().join(name).symlink_metadata() {
+            Err(err) if err.kind() == ErrorKind::NotFound => {}
+            _ => return None,
+        }
     }
-    quiet_shallow(repo)?;
-    // Parsing HEAD also opens the commit-graph and reports read errors.
     super::commit_graph::load(repo).ok()?;
     // git dies on an argument that is also the name of a file. On Windows a
     // name with a colon is not one (a path with a slash after it is not even
@@ -87,18 +87,6 @@ pub(super) fn answer(show: &Show, repo: &gix::Repository, cwd: &Path) -> Option<
     let blob = repo.find_object(id).ok()?.detach();
     let hash = gix::objs::compute_hash(repo.object_hash(), Kind::Blob, &blob.data).ok()?;
     (hash == id).then_some(blob.data)
-}
-
-fn quiet_shallow(repo: &gix::Repository) -> Option<()> {
-    // Use Git's path. gix allows a separate path via its own configuration.
-    let path = repo.common_dir().join("shallow");
-    match path.symlink_metadata() {
-        Err(err) if err.kind() == ErrorKind::NotFound => Some(()),
-        Ok(meta) if meta.is_file() => std::fs::read(path).ok()?.lines()
-            .all(|line| line.len() == 40 && line.iter().all(u8::is_ascii_hexdigit))
-            .then_some(()),
-        _ => None,
-    }
 }
 
 /// The diff drivers with a `textconv`. With `show --textconv` git runs it

@@ -138,7 +138,11 @@ fn seeded_object_fragments_match_git() {
 }
 
 #[test]
-fn show_preserves_shallow_and_graft_diagnostics() {
+fn show_leaves_shallow_and_graft_resolution_to_git() {
+    // A fallback after any data frame is rejected by the client exchange.
+    let shallow = Harness::new(Fixture::Shallow);
+    shallow.assert(&["show", "HEAD:tracked.txt"], Fallback);
+
     for (file, valid, code, diagnostic) in [
         ("shallow", false, 128, "fatal: bad shallow line: bad"),
         ("info/grafts", true, 0, "info/grafts is deprecated"),

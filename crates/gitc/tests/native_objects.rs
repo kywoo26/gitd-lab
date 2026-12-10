@@ -1282,7 +1282,7 @@ mod show {
         (Fixture::Merges, Native),
         (Fixture::PackedRefs, Native),
         (Fixture::LinkedWorktree, Native),
-        (Fixture::Shallow, Native),
+        (Fixture::Shallow, Fallback),
         // HEAD has no commit.
         (Fixture::Unborn, Fallback),
         // gix cannot read reftable.
