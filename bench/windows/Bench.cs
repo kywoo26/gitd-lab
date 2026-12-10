@@ -35,7 +35,8 @@ public static class Bench
             foreach (var kv in env)
             {
                 int i = kv.IndexOf('=');
-                psi.Environment[kv.Substring(0, i)] = kv.Substring(i + 1);
+                if (i < 0) psi.Environment.Remove(kv); // "NAME" alone unsets it
+                else psi.Environment[kv.Substring(0, i)] = kv.Substring(i + 1);
             }
         long t0 = Stopwatch.GetTimestamp();
         using (var p = Process.Start(psi))

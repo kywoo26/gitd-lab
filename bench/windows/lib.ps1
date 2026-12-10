@@ -96,8 +96,8 @@ function Set-Level([string]$name) {
   for ($i = 0; $i -lt 10 -and -not $ok; $i++) {
     Start-Sleep -Milliseconds 500
     $st = Get-MpComputerStatus
-    $ok = ($st.RealTimeProtectionEnabled -eq -not $l.rtm) -and
-      ((-not $l.rtm) -eq $true -and $st.BehaviorMonitorEnabled -eq -not $l.bm -or $l.rtm)
+    $ok = ($st.RealTimeProtectionEnabled -eq (-not $l.rtm))
+    if ($ok -and -not $l.rtm) { $ok = ($st.BehaviorMonitorEnabled -eq (-not $l.bm)) }
   }
   if (-not $ok) { Write-Host "::warning::level $name not verified" }
   Start-Sleep -Seconds 1
@@ -133,3 +133,50 @@ function Get-MsMpEngCpu {
   $p = Get-CimInstance Win32_Process -Filter "Name='MsMpEng.exe'"
   if ($p) { [int64]$p.KernelModeTime + [int64]$p.UserModeTime }
 }
+
+# --- helpers shared by the experiments ----------------------------------------
+function Get-RealGit {
+  $execPath = (git --exec-path).Trim()
+  [IO.Path]::GetFullPath((Join-Path $execPath '..\..\bin\git.exe'))
+}
+# Rotate a list by n so that conditions and variants do not always run in the same order.
+function Rotate($list, [int]$n) {
+  $a = @($list); if ($a.Count -le 1) { return $a }
+  $k = $n % $a.Count
+  @($a[$k..($a.Count - 1)]) + @($a[0..($k - 1)] | Where-Object { $k -gt 0 })
+}
+# Least squares y = a + b x. Returns a, b and the sample count.
+function Fit-Line([double[]]$x, [double[]]$y) {
+  $n = $x.Count
+  if ($n -lt 3) { return $null }
+  $mx = ($x | Measure-Object -Average).Average; $my = ($y | Measure-Object -Average).Average
+  $sxx = 0.0; $sxy = 0.0
+  for ($i = 0; $i -lt $n; $i++) { $sxx += ($x[$i] - $mx) * ($x[$i] - $mx); $sxy += ($x[$i] - $mx) * ($y[$i] - $my) }
+  if ($sxx -eq 0) { return $null }
+  $b = $sxy / $sxx
+  [ordered]@{ n = $n; intercept = [Math]::Round($my - $b * $mx, 4); slope = [Math]::Round($b, 6) }
+}
+# Group Get-MpPerformanceReport -Raw scans by image, reason, skip reason and extension.
+# Durations are 100 ns units in the report; the table is in ms.
+function Get-ScanSummary([string]$json, [string]$pathLike = '') {
+  $r = Get-Content $json -Raw | ConvertFrom-Json
+  $scans = @($r.TopScans)
+  $rows = $scans | Group-Object { "$($_.Image)|$($_.Reason)|$($_.SkipReason)|$([IO.Path]::GetExtension($_.Path))" } | ForEach-Object {
+    $d = @($_.Group | ForEach-Object { $_.Duration / 1e4 })
+    $f = $_.Name -split '\|'
+    [ordered]@{ image = $f[0]; reason = $f[1]; skip = $f[2]; ext = $f[3]; n = $d.Count
+      median_ms = [Math]::Round((Get-Median $d), 3); sum_ms = [Math]::Round(($d | Measure-Object -Sum).Sum, 2) }
+  } | Sort-Object { -$_.sum_ms }
+  $special = $null
+  if ($pathLike) {
+    $m = @($scans | Where-Object { $_.Path -like $pathLike })
+    $special = [ordered]@{ pattern = $pathLike; n = $m.Count
+      by_reason = @($m | Group-Object Reason | ForEach-Object { $d = @($_.Group | ForEach-Object { $_.Duration / 1e4 })
+        [ordered]@{ reason = $_.Name; n = $d.Count; median_ms = [Math]::Round((Get-Median $d), 3) } }) }
+  }
+  [ordered]@{ total_scans = $scans.Count; overview = $r.Overview; groups = @($rows | Select-Object -First 40); path_match = $special }
+}
+function Require-Level([string]$name) {
+  if (-not (Set-Level $name)) { $script:Unverified += $name }
+}
+$script:Unverified = @()
