@@ -10,7 +10,11 @@
 //! 3. output: per entry in the index, in its order, `<mode> <id> <stage>`, a
 //!    tab, the path as `core.quotePath` quotes it, and a newline.
 
+mod cache_tree;
+mod ewah;
+mod extensions;
 mod index;
+mod untracked;
 
 use std::path::Path;
 

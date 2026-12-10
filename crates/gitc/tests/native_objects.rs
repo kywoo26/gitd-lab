@@ -1636,6 +1636,244 @@ mod show {
     }
 }
 
+/// The extensions of an index, each as git reads it: a body git reads
+/// without a word is let through, and one it complains about is left to it.
+mod ls_files_extensions {
+    use super::*;
+    use sha1::{Digest as _, Sha1};
+
+    type Extension = ([u8; 4], Vec<u8>);
+
+    /// What an index is made of: the header and entries, and its
+    /// extensions in order (the last is `EOIE`).
+    struct Parts {
+        head: Vec<u8>,
+        extensions: Vec<Extension>,
+    }
+
+    fn be32(bytes: &[u8]) -> usize {
+        usize::try_from(u32::from_be_bytes(bytes[..4].try_into().unwrap())).unwrap()
+    }
+
+    /// Takes an index written with `EOIE`, which says where the extensions
+    /// begin, apart.
+    fn split(file: &[u8]) -> Parts {
+        let end = file.len() - 20;
+        let eoie = end - 32;
+        assert_eq!(&file[eoie..eoie + 4], b"EOIE", "an index without EOIE");
+        let mut at = be32(&file[eoie + 8..]);
+        let head = file[..at].to_vec();
+        let mut extensions = Vec::new();
+        while at < end {
+            let length = be32(&file[at + 4..]);
+            let signature: [u8; 4] = file[at..at + 4].try_into().unwrap();
+            extensions.push((signature, file[at + 8..at + 8 + length].to_vec()));
+            at += 8 + length;
+        }
+        Parts { head, extensions }
+    }
+
+    /// The file for these parts, its `EOIE` and checksum made right.
+    fn join(parts: &Parts, fix_eoie: bool) -> Vec<u8> {
+        let mut file = parts.head.clone();
+        let mut headers = Vec::new();
+        for (signature, body) in &parts.extensions {
+            let mut body = body.clone();
+            if fix_eoie && signature == b"EOIE" {
+                body = u32::try_from(parts.head.len())
+                    .unwrap()
+                    .to_be_bytes()
+                    .to_vec();
+                body.extend_from_slice(&Sha1::digest(&headers));
+            }
+            let length = u32::try_from(body.len()).unwrap().to_be_bytes();
+            headers.extend_from_slice(signature);
+            headers.extend_from_slice(&length);
+            file.extend_from_slice(signature);
+            file.extend_from_slice(&length);
+            file.extend_from_slice(&body);
+        }
+        let sum = Sha1::digest(&file);
+        file.extend_from_slice(&sum);
+        file
+    }
+
+    /// Each way to spoil one body, and the extension left out.
+    fn spoiled(body: &[u8]) -> Vec<(&'static str, Vec<u8>)> {
+        let mut changes = vec![
+            ("empty", Vec::new()),
+            ("one byte short", body[..body.len() - 1].to_vec()),
+            ("half", body[..body.len() / 2].to_vec()),
+            ("three bytes", body[..body.len().min(3)].to_vec()),
+            ("a byte more", [body, &[0]].concat()),
+            ("garbage after", [body, &[0xff; 9]].concat()),
+        ];
+        // Cut before the last byte, which the untracked cache ends with a
+        // NUL for, so that what is cut is inside.
+        for cut in [1, 4, 8, 12, 16, 20, 24, 36, 56, 100, 150] {
+            if body.len() > cut + 1 {
+                let name = Box::leak(format!("{cut} bytes cut inside").into_boxed_str());
+                let mut inside = body[..body.len() - 1 - cut].to_vec();
+                inside.push(*body.last().unwrap());
+                changes.push((name, inside));
+            }
+        }
+        let mut first = body.to_vec();
+        if first.len() >= 4 {
+            // The version of the ones that have one, the first byte of the
+            // others.
+            let at = if body[..3] == [0; 3] { 3 } else { 0 };
+            first[at] = first[at].wrapping_add(1);
+            changes.push(("first byte up", first));
+            let mut last = body.to_vec();
+            *last.last_mut().unwrap() ^= 0xff;
+            changes.push(("last byte flipped", last));
+        }
+        changes
+    }
+
+    /// An index with every extension there is: resolve-undo, the file
+    /// system monitor, the untracked cache, the cache tree, and the two
+    /// tables that `index.threads` brings.
+    fn every_extension(repo: &Repo) -> Vec<u8> {
+        let (one, two, three) = (blob(repo, b"1\n"), blob(repo, b"2\n"), blob(repo, b"3\n"));
+        let path = "dir/b.txt";
+        let nothing = format!("0 {}\t{path}\n", "0".repeat(40));
+        let stages =
+            format!("100644 {one} 1\t{path}\n100644 {two} 2\t{path}\n100644 {three} 3\t{path}\n");
+        git_stdin(
+            repo,
+            &["update-index", "--index-info"],
+            &(nothing + &stages),
+        );
+        git(repo, &["add", path]);
+        git(repo, &["update-index", "--force-untracked-cache"]);
+        // A look at the work tree fills the untracked cache.
+        fs::create_dir_all(repo.path().join("extra/deep")).unwrap();
+        fs::write(repo.path().join("extra/deep/new.txt"), "new\n").unwrap();
+        fs::write(repo.path().join("untracked.txt"), "new\n").unwrap();
+        git(repo, &["status", "--short"]);
+        git(repo, &["status", "--short"]);
+        git(repo, &["write-tree"]);
+        // The next read drops the monitor's token, so it is made with the
+        // write.
+        git(
+            repo,
+            &[
+                "-c",
+                "index.threads=2",
+                "update-index",
+                "--fsmonitor",
+                "--force-write-index",
+            ],
+        );
+        fs::read(repo.path().join(".git/index")).unwrap()
+    }
+
+    /// The index as written, each extension left out, and each spoilt.
+    fn cases(written: &[u8]) -> Vec<(String, Vec<u8>)> {
+        let parts = split(written);
+        assert_eq!(
+            join(&parts, true),
+            written,
+            "the file is put together as git does"
+        );
+        let with = |at: usize, body: Option<Vec<u8>>| {
+            let mut parts = Parts {
+                head: parts.head.clone(),
+                extensions: parts.extensions.clone(),
+            };
+            match body {
+                Some(body) => parts.extensions[at].1 = body,
+                None => {
+                    parts.extensions.remove(at);
+                }
+            }
+            parts
+        };
+        let mut cases = vec![("as written".to_owned(), written.to_vec())];
+        for (at, (signature, body)) in parts.extensions.iter().enumerate() {
+            let name = String::from_utf8_lossy(signature).into_owned();
+            // The tables are made right but for the one spoilt.
+            let fix = signature != b"EOIE";
+            cases.push((format!("{name} left out"), join(&with(at, None), fix)));
+            for (how, changed) in spoiled(body) {
+                cases.push((format!("{name} {how}"), join(&with(at, Some(changed)), fix)));
+            }
+            if signature == b"TREE" {
+                // A subtree twice, where git dies.
+                let twice = [&b"\0-1 2\n"[..], b"dir\0-1 0\n", b"dir\0-1 0\n"].concat();
+                cases.push((
+                    "TREE subtree twice".to_owned(),
+                    join(&with(at, Some(twice)), true),
+                ));
+            }
+        }
+        cases
+    }
+
+    #[test]
+    fn extensions_are_read_as_git_reads_them_or_left_to_it() {
+        let entries: Vec<Entry> = entries()
+            .into_iter()
+            .filter(|entry| !entry.path.starts_with("size/"))
+            .collect();
+        let (mut harness, _, _) = lab(entries);
+        let written = every_extension(&harness.repo);
+        let names: Vec<_> = split(&written)
+            .extensions
+            .iter()
+            .map(|(signature, _)| String::from_utf8_lossy(signature).into_owned())
+            .collect();
+        for wanted in ["TREE", "REUC", "UNTR", "FSMN", "IEOT", "EOIE"] {
+            assert!(
+                names.iter().any(|name| name == wanted),
+                "{wanted} in {names:?}"
+            );
+        }
+        let cases = cases(&written);
+        let lines: &[&[&str]] = &[
+            &["ls-files", "--stage", "--", "a.txt"],
+            &["ls-files", "--stage", "--", "dir/b.txt", "bin/run.sh"],
+        ];
+        let file = harness.repo.path().join(".git/index");
+        let mut git_complained = Vec::new();
+        let mut answered = Vec::new();
+        for threads in [None, Some("3")] {
+            if let Some(count) = threads {
+                git(&harness.repo, &["config", "index.threads", count]);
+            }
+            for (name, bytes) in &cases {
+                fs::write(&file, bytes).unwrap();
+                format!("{name} (threads {threads:?})").clone_into(&mut harness.name);
+                let mut probe = Probe::new(&harness);
+                for args in lines {
+                    let git = harness.git(args);
+                    if probe.check(args) {
+                        answered.push(name.clone());
+                    } else if !git.status.success() || !git.stderr.is_empty() {
+                        git_complained.push(name.clone());
+                    }
+                }
+            }
+        }
+        // The index as written, with all of its extensions, is answered, and
+        // so are those left out.
+        assert!(answered.iter().any(|name| name == "as written"));
+        for signature in ["TREE", "REUC", "UNTR", "FSMN", "IEOT"] {
+            let name = format!("{signature} left out");
+            assert!(answered.contains(&name), "{name} is answered");
+        }
+        // The cases that matter are ones where git says something.
+        for signature in ["REUC", "FSMN", "IEOT", "UNTR", "TREE"] {
+            let found = git_complained
+                .iter()
+                .any(|name| name.starts_with(signature));
+            assert!(found, "{signature}: git complains about no case");
+        }
+    }
+}
+
 /// A key the daemon does not know, in a section these forms read or one
 /// they do not, costs no form its in-process answer: only keys git reads on
 /// the way to the answer are checked.
