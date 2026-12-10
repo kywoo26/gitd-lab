@@ -9,10 +9,12 @@
 
 mod cat_file;
 mod log;
+mod ls_files;
 mod rev_parse;
 mod tree_path;
 
 pub use log::{Ending, Log};
+pub use ls_files::LsFiles;
 pub use tree_path::{Rev, TreePath};
 
 /// A call the daemon may answer in-process.
@@ -24,6 +26,8 @@ pub enum Form {
     Log(Log),
     /// `git cat-file -s <rev>:<path>`
     CatFileSize(TreePath),
+    /// `git ls-files --stage -- <path>...`
+    LsFilesStage(LsFiles),
 }
 
 /// Recognizes `argv`, the arguments after `git`. `None` means the call is
@@ -38,6 +42,7 @@ pub fn parse(argv: &[String]) -> Option<Form> {
         "rev-parse" => rev_parse::parse(rest),
         "log" => log::parse(rest).map(Form::Log),
         "cat-file" => cat_file::parse(rest),
+        "ls-files" => ls_files::parse(rest),
         _ => None,
     }
 }
@@ -55,17 +60,26 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
         rev: Rev::Head,
         path: "tracked.txt".to_owned(),
     };
-    [Form::RevParseHead, Form::Log(log), Form::CatFileSize(size)]
-        .into_iter()
-        .map(|form| {
-            let argv: &'static [&'static str] = match form {
-                Form::RevParseHead => &["rev-parse", "HEAD"],
-                Form::Log(_) => &["log", "-n", "1", "--format=%H"],
-                Form::CatFileSize(_) => &["cat-file", "-s", "HEAD:tracked.txt"],
-            };
-            (form, argv)
-        })
-        .collect()
+    let files = LsFiles {
+        paths: vec!["tracked.txt".to_owned()],
+    };
+    [
+        Form::RevParseHead,
+        Form::Log(log),
+        Form::CatFileSize(size),
+        Form::LsFilesStage(files),
+    ]
+    .into_iter()
+    .map(|form| {
+        let argv: &'static [&'static str] = match form {
+            Form::RevParseHead => &["rev-parse", "HEAD"],
+            Form::Log(_) => &["log", "-n", "1", "--format=%H"],
+            Form::CatFileSize(_) => &["cat-file", "-s", "HEAD:tracked.txt"],
+            Form::LsFilesStage(_) => &["ls-files", "--stage", "--", "tracked.txt"],
+        };
+        (form, argv)
+    })
+    .collect()
 }
 
 #[cfg(test)]

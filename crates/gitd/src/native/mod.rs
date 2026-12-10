@@ -15,6 +15,7 @@ mod cat_file;
 pub(crate) mod config;
 mod environment;
 mod log;
+mod ls_files;
 mod rev_parse;
 mod tree_path;
 
@@ -40,11 +41,13 @@ pub(crate) fn answer(request: &Request) -> Answer {
         .then(|| form::parse(&request.argv))
         .flatten()
         .and_then(|form| {
-            let repo = open(Path::new(&request.cwd))?;
+            let cwd = Path::new(&request.cwd);
+            let repo = open(cwd)?;
             match form {
                 Form::RevParseHead => rev_parse::answer(&repo),
                 Form::Log(log) => log::answer(&log, &repo),
                 Form::CatFileSize(target) => cat_file::answer(&target, &repo),
+                Form::LsFilesStage(files) => ls_files::answer(&files, &repo, cwd),
             }
         });
     stdout.map_or(Answer::Fallback, Answer::Native)

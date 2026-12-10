@@ -21,6 +21,9 @@ pub enum Value {
     /// `0`, or a decimal without leading zeros, maybe negative, maybe
     /// followed by `k`, `m` or `g`, in this range.
     Int(i64, i64),
+    /// One of `Bool`'s words, or an `Int` in this range, as
+    /// `git_config_bool_or_int` reads it.
+    BoolOrInt(i64, i64),
     /// Text that is there.
     Text,
     /// A path that is there, not `~user/...` nor `%(prefix)/...`, without
@@ -39,7 +42,9 @@ pub enum Value {
     Date,
 }
 
-use Value::{Abbrev, Bool, BoolOr, Color, ColorBool, Date, Int, OneOf, Path, Text, Unread};
+use Value::{
+    Abbrev, Bool, BoolOr, BoolOrInt, Color, ColorBool, Date, Int, OneOf, Path, Text, Unread,
+};
 
 pub(super) fn valid(kind: Value, value: &str) -> bool {
     match kind {
@@ -48,6 +53,9 @@ pub(super) fn valid(kind: Value, value: &str) -> bool {
         BoolOr(words) => boolean(value) || words.contains(&value),
         OneOf(words) => words.contains(&value),
         Int(min, max) => integer(value).is_some_and(|number| (min..=max).contains(&number)),
+        BoolOrInt(min, max) => {
+            boolean(value) || integer(value).is_some_and(|number| (min..=max).contains(&number))
+        }
         Text => !value.is_empty(),
         Path => {
             !value.is_empty()

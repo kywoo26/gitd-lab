@@ -620,3 +620,595 @@ mod conditions {
         Probe::new(&harness).expect(&["cat-file", "-s", "HEAD:a"], Native);
     }
 }
+
+/// Runs `git` in the repository with `input` on stdin.
+fn git_stdin(repo: &Repo, args: &[&str], input: &str) {
+    let mut command = repo.command("git");
+    command
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null());
+    let mut child = command.spawn().unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(input.as_bytes())
+        .unwrap();
+    assert!(child.wait().unwrap().success(), "git {args:?}");
+}
+
+mod ls_files {
+    use super::*;
+
+    /// How the daemon answers at the top of the work tree.
+    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+    enum Index {
+        /// A plain index, or one with entries and extensions that do not
+        /// matter to the listing.
+        Listed,
+        /// The daemon hands every call back.
+        Refused,
+    }
+
+    struct State {
+        name: &'static str,
+        /// Changes the index of the lab, whose index is HEAD's tree before.
+        setup: fn(&Repo),
+        index: Index,
+        /// Paths with entries that are unmerged.
+        unmerged: &'static [&'static str],
+    }
+
+    const fn state(name: &'static str, setup: fn(&Repo), index: Index) -> State {
+        State {
+            name,
+            setup,
+            index,
+            unmerged: &[],
+        }
+    }
+
+    fn version(repo: &Repo, version: &str) {
+        git(repo, &["update-index", "--index-version", version]);
+    }
+
+    fn flag(repo: &Repo, flag: &str, paths: &[&str]) {
+        for path in paths {
+            git(repo, &["update-index", flag, path]);
+        }
+    }
+
+    fn rewrite(repo: &Repo, config: &[&str]) {
+        let mut args = Vec::new();
+        for pair in config {
+            args.extend(["-c", pair]);
+        }
+        args.extend(["update-index", "--force-write-index"]);
+        git(repo, &args);
+    }
+
+    fn unmerge(repo: &Repo, path: &str) {
+        let (one, two, three) = (blob(repo, b"1\n"), blob(repo, b"2\n"), blob(repo, b"3\n"));
+        let nothing = format!("0 {}\t{path}\n", "0".repeat(40));
+        let stages =
+            format!("100644 {one} 1\t{path}\n100644 {two} 2\t{path}\n100644 {three} 3\t{path}\n");
+        git_stdin(
+            repo,
+            &["update-index", "--index-info"],
+            &(nothing + &stages),
+        );
+    }
+
+    const STATES: &[State] = &[
+        state("plain", |_| {}, Index::Listed),
+        state("version 2", |r| version(r, "2"), Index::Listed),
+        state(
+            "version 3 by flags",
+            |r| {
+                version(r, "2");
+                flag(r, "--skip-worktree", &["a.txt"]);
+            },
+            Index::Listed,
+        ),
+        state("version 4", |r| version(r, "4"), Index::Listed),
+        state(
+            "version 4 with flags",
+            |r| {
+                version(r, "4");
+                flag(r, "--skip-worktree", &["a.txt", "dir/b.txt"]);
+            },
+            Index::Listed,
+        ),
+        state(
+            "skip-worktree",
+            |r| {
+                flag(
+                    r,
+                    "--skip-worktree",
+                    &["a.txt", "dir/sub/c.txt", "with space", "link"],
+                );
+            },
+            Index::Listed,
+        ),
+        state(
+            "assume-unchanged",
+            |r| {
+                flag(
+                    r,
+                    "--assume-unchanged",
+                    &["a.txt", "dir/b.txt", "bin/run.sh", "link"],
+                );
+            },
+            Index::Listed,
+        ),
+        state(
+            "intent-to-add",
+            |r| {
+                fs::write(r.path().join("new.txt"), "new\n").unwrap();
+                fs::write(r.path().join("dir/new.txt"), "new\n").unwrap();
+                git(r, &["add", "-N", "new.txt", "dir/new.txt"]);
+            },
+            Index::Listed,
+        ),
+        state(
+            "cache tree",
+            |r| {
+                git(r, &["write-tree"]);
+            },
+            Index::Listed,
+        ),
+        state(
+            "threads (offset table)",
+            |r| {
+                rewrite(r, &["index.threads=2"]);
+            },
+            Index::Listed,
+        ),
+        state(
+            "untracked cache",
+            |r| {
+                git(r, &["update-index", "--force-untracked-cache"]);
+            },
+            Index::Listed,
+        ),
+        state(
+            "file system monitor extension",
+            |r| {
+                git(r, &["update-index", "--fsmonitor"]);
+            },
+            Index::Listed,
+        ),
+        state(
+            "resolve-undo",
+            |r| {
+                unmerge(r, "dir/b.txt");
+                git(r, &["add", "dir/b.txt"]);
+            },
+            Index::Listed,
+        ),
+        State {
+            unmerged: &["dir/b.txt"],
+            ..state("unmerged", |r| unmerge(r, "dir/b.txt"), Index::Listed)
+        },
+        State {
+            unmerged: &["a.txt", "dir/sub/c.txt"],
+            ..state(
+                "unmerged twice",
+                |r| {
+                    unmerge(r, "a.txt");
+                    unmerge(r, "dir/sub/c.txt");
+                },
+                Index::Listed,
+            )
+        },
+        state(
+            "split index",
+            |r| {
+                git(r, &["update-index", "--split-index"]);
+            },
+            Index::Refused,
+        ),
+        state(
+            "split index with changes",
+            |r| {
+                git(r, &["update-index", "--split-index"]);
+                flag(r, "--skip-worktree", &["a.txt"]);
+            },
+            Index::Refused,
+        ),
+    ];
+
+    /// Argument lines for one index: each path of the entries, the
+    /// directories above it, and paths git reads in its own ways.
+    fn lines(entries: &[Entry]) -> Vec<Vec<String>> {
+        let mut lines: Vec<Vec<String>> = Vec::new();
+        let mut dirs: Vec<String> = Vec::new();
+        for entry in entries {
+            lines.push(vec![entry.path.clone()]);
+            if let Some((dir, _)) = entry.path.rsplit_once('/')
+                && !dirs.iter().any(|known| known == dir)
+            {
+                dirs.push(dir.to_owned());
+            }
+        }
+        lines.extend(dirs.iter().map(|dir| vec![dir.clone()]));
+        let odd = [
+            "*",
+            "*.txt",
+            ":(glob)**",
+            ":/",
+            ":(top)a.txt",
+            "dir/",
+            "./dir",
+            "../dir",
+            "dir/..",
+            ".",
+            "",
+            "nope",
+            "dir/nope",
+            "libs",
+            "libs/mod/x",
+            "CASE.TXT",
+            "bin",
+            "bin/",
+            "di",
+            "dir//b.txt",
+            "dir/./b.txt",
+            "/a.txt",
+            "a.txt/",
+            "a.txt/x",
+            ".git",
+            ".git/config",
+            "dir\\b.txt",
+            "d?r",
+            "[d]ir",
+        ];
+        lines.extend(odd.iter().map(|path| vec![(*path).to_owned()]));
+        // Several paths: one after another, nested, repeated, in any order.
+        let pairs = [
+            ["a.txt", "dir/b.txt"],
+            ["dir/b.txt", "a.txt"],
+            ["dir", "dir/b.txt"],
+            ["dir/b.txt", "dir"],
+            ["a.txt", "a.txt"],
+            ["dir/sub", "dir"],
+            ["libs/mod", "a.txt"],
+            ["nope", "a.txt"],
+            ["a.txt", "*"],
+        ];
+        lines.extend(pairs.iter().map(|pair| pair.map(str::to_owned).to_vec()));
+        lines.push(
+            ["a.txt", "dir", "bin/run.sh", "link", "한글"]
+                .map(str::to_owned)
+                .to_vec(),
+        );
+        lines
+    }
+
+    fn argv(paths: &[String]) -> Vec<&str> {
+        let mut args = vec!["ls-files", "--stage", "--"];
+        args.extend(paths.iter().map(String::as_str));
+        args
+    }
+
+    /// Whether the daemon is expected to answer: the paths are ones it takes,
+    /// the index is, and no unmerged entry is among those listed.
+    fn answered(state: &State, paths: &[String]) -> bool {
+        let line: Vec<String> = argv(paths).iter().map(|&arg| arg.to_owned()).collect();
+        let accepted = gitd_proto::form::parse(&line).is_some();
+        let unmerged = state.unmerged.iter().any(|entry| {
+            paths.iter().any(|path| {
+                entry
+                    .strip_prefix(path.as_str())
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+            })
+        });
+        accepted && state.index == Index::Listed && !unmerged
+    }
+
+    #[test]
+    fn every_index_and_every_path_is_git_s_or_left_to_it() {
+        let entries: Vec<Entry> = entries()
+            .into_iter()
+            .filter(|entry| !entry.path.starts_with("size/"))
+            .collect();
+        let (mut harness, _, entries) = lab(entries);
+        let lines = lines(&entries);
+        let mut answers = 0;
+        for state in STATES {
+            git(&harness.repo, &["read-tree", "HEAD"]);
+            (state.setup)(&harness.repo);
+            state.name.clone_into(&mut harness.name);
+            harness.cwd = harness.repo.path().to_owned();
+            {
+                let mut probe = Probe::new(&harness);
+                for paths in &lines {
+                    let native = probe.check(&argv(paths));
+                    let listed = answered(state, paths);
+                    let entry = paths.len() == 1 && entries.iter().any(|e| e.path == paths[0]);
+                    assert!(
+                        !(listed && entry) || native,
+                        "{}: {paths:?} is left to git",
+                        state.name
+                    );
+                    assert!(listed || !native, "{}: {paths:?} is answered", state.name);
+                }
+            }
+            // Below the top of the work tree git names the paths relative
+            // to where it is, and the daemon leaves every call to it.
+            harness.cwd = harness.repo.path().join("dir/sub");
+            let mut probe = Probe::new(&harness);
+            for paths in &lines {
+                assert!(
+                    !probe.check(&argv(paths)),
+                    "{}: {paths:?} below the top",
+                    state.name
+                );
+            }
+            answers += 1;
+        }
+        assert_eq!(answers, STATES.len());
+    }
+}
+
+mod ls_files_fixtures {
+    use super::*;
+
+    const ARGS: &[(&[&str], bool)] = &[
+        (&["ls-files", "--stage", "--", "tracked.txt"], true),
+        (
+            &["ls-files", "--stage", "--", "tracked.txt", "untracked.txt"],
+            true,
+        ),
+        (&["ls-files", "--stage", "--", "nothing"], true),
+        (&["ls-files", "--stage", "--", "in", "out", "in/file"], true),
+        (&["ls-files", "--stage", "--", "module"], true),
+        (&["ls-files", "--stage", "--", "module/tracked.txt"], true),
+        (
+            &[
+                "ls-files",
+                "--stage",
+                "--",
+                "renamed.txt",
+                "with space",
+                "한글",
+            ],
+            true,
+        ),
+        (&["ls-files", "--stage", "--", "with\"quote"], true),
+        // Not forms.
+        (&["ls-files", "--stage"], false),
+        (&["ls-files", "-s", "--", "tracked.txt"], false),
+        (&["ls-files", "--stage", "tracked.txt"], false),
+        (&["ls-files", "--stage", "--", "*.txt"], false),
+        (&["ls-files", "--stage", "--", "./tracked.txt"], false),
+    ];
+
+    /// What the daemon does with a call that is a form.
+    fn expected(fixture: Fixture, args: &[&str]) -> Expect {
+        let submodule = matches!(
+            fixture,
+            Fixture::SubmoduleClean | Fixture::SubmoduleModified
+        );
+        match fixture {
+            // The index is sparse, gix cannot read reftable, and there is no
+            // index file.
+            Fixture::SparseIndex | Fixture::Reftable | Fixture::Unborn => Fallback,
+            // `tracked.txt` is unmerged.
+            Fixture::MergeConflict if args.contains(&"tracked.txt") => Fallback,
+            // git takes a path below a submodule, and older versions refuse
+            // it; the daemon leaves it to git where there is one.
+            _ if submodule && args.contains(&"module/tracked.txt") => Fallback,
+            _ => Native,
+        }
+    }
+
+    const FIXTURES: &[Fixture] = &[
+        Fixture::Clean,
+        Fixture::Modified,
+        Fixture::Staged,
+        Fixture::Untracked,
+        Fixture::Deleted,
+        Fixture::Renamed,
+        Fixture::DetachedHead,
+        Fixture::AheadBehind,
+        Fixture::MergeConflict,
+        Fixture::SpecialPaths,
+        Fixture::SubmoduleClean,
+        Fixture::SubmoduleModified,
+        Fixture::SparseIndex,
+        Fixture::Reftable,
+        Fixture::Unborn,
+        Fixture::Merges,
+        Fixture::AmbiguousHead,
+        Fixture::Shallow,
+        Fixture::Replaced,
+        Fixture::PackedRefs,
+        Fixture::LinkedWorktree,
+    ];
+
+    #[test]
+    fn staged_entries_match_git_in_every_fixture() {
+        for &fixture in FIXTURES {
+            if let Some(reason) = fixture.skip_reason() {
+                let mut stderr = std::io::stderr().lock();
+                writeln!(stderr, "skipping {fixture:?}: {reason}").unwrap();
+                continue;
+            }
+            let harness = Harness::new(fixture);
+            for &(args, form) in ARGS {
+                let expect = if form {
+                    expected(fixture, args)
+                } else {
+                    Fallback
+                };
+                harness.assert(args, expect);
+            }
+        }
+    }
+}
+
+mod ls_files_conditions {
+    use super::*;
+
+    /// A repository with three entries in a version 2 index, with the
+    /// listing the daemon is asked for.
+    fn lab() -> Harness {
+        let harness = Harness::new(Fixture::Clean);
+        let repo = &harness.repo;
+        for name in ["b.txt", "a.txt"] {
+            fs::write(repo.path().join(name), format!("{name}\n")).unwrap();
+        }
+        git(repo, &["add", "a.txt", "b.txt"]);
+        git(repo, &["update-index", "--index-version", "2"]);
+        harness
+    }
+
+    const LINES: &[&[&str]] = &[
+        &["ls-files", "--stage", "--", "a.txt"],
+        &["ls-files", "--stage", "--", "tracked.txt", "b.txt"],
+        &["ls-files", "--stage", "--", "nothing"],
+    ];
+
+    fn expect(harness: &Harness, expect: Expect) {
+        let mut probe = Probe::new(harness);
+        for args in LINES {
+            probe.expect(args, expect);
+        }
+    }
+
+    /// The settings that matter to reading an index, and to listing it.
+    #[test]
+    fn configuration_that_the_listing_reads() {
+        let cases: &[(&str, &str, Expect)] = &[
+            ("core.quotePath", "false", Native),
+            ("core.quotePath", "true", Native),
+            ("core.quotePath", "bogus", Fallback),
+            ("core.fsmonitor", "true", Fallback),
+            ("core.fsmonitor", "false", Fallback),
+            ("core.fsmonitor", "/nonexistent/hook", Fallback),
+            ("core.untrackedCache", "true", Native),
+            ("core.untrackedCache", "false", Native),
+            ("core.untrackedCache", "keep", Native),
+            ("core.ignoreCase", "true", Native),
+            ("core.ignoreCase", "false", Native),
+            ("core.sparseCheckout", "true", Native),
+            ("core.sparseCheckoutCone", "true", Native),
+            ("core.splitIndex", "true", Native),
+            ("core.symlinks", "false", Native),
+            ("core.protectNTFS", "true", Native),
+            ("core.precomposeUnicode", "true", Native),
+            ("core.trustctime", "false", Native),
+            ("core.checkStat", "minimal", Native),
+            ("core.preloadIndex", "true", Native),
+            ("core.preloadIndex", "false", Native),
+            ("index.sparse", "true", Native),
+            ("index.version", "4", Native),
+            ("index.version", "1", Fallback),
+            ("index.skipHash", "true", Native),
+            ("index.skipHash", "false", Native),
+            ("index.threads", "3", Native),
+            ("feature.manyFiles", "true", Native),
+            ("feature.experimental", "true", Native),
+            ("splitIndex.maxPercentChange", "50", Native),
+            ("status.showUntrackedFiles", "all", Native),
+            ("status.aheadBehind", "false", Native),
+            ("submodule.recurse", "true", Native),
+            ("attr.tree", "HEAD", Native),
+            ("extensions.worktreeConfig", "true", Native),
+            ("extensions.sparseIndex", "true", Fallback),
+        ];
+        for &(key, value, expected) in cases {
+            let mut harness = lab();
+            format!("{key}={value}").clone_into(&mut harness.name);
+            git(&harness.repo, &["config", key, value]);
+            expect(&harness, expected);
+        }
+    }
+
+    #[test]
+    fn a_listing_with_config_that_sets_the_index_up() {
+        // `core.splitIndex` and `feature.manyFiles` write the next index
+        // that way; the one they wrote is read.
+        for config in [
+            &["core.splitIndex=true"][..],
+            &["feature.manyFiles=true"],
+            &["index.version=4", "index.skipHash=true"],
+        ] {
+            let mut harness = lab();
+            config.join(" ").clone_into(&mut harness.name);
+            let args: Vec<&str> = config.iter().flat_map(|pair| ["-c", pair]).collect();
+            let mut command = args.clone();
+            command.extend(["update-index", "--add", "--cacheinfo"]);
+            let id = git(&harness.repo, &["rev-parse", "HEAD:tracked.txt"]);
+            let entry = format!("100644,{id},c.txt");
+            command.push(&entry);
+            git(&harness.repo, &command);
+            let mut probe = Probe::new(&harness);
+            probe.check(&["ls-files", "--stage", "--", "c.txt", "a.txt"]);
+        }
+    }
+
+    /// The index file as it is, and as git rejects it.
+    #[test]
+    fn a_file_git_reads_in_a_way_of_its_own_is_left_to_it() {
+        let mut harness = lab();
+        let path = harness.repo.path().join(".git/index");
+        let good = fs::read(&path).unwrap();
+        expect(&harness, Native);
+
+        // A byte flipped, and a file cut short: the checksum is wrong.
+        let mut flipped = good.clone();
+        flipped[40] ^= 1;
+        let cut = good[..good.len() - 7].to_vec();
+        for (name, bytes) in [("flipped", flipped), ("cut", cut), ("empty", Vec::new())] {
+            name.clone_into(&mut harness.name);
+            fs::write(&path, bytes).unwrap();
+            expect(&harness, Fallback);
+        }
+
+        // Entries out of order and extensions git does not know, with the
+        // checksum `index.skipHash` writes so that nothing else is wrong.
+        let skip_hash = |mut bytes: Vec<u8>| {
+            let at = bytes.len() - 20;
+            bytes[at..].fill(0);
+            bytes
+        };
+        fs::write(&path, skip_hash(good.clone())).unwrap();
+        "no checksum".clone_into(&mut harness.name);
+        expect(&harness, Native);
+
+        // Version 2 entries: 62 bytes, the name, padded to eight bytes.
+        let size = |at: usize| {
+            let name = usize::from(u16::from_be_bytes([good[at + 60], good[at + 61]]) & 0xfff);
+            (62 + name + 8) & !7
+        };
+        let first = 12;
+        let second = first + size(first);
+        let third = second + size(second);
+        let mut swapped = good[..first].to_vec();
+        swapped.extend_from_slice(&good[second..third]);
+        swapped.extend_from_slice(&good[first..second]);
+        swapped.extend_from_slice(&good[third..]);
+        "entries out of order".clone_into(&mut harness.name);
+        fs::write(&path, skip_hash(swapped)).unwrap();
+        expect(&harness, Fallback);
+
+        let ending = good.len() - 20;
+        for (name, extension) in [
+            ("optional extension", b"XXXX\0\0\0\x02hi".as_slice()),
+            ("required extension", b"xxxx\0\0\0\x02hi"),
+        ] {
+            name.clone_into(&mut harness.name);
+            let mut with = good[..ending].to_vec();
+            with.extend_from_slice(extension);
+            with.extend_from_slice(&[0; 20]);
+            fs::write(&path, with).unwrap();
+            let mut probe = Probe::new(&harness);
+            for args in LINES {
+                probe.check(args);
+            }
+        }
+    }
+}
