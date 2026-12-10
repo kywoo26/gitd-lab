@@ -7,9 +7,11 @@
 //! for its answer; adding a command adds an arm to `parse` and to `gitd`'s
 //! `native::answer`.
 
+mod for_each_ref;
 mod log;
 mod rev_parse;
 
+pub use for_each_ref::{Atom, ForEachRef};
 pub use log::{Ending, Log};
 
 /// A call the daemon may answer in-process.
@@ -19,6 +21,7 @@ pub enum Form {
     RevParseHead,
     /// `git log -n <N> --format=%H` and its spellings.
     Log(Log),
+    ForEachRef(ForEachRef),
 }
 
 /// Recognizes `argv`, the arguments after `git`. `None` means the call is
@@ -31,6 +34,7 @@ pub fn parse(argv: &[String]) -> Option<Form> {
     let (command, rest) = argv[start..].split_first()?;
     match command.as_str() {
         "rev-parse" => rev_parse::parse(rest),
+        "for-each-ref" => for_each_ref::parse(rest).map(Form::ForEachRef),
         "log" => log::parse(rest).map(Form::Log),
         _ => None,
     }
@@ -38,23 +42,18 @@ pub fn parse(argv: &[String]) -> Option<Form> {
 
 /// One call for every form, with the form it must parse to. Tests use it to
 /// check that each form is registered in `parse` and reaches its answer in
-/// the daemon. The match makes a new variant a build error here until it
-/// has an example.
+/// the daemon.
 pub fn examples() -> Vec<(Form, &'static [&'static str])> {
     let log = Log {
         max_count: 1,
         ending: Ending::Terminator,
     };
-    [Form::RevParseHead, Form::Log(log)]
-        .into_iter()
-        .map(|form| {
-            let argv: &'static [&'static str] = match form {
-                Form::RevParseHead => &["rev-parse", "HEAD"],
-                Form::Log(_) => &["log", "-n", "1", "--format=%H"],
-            };
-            (form, argv)
-        })
-        .collect()
+    let (refs, args) = for_each_ref::example();
+    vec![
+        (Form::RevParseHead, &["rev-parse", "HEAD"]),
+        (Form::Log(log), &["log", "-n", "1", "--format=%H"]),
+        (Form::ForEachRef(refs), args),
+    ]
 }
 
 #[cfg(test)]

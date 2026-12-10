@@ -1,0 +1,144 @@
+//! Format a snapshot of files refs. Resolve and validate before emitting any
+//! rows, since git may warn about a bad ref before applying the patterns.
+
+use std::{collections::BTreeMap, io::ErrorKind, path::Path};
+
+use gitd_proto::form::{Atom, ForEachRef};
+use gix::{
+    ObjectId, Repository,
+    bstr::ByteSlice,
+    glob::{wildmatch, wildmatch::Mode},
+    refs::TargetRef,
+};
+
+mod upstream;
+
+type Refs<'repo> = BTreeMap<String, gix::Reference<'repo>>;
+
+pub(super) fn answer(form: &ForEachRef, repo: &Repository) -> Option<Vec<u8>> {
+    let dir = repo.common_dir();
+    if cfg!(target_os = "macos") && form.patterns.iter().any(|pattern| !pattern.is_ascii())
+        || repo.git_dir() != dir
+        || repo.is_shallow().ok()?
+        || ["info/grafts", "objects/info/http-alternates"]
+            .iter()
+            .any(|p| dir.join(p).exists())
+        || dir
+            .join("refs")
+            .symlink_metadata()
+            .is_ok_and(|m| m.is_symlink())
+    {
+        return None;
+    }
+    check_loose_refs(&dir.join("refs"), "refs")?;
+    let platform = repo.references().ok()?;
+    let mut refs = Refs::new();
+    for reference in platform.all().ok()? {
+        let reference = reference.ok()?;
+        let name = reference.name().as_bstr().to_str().ok()?;
+        if name.starts_with("refs/replace/")
+            || !valid_name(name)
+            || refs.insert(name.to_owned(), reference).is_some()
+        {
+            return None;
+        }
+    }
+    let ids: BTreeMap<_, _> = refs
+        .keys()
+        .map(|name| Some((name.as_str(), resolve(&refs, name)?)))
+        .collect::<Option<_>>()?;
+    upstream::check_remotes(repo)?;
+    let mut out = Vec::new();
+    for (&name, &id) in &ids {
+        if !form.patterns.is_empty() && !form.patterns.iter().any(|p| matches(p, name)) {
+            continue;
+        }
+        let [short, track, remote, merge] = upstream::fields(repo, &ids, name, id)?;
+        for (index, atom) in form.atoms.iter().enumerate() {
+            if index != 0 {
+                out.push(0);
+            }
+            let value = match atom {
+                Atom::RefName => name,
+                Atom::ObjectName => &id.to_string(),
+                Atom::UpstreamShort => &short,
+                Atom::Track => &track,
+                Atom::RemoteName => &remote,
+                Atom::RemoteRef => &merge,
+            };
+            out.extend_from_slice(value.as_bytes());
+        }
+        out.push(b'\n');
+    }
+    Some(out)
+}
+
+fn matches(pattern: &str, name: &str) -> bool {
+    name.strip_prefix(pattern)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/') || pattern.ends_with('/'))
+        || wildmatch(
+            pattern.as_bytes().as_bstr(),
+            name.as_bytes().as_bstr(),
+            Mode::NO_MATCH_SLASH_LITERAL,
+        )
+}
+
+fn valid_name(name: &str) -> bool {
+    (!cfg!(target_os = "macos") || name.is_ascii())
+        && name.starts_with("refs/")
+        && !name.ends_with('/')
+        && gix::validate::reference::name(name.as_bytes().as_bstr()).is_ok()
+}
+
+// gix's iterator skips invalid names and symlinks. Git can warn or follow them.
+#[expect(
+    clippy::case_sensitive_file_extension_comparisons,
+    reason = "Git ignores only the literal .lock suffix"
+)]
+fn check_loose_refs(dir: &Path, prefix: &str) -> Option<()> {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(err) if prefix == "refs" && err.kind() == ErrorKind::NotFound => return Some(()),
+        Err(_) => return None,
+    };
+    for entry in entries {
+        let entry = entry.ok()?;
+        let name = entry.file_name();
+        let name = name.to_str()?;
+        if name.starts_with('.') || name.ends_with(".lock") {
+            continue;
+        }
+        let name = format!("{prefix}/{name}");
+        let kind = entry.file_type().ok()?;
+        if !valid_name(&name) {
+            return None;
+        }
+        if kind.is_dir() {
+            check_loose_refs(&entry.path(), &name)?;
+        } else if kind.is_file() {
+            // gix accepts trailing garbage after a hex id and reads only the
+            // first line of a symref. Limit loose refs to Git's own spellings.
+            let raw = std::fs::read(entry.path()).ok()?;
+            let raw = raw.strip_suffix(b"\n").unwrap_or(&raw);
+            if let Some(target) = raw.strip_prefix(b"ref: ") {
+                valid_name(target.as_bstr().to_str().ok()?).then_some(())?;
+            } else {
+                (raw.len() == 40 && raw.iter().all(u8::is_ascii_hexdigit)).then_some(())?;
+            }
+        } else {
+            return None;
+        }
+    }
+    Some(())
+}
+
+fn resolve<'a>(refs: &'a Refs<'_>, mut name: &'a str) -> Option<ObjectId> {
+    // Git's SYMREF_MAXDEPTH includes the terminal direct ref.
+    for _ in 0..5 {
+        match refs.get(name)?.target() {
+            TargetRef::Object(id) => return (!id.is_null()).then_some(id.to_owned()),
+            TargetRef::Symbolic(target) => name = target.as_bstr().to_str().ok()?,
+        }
+    }
+    None
+}

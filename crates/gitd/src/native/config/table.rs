@@ -348,6 +348,41 @@ pub(super) const RULES: &[Rule] = &[
             ]),
         )]),
     ),
+    rule(
+        "branch",
+        Names::Any,
+        Check::Partial(&[("remote", Text), ("merge", Text), ("pushremote", Text)]),
+    ),
+    rule(
+        "remote",
+        Names::Any,
+        Check::Strict(&[
+            ("pushdefault", Text),
+            ("url", Text),
+            ("pushurl", Text),
+            ("fetch", Text),
+            ("mirror", Bool),
+            ("skipdefaultupdate", Bool),
+            ("skipfetchall", Bool),
+            ("prune", Bool),
+            ("prunetags", Bool),
+            ("tagopt", OneOf(&["--tags", "--no-tags"])),
+            (
+                "followremotehead",
+                OneOf(&["never", "create", "warn", "always"]),
+            ),
+        ]),
+    ),
+    rule(
+        "url",
+        Names::Any,
+        Check::Partial(&[("insteadof", Text), ("pushinsteadof", Text)]),
+    ),
+    rule(
+        "transfer",
+        Names::None,
+        Check::Partial(&[("credentialsinurl", OneOf(&["allow", "warn", "die"]))]),
+    ),
     rule("attr", Names::None, Check::Partial(&[("tree", Text)])),
     rule(
         "sparse",

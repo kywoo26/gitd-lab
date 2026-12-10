@@ -5,6 +5,8 @@
 //! or a fallback, as the table expects. To cover a case, add a line.
 
 mod common;
+#[path = "common/for_each_ref.rs"]
+mod for_each_ref;
 
 use std::io::{BufReader, Write as _};
 use std::process::{Output, Stdio};

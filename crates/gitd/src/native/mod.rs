@@ -13,6 +13,7 @@
 
 pub(crate) mod config;
 mod environment;
+mod for_each_ref;
 mod log;
 mod rev_parse;
 
@@ -41,6 +42,7 @@ pub(crate) fn answer(request: &Request) -> Answer {
             let repo = open(Path::new(&request.cwd))?;
             match form {
                 Form::RevParseHead => rev_parse::answer(&repo),
+                Form::ForEachRef(form) => for_each_ref::answer(&form, &repo),
                 Form::Log(log) => log::answer(&log, &repo),
             }
         });
