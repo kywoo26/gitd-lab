@@ -41,17 +41,6 @@ pub(super) fn answer(form: &ForEachRef, repo: &Repository) -> Option<Vec<u8>> {
     if !cfg!(target_os = "macos") && config.boolean("core.precomposeUnicode") == Some(true) {
         return None;
     }
-    // Git can diagnose a damaged multi-pack index even for a loose object.
-    if config.boolean("core.multiPackIndex").unwrap_or(true)
-        && [
-            "multi-pack-index",
-            "multi-pack-index.d/multi-pack-index-chain",
-        ]
-        .iter()
-        .any(|name| dir.join("objects/pack").join(name).exists())
-    {
-        return None;
-    }
     check_loose_refs(&dir.join("refs"), "refs")?;
     let platform = repo.references().ok()?;
     let mut refs = Refs::new();
@@ -72,6 +61,7 @@ pub(super) fn answer(form: &ForEachRef, repo: &Repository) -> Option<Vec<u8>> {
     let tracking = form.atoms.contains(&Atom::Track);
     if form.atoms.contains(&Atom::PeeledObjectName) {
         super::commit_graph::load(repo).ok()?;
+        super::pack_index::check(repo)?;
     }
     let ids = if tracking {
         upstream::check_remotes(repo)?;

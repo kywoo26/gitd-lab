@@ -89,7 +89,10 @@ pub(super) fn attribute_files_quiet(
             Found::Nothing => match index.entry_by_path(name.as_bstr()) {
                 None => continue,
                 Some(entry) if entry.mode == Mode::SYMLINK => return None,
-                Some(entry) => repo.find_object(entry.id).ok()?.detach().data,
+                Some(entry) => {
+                    super::super::pack_index::check(repo)?;
+                    repo.find_object(entry.id).ok()?.detach().data
+                }
             },
         };
         // Only the top of the work tree may define macros.
@@ -243,6 +246,39 @@ pub(super) fn converted_as_stored(
             }
         })
     })
+}
+
+/// Whether git guesses at the line endings of one of the `read` files. To
+/// guess it looks at the blob the index has for the file (`convert.c`,
+/// `crlf_to_git` and `has_crlf_in_index`). It guesses with `core.autocrlf`
+/// set, and where `text` or the older `crlf` has a value such as `auto`;
+/// any value counts here. `None` if the attributes cannot be read.
+pub(super) fn line_endings_guessed(
+    repo: &gix::Repository,
+    index: &gix::index::State,
+    read: &[(BString, Mode)],
+) -> Option<bool> {
+    let mut files = read.iter().filter(|(_, mode)| *mode != Mode::SYMLINK);
+    let config = repo.config_snapshot();
+    let set = config.string("core.autocrlf").is_some();
+    let off = config.boolean("core.autocrlf") == Some(false);
+    if set && !off {
+        return Some(files.next().is_some());
+    }
+    let source = gix::worktree::stack::state::attributes::Source::WorktreeThenIdMapping;
+    let mut stack = repo.attributes_only(index, source).ok()?;
+    let mut matches = stack.selected_attribute_matches(["text", "crlf"]);
+    for (path, mode) in files {
+        let platform = stack.at_entry(path.as_bstr(), Some(*mode)).ok()?;
+        platform.matching_attributes(&mut matches);
+        let valued = |found: gix::attrs::search::Match<'_>| {
+            matches!(found.assignment.state, gix::attrs::StateRef::Value(_))
+        };
+        if matches.iter_selected().any(valued) {
+            return Some(true);
+        }
+    }
+    Some(false)
 }
 
 #[cfg(test)]

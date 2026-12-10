@@ -23,6 +23,7 @@ mod gitdir;
 mod log;
 mod ls_files;
 mod mailmap_files;
+mod pack_index;
 mod packed_refs;
 mod quote;
 mod rev_parse;
@@ -72,7 +73,10 @@ pub(crate) fn answer(request: &Request) -> Answer {
                 Form::CatFileSize(target) => cat_file::answer(&target, &repo),
                 Form::LsFilesStage(files) => ls_files::answer(&files, &repo, cwd),
                 Form::Show(target) => show::answer(&target, &repo, cwd),
-                Form::Status(status) => status::answer(&status, &repo, request),
+                Form::Status(status) => {
+                    pack_index::check(&repo)?;
+                    status::answer(&status, &repo, request)
+                }
                 Form::DiffNameStatus => diff::answer(&repo, request),
                 Form::SubmoduleStatus => submodule_status::answer(&repo, Path::new(&request.cwd)),
                 Form::ConfigGet(key) => return config_get::answer(&key, &repo),
