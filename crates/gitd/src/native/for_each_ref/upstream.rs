@@ -21,8 +21,21 @@ pub(in crate::native) fn check_remotes(repo: &Repository) -> Option<()> {
             continue;
         };
         let kind = header.name().to_string().to_ascii_lowercase();
-        if ["branch", "remote"].contains(&kind.as_str())
-            && (name.is_empty() || name.starts_with(b"/"))
+        let mapping_keys: &[&str] = match kind.as_str() {
+            "branch" => &["remote", "merge"],
+            "remote" => &["fetch", "push"],
+            _ => continue,
+        };
+        let body = section.body();
+        // Git sees a C string ending at NUL. Git 2.44 also normalizes
+        // unquoted tabs and carriage returns differently from gix.
+        let uncertain = |bytes: &[u8]| bytes.iter().any(|b| matches!(b, 0 | b'\t' | b'\r'));
+        if name.is_empty()
+            || name.starts_with(b"/")
+            || uncertain(name)
+            || mapping_keys
+                .iter()
+                .any(|key| body.values(key).iter().any(|value| uncertain(value)))
         {
             return None;
         }
@@ -31,7 +44,7 @@ pub(in crate::native) fn check_remotes(repo: &Repository) -> Option<()> {
                 ("fetch", gix::refspec::parse::Operation::Fetch),
                 ("push", gix::refspec::parse::Operation::Push),
             ] {
-                for spec in section.body().values(key) {
+                for spec in body.values(key) {
                     if spec == "+" {
                         return None;
                     }
@@ -39,7 +52,7 @@ pub(in crate::native) fn check_remotes(repo: &Repository) -> Option<()> {
                 }
             }
             for key in ["receivepack", "uploadpack"] {
-                for _ in section.body().values(key) {
+                for _ in body.values(key) {
                     remote_commands
                         .insert((name.to_owned(), key))
                         .then_some(())?;

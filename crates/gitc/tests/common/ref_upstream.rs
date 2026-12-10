@@ -119,3 +119,20 @@ fn metadata_does_not_walk_history_but_checks_remote_configuration() {
     }
     harness.assert(&args, Fallback);
 }
+
+#[test]
+fn nul_in_upstream_configuration_falls_back_before_output() {
+    let harness = Harness::new(Fixture::AheadBehind);
+    let config = harness.repo.path().join(".git/config");
+    let original = fs::read(&config).unwrap();
+    let args = ["for-each-ref", "--format", METADATA, "refs/heads/main"];
+    for suffix in [
+        &b"\n[branch \"main\"]\n remote = origin\0junk\n"[..],
+        &b"\n[remote \"origin\"]\n fetch = +refs/heads/*:refs/remotes/origin/*\0junk\n"[..],
+    ] {
+        let mut raw = original.clone();
+        raw.extend_from_slice(suffix);
+        fs::write(&config, raw).unwrap();
+        harness.assert(&args, Fallback);
+    }
+}
