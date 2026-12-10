@@ -53,6 +53,9 @@ pub(super) struct Compared {
     pub(super) changed: Vec<(BString, Mode, gix::ObjectId, Worktree)>,
     /// Files, and repositories with a `/` at the end.
     pub(super) untracked: Vec<BString>,
+    /// A link was compared by what it points to, which git reads from the
+    /// object database (`read-cache.c`, `ce_compare_link`).
+    pub(super) link_read: bool,
 }
 
 /// Compares, or `None` in the states `collect::changes` lists for the work
@@ -152,9 +155,11 @@ pub(super) fn compared(
         });
         line_endings_kept(repo, index, read.collect())?;
     }
+    let link_read = seen.read.iter().any(|(_, mode)| *mode == Mode::SYMLINK);
     Some(Compared {
         changed: seen.changed,
         untracked: seen.untracked,
+        link_read,
     })
 }
 
