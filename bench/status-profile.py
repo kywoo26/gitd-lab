@@ -5,6 +5,7 @@ from pathlib import Path
 import statistics
 import subprocess
 import sys
+import tempfile
 import time
 
 repo, daemon, out = (Path(arg).resolve() for arg in sys.argv[1:])
@@ -103,8 +104,8 @@ else:
 
 # Exercise both metadata sources with a touched entry, modified entries,
 # and a same-size rewrite whose mtime still equals the index timestamp.
-repo = out / "fixture"
-repo.mkdir()
+fixture = tempfile.TemporaryDirectory(prefix="status-fixture-", dir=repo.parent)
+repo = Path(fixture.name)
 command("init", "--initial-branch=profile")
 command("config", "core.autocrlf", "true")
 old = time.time_ns() - 10_000_000_000
