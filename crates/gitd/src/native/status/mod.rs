@@ -34,6 +34,7 @@ pub(super) fn answer(
     repo: &gix::Repository,
     request: &Request,
 ) -> Option<Vec<u8>> {
+    super::pack_index::check(repo)?;
     let config = repo.config_snapshot();
     let cwd = Path::new(&request.cwd);
     let prefix = prefix(repo, &config, cwd)?;

@@ -8,28 +8,17 @@
 //! 3. output: the whole stdout, built in memory.
 //!
 //! Any doubt in any step is a fallback, and it is decided before a byte goes
-//! out. To add a command: a form in `gitd_proto::form`, a module here, and an
-//! arm in `answer`.
+//! out. Command registration lives in `gitd-proto/src/form/commands.rs`.
 
-mod cat_file;
 mod commit_graph;
 pub(crate) mod config;
 mod config_files;
-mod config_get;
-mod diff;
 mod environment;
-mod for_each_ref;
 mod gitdir;
-mod log;
-mod ls_files;
 mod mailmap_files;
 mod pack_index;
 mod packed_refs;
 mod quote;
-mod rev_parse;
-mod show;
-mod status;
-mod submodule_status;
 mod tree_path;
 
 use std::path::Path;
@@ -55,6 +44,29 @@ pub(crate) struct Reply {
     pub(crate) code: i32,
 }
 
+impl From<Vec<u8>> for Reply {
+    fn from(stdout: Vec<u8>) -> Self {
+        Self { stdout, code: 0 }
+    }
+}
+
+macro_rules! declare_answers {
+    (($args:ident, $encoding:ident, $repo:ident, $cwd:ident, $request:ident)
+     $($module:ident $name:literal => $parse:expr;
+       $variant:ident $(($value:ident: $ty:ty))? => $answer:expr;)*) => {
+        $(mod $module;)*
+
+        fn dispatch(form: &Form, $repo: &gix::Repository, $cwd: &Path, $request: &Request)
+            -> Option<Reply>
+        {
+            match form {
+                $(Form::$variant $(($value))? => $answer.map(Reply::from),)*
+            }
+        }
+    };
+}
+gitd_proto::gitd_commands!(declare_answers);
+
 pub(crate) fn answer(request: &Request) -> Answer {
     let reply = same_environment(request)
         .then(|| form::parse(&request.argv))
@@ -65,23 +77,7 @@ pub(crate) fn answer(request: &Request) -> Answer {
             if needs_work_tree(&form) && in_git_directory(cwd, repo.workdir()?) {
                 return None;
             }
-            // Commands that print and exit with 0 give their stdout.
-            let stdout = match form {
-                Form::RevParseHead => rev_parse::answer(&repo),
-                Form::ForEachRef(form) => for_each_ref::answer(&form, &repo),
-                Form::Log(log) => log::answer(&log, &repo),
-                Form::CatFileSize(target) => cat_file::answer(&target, &repo),
-                Form::LsFilesStage(files) => ls_files::answer(&files, &repo, cwd),
-                Form::Show(target) => show::answer(&target, &repo, cwd),
-                Form::Status(status) => {
-                    pack_index::check(&repo)?;
-                    status::answer(&status, &repo, request)
-                }
-                Form::DiffNameStatus => diff::answer(&repo, request),
-                Form::SubmoduleStatus => submodule_status::answer(&repo, Path::new(&request.cwd)),
-                Form::ConfigGet(key) => return config_get::answer(&key, &repo),
-            };
-            stdout.map(|stdout| Reply { stdout, code: 0 })
+            dispatch(&form, &repo, cwd, request)
         });
     reply.map_or(Answer::Fallback, Answer::Native)
 }

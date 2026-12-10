@@ -4,20 +4,32 @@
 //! consults it before it connects (`policy::is_native`), and the daemon
 //! parses every request with it before it looks at the repository. Each
 //! command has a module here for its arguments and one in `gitd`'s `native`
-//! for its answer; adding a command adds an arm to `parse` and to `gitd`'s
-//! `native::answer`.
+//! for its answer. Both dispatchers expand the rows in `commands.rs`.
 
-mod cat_file;
-mod config_get;
-mod diff;
-mod for_each_ref;
-mod log;
-mod ls_files;
-mod rev_parse;
-mod show;
-mod status;
-mod submodule_status;
+mod commands;
 mod tree_path;
+
+macro_rules! declare_forms {
+    (($args:ident, $encoding:ident, $repo:ident, $cwd:ident, $request:ident)
+     $($module:ident $name:literal => $parse:expr;
+       $variant:ident $(($value:ident: $ty:ty))? => $answer:expr;)*) => {
+        $(mod $module;)*
+
+        /// A call the daemon may answer in-process.
+        #[derive(Debug, Clone, PartialEq, Eq)]
+        pub enum Form {
+            $($variant $(($ty))?,)*
+        }
+
+        fn parse_command(command: &str, $args: &[String], $encoding: bool) -> Option<Form> {
+            match command {
+                $($name => $parse,)*
+                _ => None,
+            }
+        }
+    };
+}
+crate::gitd_commands!(declare_forms);
 
 pub use config_get::ConfigGet;
 pub use for_each_ref::{Atom, ForEachRef};
@@ -25,32 +37,6 @@ pub use log::{Ending, Log, Part};
 pub use ls_files::LsFiles;
 pub use status::{Format, Status, Untracked};
 pub use tree_path::{Rev, TreePath};
-
-/// A call the daemon may answer in-process.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Form {
-    /// `git rev-parse HEAD`
-    RevParseHead,
-    /// `git log -n <N> --format=<template> [-z]` and its spellings, maybe
-    /// after `-c i18n.logOutputEncoding=UTF-8`.
-    Log(Log),
-    /// `git cat-file -s <rev>:<path>`
-    CatFileSize(TreePath),
-    /// `git ls-files --stage -- <path>...`
-    LsFilesStage(LsFiles),
-    /// `git show --textconv <rev>:<path>`, with `-c i18n.logOutputEncoding=UTF-8`
-    /// before `show` if the caller sets it.
-    Show(TreePath),
-    /// `git status --porcelain=v2` and its switches, and `git status -z`.
-    Status(Status),
-    /// `git diff --name-status -z --diff-filter=ADMR --`
-    DiffNameStatus,
-    ForEachRef(ForEachRef),
-    /// `git config --get <key>`
-    ConfigGet(ConfigGet),
-    /// `git submodule status`
-    SubmoduleStatus,
-}
 
 /// Recognizes `argv`, the arguments after `git`. `None` means the call is
 /// not one the daemon answers; the real git has to run.
@@ -79,20 +65,10 @@ pub fn parse(argv: &[String]) -> Option<Form> {
         }
     }
     let (command, rest) = rest.split_first()?;
-    match command.as_str() {
-        "show" => show::parse(rest),
-        "log" => log::parse(rest, encoding).map(Form::Log),
-        _ if encoding => None,
-        "rev-parse" => rev_parse::parse(rest),
-        "for-each-ref" => for_each_ref::parse(rest).map(Form::ForEachRef),
-        "cat-file" => cat_file::parse(rest),
-        "ls-files" => ls_files::parse(rest),
-        "status" => status::parse(rest).map(Form::Status),
-        "diff" => diff::parse(rest),
-        "config" => config_get::parse(rest).map(Form::ConfigGet),
-        "submodule" => submodule_status::parse(rest),
-        _ => None,
+    if encoding && !matches!(command.as_str(), "show" | "log") {
+        return None;
     }
+    parse_command(command, rest, encoding)
 }
 
 /// One call for every form, with the form it must parse to. Tests use it to
@@ -243,6 +219,24 @@ mod tests {
     fn every_example_parses_to_its_form() {
         for (expected, argv) in examples() {
             assert_eq!(form(argv), Some(expected), "{argv:?}");
+        }
+    }
+
+    #[test]
+    fn command_registration_respects_global_options_for_every_form() {
+        for (expected, argv) in examples() {
+            for prefix in [&["--no-pager"][..], &["--no-optional-locks", "--no-pager"]] {
+                assert_eq!(
+                    form(&[prefix, argv].concat()),
+                    Some(expected.clone()),
+                    "{argv:?}"
+                );
+            }
+            let with_encoding = [&["-c", "i18n.logOutputEncoding=UTF-8"][..], argv].concat();
+            let accepts_encoding =
+                matches!(expected, Form::Show(_) | Form::Log(_)) && argv[0] != "-c";
+            assert_eq!(form(&with_encoding).is_some(), accepts_encoding, "{argv:?}");
+            assert_eq!(form(&[&["--git-dir=.git"][..], argv].concat()), None);
         }
     }
 

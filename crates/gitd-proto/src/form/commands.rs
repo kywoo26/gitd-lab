@@ -1,0 +1,32 @@
+//! One registration per command. Both crates declare their command modules
+//! from these rows. Each consumer expands only its own side of the row.
+
+#[doc(hidden)]
+#[macro_export]
+macro_rules! gitd_commands {
+    ($consumer:ident) => {
+        $consumer! {
+            (args, encoding, repo, cwd, request)
+            rev_parse "rev-parse" => rev_parse::parse(args);
+                RevParseHead => rev_parse::answer(repo);
+            cat_file "cat-file" => cat_file::parse(args);
+                CatFileSize(target: TreePath) => cat_file::answer(target, repo);
+            show "show" => show::parse(args);
+                Show(target: TreePath) => show::answer(target, repo, cwd);
+            log "log" => log::parse(args, encoding).map(Form::Log);
+                Log(log: Log) => log::answer(log, repo);
+            for_each_ref "for-each-ref" => for_each_ref::parse(args).map(Form::ForEachRef);
+                ForEachRef(refs: ForEachRef) => for_each_ref::answer(refs, repo);
+            status "status" => status::parse(args).map(Form::Status);
+                Status(status: Status) => status::answer(status, repo, request);
+            ls_files "ls-files" => ls_files::parse(args);
+                LsFilesStage(files: LsFiles) => ls_files::answer(files, repo, cwd);
+            diff "diff" => diff::parse(args);
+                DiffNameStatus => diff::answer(repo, request);
+            config_get "config" => config_get::parse(args).map(Form::ConfigGet);
+                ConfigGet(key: ConfigGet) => config_get::answer(key, repo);
+            submodule_status "submodule" => submodule_status::parse(args);
+                SubmoduleStatus => submodule_status::answer(repo, cwd);
+        }
+    };
+}
