@@ -32,3 +32,25 @@ LD_PRELOAD=target/release/libspawn_tax.so SPAWN_TAX_PROC_MS=50 SPAWN_TAX_OPEN_US
 - **열린 fd 기반 `fstat` 계열**: `fstat`·`fstat64`·`__fxstat`·`__fxstat64`는 이미 열린 fd에 대한 조회라 경로 열기가 없으며 stdio·파이프 호출이 많아 의도적으로 가로채지 않는다.
 - **`libc` 내부 비-PLT 호출 및 `exec`·`_exit`**: 내부 직통 호출은 열기·조회를 놓칠 수 있고, 정상 종료 외에는 `.fini_array`의 `O` 줄이 남지 않는다.
 - **프로세스의 자체 `SIGUSR1` 핸들러**: 초기화 뒤 자체 `SIGUSR1` 핸들러를 등록하는 프로세스(예: Node inspector)는 shim의 스냅샷 핸들러를 덮어쓴다.
+
+## v2 검사 에이전트 IPC (버전 1)
+
+Linux `AF_UNIX` `SOCK_SEQPACKET`에서 패킷 하나가 메시지 하나다. 정수는 모두 little-endian이다. PID는 연결의 `SO_PEERCRED`에서 얻으며 요청 헤더에는 넣지 않는다.
+
+요청 헤더는 `magic:u16=0x5354, version:u8=1, kind:u8, seq:u32, tid:u32`다. 신원 `id`는 `dev:u64, ino:u64, size:u64, mtime_ns:i64`다. 경로는 `len:u16` 뒤에 NUL 종결자 없는 원시 바이트가 온다.
+
+| kind | 이름 | 본문 순서 |
+|---|---|---|
+| 1 | PROC_START | `ppid:u32, id, path` |
+| 2 | IMAGE | `id, path` |
+| 3 | OPEN | `fd:i32, flags:u32, id` |
+| 4 | CLOSE_WRITTEN | `fd:i32, id` |
+| 5 | PIPE | `path` |
+| 6 | BYE | 열기, 닫기, stat, rename, 연결, 대기 합(µs), 서비스 합(µs), agent_unavailable 순의 `u64` 8개 |
+| 7 | HELLO_POLICY | 후속 구현용으로 예약 |
+| 16 | FLUSH | 없음 |
+| 17 | BUMP_GENERATION | 없음 |
+
+응답은 `seq:u32, status:u8, hit:u8, queue_wait_us:u32, service_us:u32`다. 상태는 정상 0, 신원 불일치 1, 에이전트 오류 2이며 적중은 0 또는 1이다. 시간은 `u32::MAX`에서 포화한다. `PROC_START` 응답에는 이어서 `write_scan:u8`(on_close=0, on_next_open=1, off=2), `stat_us:u64, rename_us:u64`가 온다.
+
+`BYE`와 `on_next_open`·`off`의 `CLOSE_WRITTEN`에는 응답이 없다. 동기 요청은 같은 연결에서 응답을 기다린 뒤 다음 동기 요청을 보낸다. `OPEN`과 동기 `CLOSE_WRITTEN`은 응답까지 fd를 열어 둔다. 에이전트는 `/proc/<pid>/fd/<fd>`를 열어 검사하며 `PROC_START`와 `IMAGE`는 경로를 사용한다. `BUMP_GENERATION`은 앞서 받은 작업을 마치고 캐시 세대를 바꾼다. `FLUSH`는 앞서 받은 작업을 마치고 기록과 요약을 저장한 뒤 응답하고 종료한다.
