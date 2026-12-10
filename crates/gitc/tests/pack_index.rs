@@ -425,3 +425,78 @@ fn submodule_pack_indexes_match_git() {
         }
     }
 }
+
+#[test]
+fn racy_link_blob_in_a_pack_with_another_trailer() {
+    let h = Harness::new(Fixture::Clean);
+    let root = h.repo.path();
+    let link = root.join("link");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("does-not-exist", &link).unwrap();
+    #[cfg(windows)]
+    match std::os::windows::fs::symlink_file("does-not-exist", &link) {
+        Err(err) if err.raw_os_error() == Some(1314) => return,
+        result => result.unwrap(),
+    }
+    git(&h, &["config", "core.symlinks", "true"]);
+    git(&h, &["add", "link"]);
+    git(&h, &["commit", "-qm", "dangling link"]);
+    let oid = h.git(&["rev-parse", "HEAD:link"]);
+    assert!(oid.status.success());
+    let list = root.join(".git/pack-input");
+    fs::write(&list, &oid.stdout).unwrap();
+    let packed = h
+        .command("git")
+        .args([
+            "pack-objects",
+            "--index-version=2",
+            ".git/objects/pack/pack",
+        ])
+        .stdin(fs::File::open(list).unwrap())
+        .output()
+        .unwrap();
+    assert!(packed.status.success(), "{packed:?}");
+    let hash = std::str::from_utf8(&packed.stdout).unwrap().trim();
+    let oid = std::str::from_utf8(&oid.stdout).unwrap().trim();
+    let objects = root.join(".git/objects");
+    let loose = objects.join(&oid[..2]).join(&oid[2..]);
+    // prune-packed removes the read-only loose object on Windows too.
+    git(&h, &["prune-packed"]);
+    assert!(!loose.exists());
+    let idx = objects.join(format!("pack/pack-{hash}.idx"));
+    let mut bytes = fs::read(&idx).unwrap();
+    let offset = bytes.len() - 40;
+    bytes[offset] ^= 1;
+    fs::rename(&idx, idx.with_extension("saved")).unwrap();
+    fs::write(idx, bytes).unwrap();
+    let cat = ["cat-file", "-s", "HEAD:link"];
+    let oracle = h.git(&cat);
+    assert!(!oracle.status.success() && !oracle.stderr.is_empty());
+    h.assert_route(&cat, Fallback, Some(oracle));
+    // A Git status with locks can rewrite a racy index even after emitting
+    // diagnostics. Give the oracle and the client the same initial index.
+    let index = root.join(".git/index");
+    let original = fs::read(&index).unwrap();
+    let stamp = fs::symlink_metadata(&link).unwrap().modified().unwrap();
+    let restore = || {
+        fs::write(&index, &original).unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&index)
+            .unwrap()
+            .set_modified(stamp)
+            .unwrap();
+    };
+    for args in [
+        &["--no-optional-locks", "status", "--porcelain=v2"][..],
+        &["status", "--porcelain=v2", "-b"],
+        &["status", "-z", "-uall"],
+        &["status", "-z"],
+        &["diff", "--name-status", "-z", "--diff-filter=ADMR", "--"],
+    ] {
+        restore();
+        let oracle = h.git(args);
+        restore();
+        h.assert_route(args, Fallback, Some(oracle));
+    }
+}

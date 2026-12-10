@@ -3,11 +3,11 @@
 //! `cat-file -s` and `show` look up trees and blobs. A log walk can stay entirely
 //! in the commit graph, but formatting commit text needs object data.
 //! Diff can read attributes from the index, and submodule describe uses
-//! the child's object database. Neither pack contents nor the index
-//! checksums are read here.
+//! the child's object database. Only the pack trailer is read to match it to its
+//! index. Git does not verify the index's own checksum at open time.
 
 use std::fs::{self, File};
-use std::io::{ErrorKind, Read as _};
+use std::io::{ErrorKind, Read as _, Seek as _, SeekFrom};
 use std::path::Path;
 
 use gix::Repository;
@@ -123,7 +123,14 @@ fn check_idx(path: &Path) -> Option<()> {
     } else {
         len == base + count * (SHA1_BYTES + 4)
     }
-    .then_some(())
+    .then_some(())?;
+    // open_packed_git_1 compares the pack trailer to the first of the
+    // two hashes at the end of either index format.
+    file.seek(SeekFrom::End(-40)).ok()?;
+    let expected = read::<20>(&mut file)?;
+    let mut pack = File::open(path.with_extension("pack")).ok()?;
+    pack.seek(SeekFrom::End(-20)).ok()?;
+    (read::<20>(&mut pack)? == expected).then_some(())
 }
 
 fn read<const N: usize>(file: &mut File) -> Option<[u8; N]> {
