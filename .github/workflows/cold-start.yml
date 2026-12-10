@@ -58,7 +58,7 @@ jobs:
             throw 'Process IDs were reused during measurement'
           }
           foreach ($group in ($withPid | Group-Object binary, case)) {
-            $histogram = $group.Group | ForEach-Object { [int]$counts[[long]$_.pid] } | Group-Object
+            $histogram = @($group.Group | ForEach-Object { [int]$counts[[long]$_.pid] } | Group-Object)
             Write-Host "$($group.Name) direct children (children: samples)"
             $histogram | ForEach-Object { Write-Host "$($_.Name): $($_.Count)" }
             if ($group.Name -eq 'after, fallback') {
