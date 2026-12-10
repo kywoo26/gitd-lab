@@ -101,8 +101,6 @@ pub fn connect(path: &Path) -> io::Result<Conn> {
         ));
     }
 
-    use std::io::Write as _;
-    let start = std::time::Instant::now();
     let mut tries = 0;
     loop {
         let opened = std::fs::OpenOptions::new()
@@ -114,13 +112,7 @@ pub fn connect(path: &Path) -> io::Result<Conn> {
                 tries += 1;
                 std::thread::sleep(std::time::Duration::from_millis(2));
             }
-            opened => {
-                if opened.is_ok() {
-                    let ms = start.elapsed().as_secs_f64() * 1000.0;
-                    let _ = writeln!(io::stderr().lock(), "pipe-open {ms:.6} {tries}");
-                }
-                return opened;
-            }
+            opened => return opened,
         }
     }
 }

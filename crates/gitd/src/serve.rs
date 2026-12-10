@@ -42,15 +42,11 @@ fn run_git(request: &Request, out: &mut (impl Write + Send)) -> io::Result<()> {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt as _;
-        match std::env::var("GITD_CONSOLE_PROBE").as_deref() {
-            Ok("no-window") => {
-                command.creation_flags(0x0800_0000);
-            }
-            Ok("detached-child") => {
-                command.creation_flags(0x0000_0008);
-            }
-            _ => {}
-        }
+
+        // A detached daemon would otherwise make Windows start a console
+        // host for every Git child. All three standard handles are redirected.
+        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        command.creation_flags(DETACHED_PROCESS);
     }
     let spawned = command
         .args(&request.argv)
