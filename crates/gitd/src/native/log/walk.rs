@@ -1,47 +1,18 @@
-//! `git log -n <N> --format=%H`.
-//!
-//! 1. arguments: `form::Log`, the count and how ids are joined.
-//! 2. repository: history as git sees it is the history in the objects: no
-//!    shallow file, grafts or replace refs, and no signature output.
-//! 3. output: git's walk from HEAD (`walk`), each commit read the way git
-//!    reads it (`parse`), the ids joined (`format`).
+//! The commits `git log` shows from HEAD, in its order, and what the walk
+//! reads of each commit.
 
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashSet};
 use std::hash::Hash;
 
-use gitd_proto::form::{Ending, Log};
 use gix::ObjectId;
-
-pub(super) fn answer(log: &Log, repo: &gix::Repository) -> Option<Vec<u8>> {
-    let replace_refs = repo.references().ok()?;
-    let replaced = replace_refs
-        .prefixed("refs/replace/")
-        .ok()?
-        .next()
-        .is_some();
-    let grafts = repo.common_dir().join("info").join("grafts");
-    let signatures = repo.config_snapshot().string("log.showSignature").is_some();
-    if replaced || repo.is_shallow().ok()? || grafts.exists() || signatures {
-        return None;
-    }
-    let start = super::head(repo)?;
-    let max_count = usize::try_from(log.max_count).ok()?;
-    let ids = walk(start, max_count, |id| {
-        let object = repo.try_find_object(*id).ok()??;
-        (object.kind == gix::object::Kind::Commit)
-            .then(|| parse(&object.data))
-            .flatten()
-    })?;
-    Some(format(&ids, log.ending))
-}
 
 /// What the walk needs of a commit.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Commit<Id> {
+pub(in crate::native) struct Commit<Id> {
     /// The committer timestamp, as git's `parse_commit_date` reads it.
-    pub(super) date: u64,
-    pub(super) parents: Vec<Id>,
+    pub(in crate::native) date: u64,
+    pub(in crate::native) parents: Vec<Id>,
 }
 
 /// The first `count` commits of git's default walk from `start` (revision.c,
@@ -53,7 +24,7 @@ pub(super) struct Commit<Id> {
 /// git reads the start commit before the walk and the parents of every
 /// commit it shows, and dies on one it cannot read, so `read` is asked for
 /// exactly those and `None` from it ends the walk with `None`.
-fn walk<Id: Copy + Eq + Hash + Ord>(
+pub(super) fn walk<Id: Copy + Eq + Hash + Ord>(
     start: Id,
     count: usize,
     mut read: impl FnMut(&Id) -> Option<Commit<Id>>,
@@ -90,7 +61,7 @@ fn walk<Id: Copy + Eq + Hash + Ord>(
 /// git reads some malformed commits leniently (a date it cannot find counts
 /// as 0, and the commit-graph keeps only 34 bits of it). Those, upper-case
 /// hex and anything else unusual are `None` here: the caller falls back.
-pub(super) fn parse(raw: &[u8]) -> Option<Commit<ObjectId>> {
+pub(in crate::native) fn parse(raw: &[u8]) -> Option<Commit<ObjectId>> {
     let (_tree, mut rest) = hex_line(raw.strip_prefix(b"tree ")?)?;
     let mut parents = Vec::new();
     while let Some(line) = rest.strip_prefix(b"parent ") {
@@ -129,21 +100,6 @@ fn split_line(bytes: &[u8]) -> Option<(&[u8], &[u8])> {
 fn split_at_byte(bytes: &[u8], at: u8) -> Option<(&[u8], &[u8])> {
     let end = bytes.iter().position(|&byte| byte == at)?;
     Some((&bytes[..end], &bytes[end + 1..]))
-}
-
-/// `%H` per commit, joined as `ending` says.
-fn format(ids: &[ObjectId], ending: Ending) -> Vec<u8> {
-    let mut out = Vec::with_capacity(ids.len() * 41);
-    for (index, id) in ids.iter().enumerate() {
-        if ending == Ending::Separator && index > 0 {
-            out.push(b'\n');
-        }
-        out.extend_from_slice(id.to_string().as_bytes());
-        if ending == Ending::Terminator {
-            out.push(b'\n');
-        }
-    }
-    out
 }
 
 #[cfg(test)]
@@ -270,17 +226,5 @@ mod tests {
         assert_eq!(parse(no_author.as_bytes()), None);
         assert_eq!(parse(b""), None);
         assert_eq!(parse(&commit(&[], ok)[5..]), None, "no tree");
-    }
-
-    #[test]
-    fn ids_end_with_or_are_separated_by_newlines() {
-        let ids = [id(PARENT), id(OTHER)];
-        let terminated = format!("{PARENT}\n{OTHER}\n");
-        assert_eq!(format(&ids, Ending::Terminator), terminated.as_bytes());
-        let separated = format!("{PARENT}\n{OTHER}");
-        assert_eq!(format(&ids, Ending::Separator), separated.as_bytes());
-        assert_eq!(format(&ids[..1], Ending::Separator), PARENT.as_bytes());
-        assert_eq!(format(&[], Ending::Terminator), b"");
-        assert_eq!(format(&[], Ending::Separator), b"");
     }
 }
