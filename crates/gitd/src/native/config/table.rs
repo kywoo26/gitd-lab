@@ -11,7 +11,8 @@ use super::{Check, Names, Rule};
 
 const INT: Value = Int(i32::MIN as i64, i32::MAX as i64);
 const COUNT: Value = Int(0, i32::MAX as i64);
-const SIZE: Value = Int(0, i64::MAX);
+/// `unsigned long`, which is 32 bits on Windows.
+const SIZE: Value = Int(0, u32::MAX as i64);
 
 const CORE: &[(&str, Value)] = &[
     ("repositoryformatversion", Int(0, 1)),

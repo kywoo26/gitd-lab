@@ -23,7 +23,9 @@ pub enum Value {
     Int(i64, i64),
     /// Text that is there.
     Text,
-    /// A path that is there, not `~user/...` nor `%(prefix)/...`.
+    /// A path that is there, not `~user/...` nor `%(prefix)/...`, without
+    /// spaces around it or characters Windows does not take in a name (git
+    /// for Windows dies on an include it cannot open that way).
     Path,
     /// `never`, `always`, `auto`, or one of `Bool`'s words.
     ColorBool,
@@ -49,6 +51,8 @@ pub(super) fn valid(kind: Value, value: &str) -> bool {
         Text => !value.is_empty(),
         Path => {
             !value.is_empty()
+                && value.trim() == value
+                && !value.contains(|c: char| c.is_control() || "<>\"|?*".contains(c))
                 && (!value.starts_with('~') || value.starts_with("~/"))
                 && !value.starts_with("%(")
         }
@@ -165,7 +169,11 @@ mod tests {
                 ],
             ),
             (Text, &["x", "a b"], &[""]),
-            (Path, &["x", "~/x", "/x"], &["", "~", "~x/y", "%(prefix)/x"]),
+            (
+                Path,
+                &["x", "~/x", "/x", "C:/x"],
+                &["", " ", "x ", "~", "~x/y", "%(prefix)/x", "a*b", "a?b"],
+            ),
             (
                 ColorBool,
                 &["auto", "never", "true"],

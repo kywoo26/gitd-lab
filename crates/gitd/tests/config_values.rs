@@ -39,14 +39,9 @@ const NUMBERS: &[&str] = &[
     "0", "1", "9", "10", "1k", "1m", "1g", "1K", "1M", "1G", "1kb", "-0", "1.0", "-1k",
     "4294967296", "9223372036854775807", "-9223372036854775809",
 ];
+#[rustfmt::skip]
 const PATHS: &[&str] = &[
-    "x",
-    "./x",
-    "~/x",
-    "~",
-    "~nobody/x",
-    "%(prefix)/x",
-    "/nowhere/x",
+    "x", "./x", "~/x", "~", "~nobody/x", "%(prefix)/x", "/nowhere/x", "a*b", "a?b", "a<b", " x",
 ];
 #[rustfmt::skip]
 const COLOR_BOOLS: &[&str] = &[
