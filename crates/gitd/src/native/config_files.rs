@@ -10,7 +10,10 @@
 //! - files that exist but cannot be read (a directory, no permission, a
 //!   loop of symbolic links): git warns or dies, gix passes over them.
 //!
-//! A missing file, or a symbolic link to nothing, is skipped by both.
+//! A missing file, or a symbolic link to nothing, is skipped by both, and
+//! only the files git opens are looked at: `config.worktree` when
+//! `extensions.worktreeConfig` is on, and the targets of an `includeIf`
+//! whose condition holds.
 
 use std::path::{Path, PathBuf};
 
@@ -20,19 +23,55 @@ use gix::config::file::SectionRef;
 pub(super) fn read_as_git(repo: &gix::Repository) -> bool {
     let config = repo.config_snapshot();
     let sections: Vec<SectionRef<'_>> = config.plumbing().sections().collect();
+    let worktree_config = config.boolean("extensions.worktreeConfig").unwrap_or(false);
     sections.iter().all(include_spelled_for_gix)
         && base_files_distinct()
         && base_files().iter().all(|path| readable_or_missing(path))
-        && [
-            repo.common_dir().join("config"),
-            repo.git_dir().join("config.worktree"),
-        ]
-        .iter()
-        .all(|path| readable_or_missing(path))
-        && sections.iter().all(|section| {
-            include_targets(section)
-                .is_some_and(|paths| paths.iter().all(|path| readable_or_missing(path)))
-        })
+        && readable_or_missing(&repo.common_dir().join("config"))
+        && (!worktree_config || readable_or_missing(&repo.git_dir().join("config.worktree")))
+        && includes_readable(repo, &sections)
+}
+
+/// Every include target git opens is readable or missing. Cheaply first:
+/// every target any include section names. Only if one of those is neither
+/// are the conditions of `includeIf` evaluated, as gix evaluated them for
+/// the snapshot, to leave out the targets git does not open.
+fn includes_readable(repo: &gix::Repository, sections: &[SectionRef<'_>]) -> bool {
+    let mut all_readable = true;
+    for section in sections {
+        let Some(targets) = include_targets(section) else {
+            return false;
+        };
+        all_readable &= targets.iter().all(|path| readable_or_missing(path));
+    }
+    all_readable
+        || active_includes(repo).is_some_and(|paths| paths.iter().all(|p| readable_or_missing(p)))
+}
+
+/// The files the include sections of the configuration name, of
+/// `includeIf` only those whose condition holds: gix resolves the includes
+/// once more and reports each path it would read.
+fn active_includes(repo: &gix::Repository) -> Option<Vec<PathBuf>> {
+    use gix::config::file::includes;
+    let home = env("HOME").map(PathBuf::from);
+    let branch = repo.head_name().ok()?;
+    let interpolate = gix::config::path::interpolate::Context {
+        home_dir: home.as_deref(),
+        ..Default::default()
+    };
+    let conditional = includes::conditional::Context {
+        git_dir: Some(repo.git_dir()),
+        branch_name: branch.as_ref().map(AsRef::as_ref),
+    };
+    let options = gix::config::file::init::Options {
+        includes: includes::Options::follow(interpolate, conditional),
+        ..Default::default()
+    };
+    let mut file = repo.config_snapshot().plumbing().clone();
+    let mut paths = Vec::new();
+    file.resolve_includes_with_observer(options, |path| paths.push(path.to_owned()))
+        .ok()?;
+    Some(paths)
 }
 
 /// A section git includes from is one gix includes from too.
