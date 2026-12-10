@@ -6,7 +6,6 @@ on:
   workflow_dispatch:
   push:
     tags: ["v*"]
-    branches: [63-release-workflow] # TEMP: verification run, removed in the last commit
 
 permissions:
   contents: read
