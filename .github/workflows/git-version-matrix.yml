@@ -1,0 +1,140 @@
+name: Git version matrix
+
+on: workflow_call
+
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    name: ${{ matrix.os }} / Git ${{ matrix.git }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        git: ['2.44.0', '2.56.0']
+    env:
+      MATRIX_GIT: ${{ matrix.git }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 'lts/*'
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          shared-key: git-version-matrix
+
+      - name: Build upstream Git in the job directory
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          root="$PWD/.scratch/git-matrix"
+          mkdir -p "$root"
+          archive="git-$MATRIX_GIT.tar.xz"
+          case "$MATRIX_GIT" in
+            2.44.0) sha=e358738dcb5b5ea340ce900a0015c03ae86e804e7ff64e47aa4631ddee681de3 ;;
+            2.56.0) sha=26c56c296b38c0695b26fa95f475f1d01704d2d38e73465ca30b0b2f5dc789d3 ;;
+            *) exit 1 ;;
+          esac
+          curl --fail --location --retry 3 "https://www.kernel.org/pub/software/scm/git/$archive" -o "$root/$archive"
+          printf '%s  %s\n' "$sha" "$root/$archive" | sha256sum --check
+          tar -xf "$root/$archive" -C "$root"
+          # Use the runner's zlib with headers extracted locally if needed.
+          if ! printf '#include <zlib.h>\n' | cc -E -x c - >/dev/null 2>&1; then
+            (cd "$root" && apt-get download zlib1g-dev && dpkg-deb -x zlib1g-dev_*.deb zlib)
+            export CPPFLAGS="-I$root/zlib/usr/include -I$root/zlib/usr/include/$(cc -dumpmachine)"
+            export LDFLAGS="-L$root/zlib/usr/lib/$(cc -dumpmachine)"
+          fi
+          # Git 2.44 predates the C23 unreachable macro. Build with C11.
+          make -C "$root/git-$MATRIX_GIT" -j"$(nproc)" prefix="$root/install" \
+            CFLAGS='-O2 -std=gnu11' \
+            NO_GETTEXT=YesPlease NO_TCLTK=YesPlease NO_PERL=YesPlease NO_CURL=YesPlease \
+            NO_EXPAT=YesPlease NO_OPENSSL=YesPlease install
+          echo "$root/install/bin" >> "$GITHUB_PATH"
+          echo "MATRIX_GIT_EXE=$root/install/bin/git" >> "$GITHUB_ENV"
+
+      - name: Extract official 64-bit MinGit in the job directory
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $root = (New-Item -ItemType Directory -Force .scratch/git-matrix).FullName
+          $archive = Join-Path $root "MinGit-$env:MATRIX_GIT-64-bit.zip"
+          switch ($env:MATRIX_GIT) {
+            '2.44.0' {
+              $sha = 'ed4e74e171c59c9c9d418743c7109aa595e0cc0d1c80cac574d69ed5e571ae59'
+              $bin = 'mingw64/bin'
+            }
+            '2.56.0' {
+              $sha = '064b440ff870ed5198527e8f3a92cdf5bd2fd0fedf5e718af95e3fdaddeff718'
+              $bin = 'ucrt64/bin'
+            }
+            default { throw "Unexpected Git version: $env:MATRIX_GIT" }
+          }
+          $release = "https://github.com/git-for-windows/git/releases/download/v$env:MATRIX_GIT.windows.1"
+          Invoke-WebRequest "$release/$(Split-Path -Leaf $archive)" -OutFile $archive
+          if ((Get-FileHash -Algorithm SHA256 $archive).Hash -ne $sha) { throw "Invalid digest: $archive" }
+          $install = Join-Path $root 'install'
+          Expand-Archive $archive $install
+          $binPath = Join-Path $install $bin
+          $binPath >> $env:GITHUB_PATH
+          "MATRIX_GIT_EXE=$(Join-Path $binPath 'git.exe')" >> $env:GITHUB_ENV
+
+      - name: Verify and record the Git selected for tests and replay
+        id: git-version
+        shell: pwsh
+        run: |
+          $out = (New-Item -ItemType Directory -Force .scratch/git-matrix-results).FullName
+          $git = (Get-Command git -CommandType Application | Select-Object -First 1).Source
+          $version = & $git --version
+          @("commit=$(git rev-parse HEAD)", "path=$git", "$version") |
+            Tee-Object -FilePath (Join-Path $out 'git-version.txt')
+          $expected = "git version $env:MATRIX_GIT"
+          if ($IsWindows) { $expected += '.windows.1' }
+          if ($version -cne $expected -or $git -ne (Resolve-Path $env:MATRIX_GIT_EXE).Path) {
+            throw "Expected $expected from $env:MATRIX_GIT_EXE"
+          }
+
+      - name: Build the helper and measurement tools
+        shell: bash
+        run: |
+          cargo build --locked -p gitd
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            cargo build --locked -p spawn-tax -p spawn-tax-agent
+          fi
+
+      - name: Compare best and typical with the selected Git
+        shell: bash
+        run: |
+          ext=
+          measure=()
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            ext=.exe
+          else
+            measure=(--profile bench/profiles/p0x.toml --preload target/debug/libspawn_tax.so)
+          fi
+          node bench/node/app-baseline.mjs --git "$MATRIX_GIT_EXE" --gitd "target/debug/gitd$ext" \
+            --out .scratch/git-matrix-results --sessions 1 "${measure[@]}" 2>&1 |
+            tee .scratch/git-matrix-results/replay.log
+
+      - name: Run generated engine parity and route tests
+        if: ${{ !cancelled() && steps.git-version.outcome == 'success' }}
+        shell: bash
+        run: |
+          targets=(--test log_format --test status_states --test native --test native_objects --test native_status)
+          # Include the standalone M4 engine targets once present in the selected ref.
+          for target in revision_queries object_expressions native_environment; do
+            if [[ -f "crates/gitc/tests/$target.rs" ]]; then targets+=(--test "$target"); fi
+          done
+          cargo test --locked --no-fail-fast -p gitd -p gitc "${targets[@]}" -- --nocapture 2>&1 |
+            tee .scratch/git-matrix-results/engines.log
+
+      - uses: actions/upload-artifact@v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: git-version-${{ matrix.os }}-${{ matrix.git }}
+          path: .scratch/git-matrix-results/
