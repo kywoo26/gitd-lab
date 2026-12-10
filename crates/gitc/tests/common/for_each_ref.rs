@@ -128,6 +128,17 @@ fn a_multi_pack_index_can_emit_diagnostics_during_tracking() {
     compare_stdio(&harness, &[(&args, Some(Native))]);
 }
 
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn git_does_not_precompose_ref_names_off_macos() {
+    let harness = Harness::new(Fixture::Clean);
+    git_ok(&harness, &["branch", "cafe\u{301}"]);
+    let args = ["for-each-ref", "--format", TRACK];
+    compare_stdio(&harness, &[(&args, Some(Native))]);
+    git_ok(&harness, &["config", "core.precomposeUnicode", "true"]);
+    compare_stdio(&harness, &[(&args, Some(Fallback))]);
+}
+
 const UPSTREAMS: &[(&str, &str, &str, Option<Expect>)] = &[
     ("origin", "refs/heads/main", "", Some(Native)),
     ("origin", "refs/heads/missing", "", Some(Native)),
