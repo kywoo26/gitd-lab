@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Build the Pages data from GitHub Actions M3 artifacts."""
+"""Build the Pages data from GitHub Actions measurement artifacts."""
 import argparse
 from collections import Counter
 import json
 import math
+import re
 from pathlib import Path
 import statistics
 import subprocess
@@ -11,6 +12,7 @@ import tempfile
 from zipfile import ZipFile
 
 from report_audit import WindowsAudit, sample_window
+import report_m4
 
 REPO = "kywoo26/gitd-lab"
 OUTPUT = Path("docs/report/data")
@@ -199,7 +201,7 @@ def session_process(row, source, images):
                 total=sum(images.values()) if images is not None else None, by_image=images)
 
 
-def simulations(directory, context):
+def simulations(directory, context, *, strict=False):
     condition = load(directory / "matrix.json")["condition"]
     delay = int(condition[6:-2]) if condition.startswith("delay-") else None
     profile = condition if delay is not None else {"p0x": "P0′", "p1": "P1", "p1b": "P1b", "p2": "P2"}[condition]
@@ -220,6 +222,8 @@ def simulations(directory, context):
     node = directory/"node"
     base = {row["mode"]: row["session_ms"]["median"]
             for row in session_rows(directory/"baseline-node", context, "read-loop")}
+    if strict and not load(directory/"baseline-node/results.json")["valid"]:
+        base = dict.fromkeys(base)
     counts = node_audit(node)
     data = load(node/"results.json")
     for row in session_rows(node, context, "read-loop"):
@@ -235,12 +239,16 @@ def simulations(directory, context):
                    route=row["routes"], mismatches=row["mismatches"])
 
 
-def baseline_sessions(directory, context, kind, windows, data):
+def baseline_sessions(directory, context, kind, windows, data, *, strict=False):
     os_name = context["os"]
     for node in session_directories(directory):
         rows = list(session_rows(node, context, kind))
+        valid = load(node/"results.json")["valid"]
+        if strict and not valid:
+            for row in rows:
+                row.update(session_ms=stats([]), first_call_ms=None, later_call_ms=dict(median=None, p90=None))
         data["sessions"].extend(rows)
-        if node.name != "node" or not load(node/"results.json")["valid"]:
+        if node.name != "node" or not valid:
             continue
         audit = node_audit(node.with_name(node.name+"-audit") if os_name == "ubuntu" else node, windows)
         c0 = next(row for row in rows if row["mode"] == "C0")
@@ -255,7 +263,7 @@ def baseline_sessions(directory, context, kind, windows, data):
             data["processes"].append(session_process(row, source, images))
 
 
-def build(run, artifacts, missing=()):
+def build(run, artifacts, missing=(), *, strict=False):
     meta = dict(commit=run["head_sha"], run_url=run["html_url"], date=run["created_at"], runners={}, repos={},
                 cells={}, missing=sorted(missing))
     data = dict(meta=meta, forms=[], sessions=[], simulator=[], processes=[], submodules=[], probe={})
@@ -302,9 +310,10 @@ def build(run, artifacts, missing=()):
                                            for key in ("probe", "calibrate")}
                 data["probe"][os_name]["ab"] = probe_ab(directory/"probe-ab.json")
         elif kind == "sim":
-            data["simulator"].extend(simulations(directory, context))
+            data["simulator"].extend(simulations(directory, context, strict=strict))
         else:
-            baseline_sessions(directory, context, "read-loop" if kind.startswith("read-loop") else kind, audit, data)
+            baseline_sessions(directory, context, "read-loop" if kind.startswith("read-loop") else kind,
+                              audit, data, strict=strict)
     return data
 
 
@@ -363,8 +372,89 @@ def download_artifacts(run_id, expected, root):
                                 f"repos/{REPO}/actions/artifacts/{artifact['id']}/zip"], stdout=output, check=True)
             with ZipFile(archive) as files:
                 files.extractall(root/name)
-    if unavailable := expected - {path.name for path in root.glob("matrix-*")}:
+    if unavailable := expected - {path.name for path in root.iterdir() if path.is_dir()}:
         raise ValueError(f"Missing matrix artifacts: {', '.join(sorted(unavailable))}")
+    return {name: max(matches, key=lambda item: (item["created_at"], item["id"]))["id"]
+            for name, matches in sorted(by_name.items())}
+
+
+def run_metadata(run_id):
+    base = f"repos/{REPO}/actions/runs/{run_id}"
+    def get(path):
+        return json.loads(subprocess.check_output(["gh", "api", "-X", "GET", path]))
+    return get(base), get(base + "/jobs?filter=latest&per_page=100")["jobs"]
+
+
+def build_m4(args, root):
+    require = report_m4.require
+    require(args.git_run and args.app_run and not args.allow_missing,
+            "M4 requires --git-run and --app-run. Use --missing-reason for omissions.")
+    missing = {name: reason.strip() for name, _, reason in
+               (item.partition("=") for item in args.missing_reason)}
+    require(all(missing.values()) and len(missing) == len(args.missing_reason),
+            "Each omitted artifact requires one nonempty reason")
+    sources = {}
+    git_data, app_data = {}, {}
+    known = set()
+    git_cells = {f"git-version-{os_name}-latest-{version}": (os_name, version)
+                 for os_name in report_m4.OS for version in report_m4.VERSIONS}
+    app_cells = {f"app-cost-linux-git-{version}": version for version in report_m4.VERSIONS}
+    for kind, run_id in (("matrix", args.run), ("git", args.git_run), ("app", args.app_run)):
+        run, jobs = run_metadata(run_id)
+        require(run["head_sha"] == args.m4 and run["status"] == "completed",
+                f"Run {run_id} must be completed at the selected SHA {args.m4}")
+        if kind == "matrix":
+            omitted = {name for name in missing if name.startswith("matrix-")}
+            expected = set(required_cells(jobs, omitted)) | omitted
+            require(len(expected) == 36, "Expected the 36 full matrix cells")
+        else:
+            expected = set(git_cells if kind == "git" else app_cells)
+        known.update(expected)
+        directory = root/kind
+        directory.mkdir(exist_ok=True)
+        present = expected - missing.keys()
+        ids = download_artifacts(run_id, present, directory) if present else {}
+        sources[kind] = dict(run_url=run["html_url"], attempt=run["run_attempt"], date=run["created_at"],
+                             jobs={job["name"]: dict(url=job["html_url"], conclusion=job["conclusion"])
+                                   for job in jobs if job["conclusion"] != "skipped"},
+                             artifacts={name: dict(id=ids[name], files={
+                                 path.relative_to(directory/name).as_posix(): report_m4.digest(path)
+                                 for path in sorted((directory/name).rglob("*")) if path.is_file()
+                             }) for name in sorted(present)})
+        if kind == "matrix":
+            data = build(run, directory, omitted, strict=True)
+        elif kind == "git":
+            for name, (os_name, version) in git_cells.items():
+                if name not in present:
+                    continue
+                path = directory/name
+                meta = (path/"git-version.txt").read_text(encoding="utf-8-sig").splitlines()
+                expected_version = report_m4.version_string(os_name, version)
+                require(f"commit={args.m4}" in meta and expected_version in meta, f"{name}: wrong SHA/Git")
+                log = (path/"engines.log").read_text(encoding="utf-8-sig")
+                job = next(job for job in jobs if job["name"] == f"git-versions / {os_name}-latest / Git {version}")
+                engine_passed = any(step["name"] == "Run generated engine parity and route tests"
+                                    and step["conclusion"] == "success" for step in job["steps"])
+                git_data[name] = dict(os=os_name, git=expected_version, fixture="app-typical",
+                                      engine_check=engine_passed and "test result: ok" in log,
+                                      suites=report_m4.coverage(load(path/"coverage.json"), os_name, version),
+                                      app_baseline={scenario: report_m4.app_baseline(
+                                          load(path/scenario/"results.json"), scenario, os_name)
+                                          for scenario in report_m4.SCENARIOS})
+        else:
+            for name, version in app_cells.items():
+                if name not in present:
+                    continue
+                path = directory/name
+                meta = (path/"metadata.txt").read_text(encoding="utf-8-sig").splitlines()
+                require(meta[0] == args.m4 and report_m4.version_string("ubuntu", version) in meta,
+                        f"{name}: wrong SHA/Git")
+                app_data[name] = dict(os="ubuntu", git=version,
+                                      **report_m4.app_cost(load(path/"field-replay.json"), version))
+    require(missing.keys() <= known, "Unknown omitted artifact")
+    data["meta"].update(schema=1, sources=sources, missing=missing)
+    data.update(coverage=git_data, app=app_data)
+    return data
 
 
 def main():
@@ -372,14 +462,32 @@ def main():
     parser.add_argument("--run", required=True, type=int)
     parser.add_argument("--allow-missing", action="append", default=[], metavar="ARTIFACT",
                         help="omit this named matrix cell and record it in meta.missing (repeatable)")
+    parser.add_argument("--m4", metavar="SHA", help="write M4 data for this exact measurement commit")
+    parser.add_argument("--git-run", type=int, help="two-OS Git version and coverage run")
+    parser.add_argument("--app-run", type=int, help="Linux app cost run")
+    parser.add_argument("--missing-reason", action="append", default=[], metavar="ARTIFACT=REASON")
+    parser.add_argument("--output", type=Path, help="M4 data destination")
     args = parser.parse_args()
+    if args.m4:
+        if re.fullmatch(r"[0-9a-f]{40}", args.m4) is None:
+            parser.error("--m4 requires a full commit SHA")
+        output = args.output or OUTPUT/"m4"
+        if output.resolve() == OUTPUT.resolve():
+            parser.error("M4 output must be separate from the historical data directory")
+        Path(".scratch").mkdir(exist_ok=True)
+        root = Path(tempfile.mkdtemp(prefix=f"m4-{args.m4[:12]}-", dir=".scratch"))
+        print(f"Raw artifacts: {root}")
+        data = build_m4(args, root)
+        output.mkdir(parents=True, exist_ok=True)
+        for name, value in data.items():
+            save(output/f"{name}.json", value)
+        return
+    if args.git_run or args.app_run or args.missing_reason or args.output:
+        parser.error("M4 options require --m4")
     missing = set(args.allow_missing)
-    run = json.loads(subprocess.check_output(["gh", "api", "-X", "GET", f"repos/{REPO}/actions/runs/{args.run}"]))
+    run, jobs = run_metadata(args.run)
     if run["status"] != "completed" and not missing:
         raise ValueError("A completed matrix run is required")
-    jobs = json.loads(subprocess.check_output([
-        "gh", "api", "-X", "GET", f"repos/{REPO}/actions/runs/{args.run}/jobs?filter=latest&per_page=100",
-    ]))["jobs"]
     expected = required_cells(jobs, missing)
     scratch = Path(".scratch")
     scratch.mkdir(exist_ok=True)
