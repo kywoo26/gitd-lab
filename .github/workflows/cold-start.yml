@@ -49,6 +49,7 @@ jobs:
             echo "Expected distinct binaries for the startup comparison"
             exit 1
           fi
+          sha256sum ".scratch/gitd-before$ext" "target/release/gitd$ext"
       - name: Compare startup on Linux
         if: runner.os == 'Linux'
         run: python3 bench/cold-start.py .scratch/gitd-before target/release/gitd
@@ -57,6 +58,8 @@ jobs:
         run: |
           auditpol /set /subcategory:"Process Creation" /success:enable
           if ($LASTEXITCODE) { throw 'Could not enable process auditing' }
+          reg add HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System\Audit /v ProcessCreationIncludeCmdLine_Enabled /t REG_DWORD /d 1 /f
+          if ($LASTEXITCODE) { throw 'Could not enable command line auditing' }
           $start = Get-Date
           python bench/cold-start.py .scratch/gitd-before.exe target/release/gitd.exe
           if ($LASTEXITCODE) { throw 'Comparison failed' }
@@ -67,22 +70,30 @@ jobs:
           foreach ($event in $events) {
             $parent = $event.Properties[7].Value
             if ($parent -is [string]) { $parent = [Convert]::ToInt64($parent, 16) }
-            $children[[long]$parent] += @(([DateTimeOffset]$event.TimeCreated).ToUnixTimeMilliseconds())
+            $children[[long]$parent] += @(@{
+              time = ([DateTimeOffset]$event.TimeCreated).ToUnixTimeMilliseconds()
+              version = $event.Properties[8].Value -match '(?:^|\s)"?--version"?(?:\s|$)'
+            })
           }
           # Windows may reuse a PID in a later sample.
           $withPid = $samples | Where-Object { $_.pid }
           foreach ($group in ($withPid | Group-Object binary, case)) {
-            $histogram = @($group.Group | ForEach-Object {
-              $sample = $_
-              @($children[[long]$sample.pid] | Where-Object {
-                $_ -ge $sample.begin -and $_ -le $sample.end
-              }).Count
-            } | Group-Object)
+            $counts = foreach ($sample in $group.Group) {
+              $observed = @($children[[long]$sample.pid] | Where-Object {
+                $_.time -ge $sample.begin -and $_.time -le $sample.end
+              })
+              [pscustomobject]@{
+                children = $observed.Count
+                probes = @($observed | Where-Object { $_.version }).Count
+              }
+            }
             Write-Host "$($group.Name) direct children (children: samples)"
-            $histogram | ForEach-Object { Write-Host "$($_.Name): $($_.Count)" }
-            if ($group.Name -eq 'after, fallback') {
-              if ($histogram.Count -ne 1 -or $histogram.Name -ne '0') { throw 'Fallback spawned a child' }
-            } elseif ($histogram.Name -contains '0') {
-              throw 'Expected a version probe'
+            $counts | Group-Object children | ForEach-Object { Write-Host "$($_.Name): $($_.Count)" }
+            $expected = if ($group.Name -eq 'after, fallback') { 0 } else { 1 }
+            if ($counts | Where-Object { $_.probes -ne $expected }) {
+              throw "$($group.Name): expected $expected version probes per sample"
+            }
+            if ($expected -eq 0 -and ($counts | Where-Object { $_.children -ne 0 })) {
+              throw 'Fallback spawned a child'
             }
           }
