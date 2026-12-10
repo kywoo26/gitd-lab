@@ -33,3 +33,26 @@ jobs:
           node-version: 'lts/*'
       - run: cargo build -p gitd
       - run: node --test clients/node/client.test.mjs bench/node/replay.test.mjs
+
+  pipe-review-benchmark:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      CARGO_BUILD_JOBS: 6
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 'lts/*'
+      - name: Compare main and PR pipe round trips
+        run: |
+          New-Item -ItemType Directory -Force .scratch | Out-Null
+          cargo build --locked -p gitd
+          Copy-Item target/debug/gitd.exe .scratch/gitd-pr.exe
+          git fetch --depth=1 origin main
+          git worktree add --detach .scratch/main FETCH_HEAD
+          git -C .scratch/main rev-parse HEAD
+          cargo build --locked --manifest-path .scratch/main/Cargo.toml --target-dir target -p gitd
+          Copy-Item target/debug/gitd.exe .scratch/gitd-main.exe
+          node bench/node/pipe-review-ci.mjs .scratch/gitd-main.exe .scratch/gitd-pr.exe
