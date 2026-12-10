@@ -170,6 +170,34 @@ const STATES: &[Case] = &[
             Fallback,
         )
     },
+    case(
+        "unpaired uppercase literal in an ignore class",
+        |h| {
+            config(h, "core.ignoreCase", "true");
+            write(h, ".gitignore", "[A]\n");
+            write(h, "a", "x");
+        },
+        Fallback,
+    ),
+    Case {
+        args: DIFF,
+        ..case(
+            "attribute double star at the end of a path component",
+            |h| changed_with_rule(h, "a/bc/d", "a/b** text eol=crlf\n"),
+            Fallback,
+        )
+    },
+    case(
+        "paired class literals and whole-component double stars",
+        |h| {
+            config(h, "core.ignoreCase", "true");
+            write(h, ".gitignore", "[Bb]in/\n[Dd]ebug/\n**/x\nx/**\na/**/b\n");
+            for path in ["Bin/out", "debug/out", "dir/x", "x/out", "a/sub/b"] {
+                write(h, path, "ignored");
+            }
+        },
+        Native,
+    ),
 ];
 
 #[test]

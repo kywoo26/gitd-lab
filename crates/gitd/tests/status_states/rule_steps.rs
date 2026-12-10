@@ -77,7 +77,7 @@ pub(crate) fn shape(lab: &mut Lab, rng: &mut Rng) -> String {
     };
     let [one, two] = rules;
     let padded = |len: usize| [one, b" ", &[b'x'; 2100][..]].concat()[..len].to_vec();
-    let what = rng.below(20);
+    let what = rng.below(22);
     let content: Vec<u8> = match what {
         0 => [b"\xef\xbb\xbf", one, b"\n", two, b"\n"].concat(),
         1 => [one, b"\n", two, b"\r"].concat(),
@@ -109,6 +109,11 @@ pub(crate) fn shape(lab: &mut Lab, rng: &mut Rng) -> String {
             pattern_rule(lab, file, pattern, name)
         }
         14 => pattern_rule(lab, file, "a**/b", if ignore { "ab" } else { "a/x/b" }),
+        15 => {
+            lab.git(&["config", "core.ignoreCase", "true"]);
+            pattern_rule(lab, file, rng.pick(&["[A]", "[!A]"]), "a")
+        }
+        16 => pattern_rule(lab, file, "a/b**", "a/bc/d"),
         _ => {
             let len = [1023, 1024, 1025, 2046, 2047, 2048][rng.below(6)];
             let end: &[u8] = [&b"\n"[..], b"\r\n", b"\r", b""][rng.below(4)];

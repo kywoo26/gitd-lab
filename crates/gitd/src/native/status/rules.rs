@@ -17,6 +17,15 @@ use super::lines;
 /// one of exactly this size, but git 2.56 warns about that one too.
 const MAX_FILE: u64 = 100 * 1024 * 1024;
 
+fn ignore_case(repo: &gix::Repository) -> Option<bool> {
+    Some(
+        repo.config_snapshot()
+            .try_boolean("core.ignoreCase")
+            .ok()?
+            .unwrap_or(false),
+    )
+}
+
 /// Whether git opens every ignore file of a walk without a warning
 /// (`dir.c`, `add_patterns`): each `.gitignore` among `walked`, the paths of
 /// the index and what the walk found beside them, has to be a file that can
@@ -28,6 +37,7 @@ pub(super) fn ignore_files_quiet(
     walked: impl Iterator<Item = impl AsRef<[u8]>>,
 ) -> Option<()> {
     let workdir = repo.workdir()?;
+    let ignore_case = ignore_case(repo)?;
     for path in walked {
         // The name may be that of a directory above what was found.
         let path = path.as_ref().as_bstr();
@@ -38,7 +48,7 @@ pub(super) fn ignore_files_quiet(
                 && matches!(path.get(end), None | Some(b'/'));
             if whole {
                 let file = workdir.join(gix::path::from_bstr(path[..end].as_bstr()).ok()?);
-                plain_ignore_file(&file, false)?;
+                plain_ignore_file(&file, false, ignore_case)?;
             }
             from = end;
         }
@@ -48,10 +58,11 @@ pub(super) fn ignore_files_quiet(
 
 /// Git initializes the repository and user excludes for status even with -uno.
 pub(super) fn standard_excludes_quiet(repo: &gix::Repository) -> Option<()> {
-    plain_ignore_file(&repo.common_dir().join("info/exclude"), true)?;
+    let ignore_case = ignore_case(repo)?;
+    plain_ignore_file(&repo.common_dir().join("info/exclude"), true, ignore_case)?;
     let named = repo.config_snapshot().trusted_path("core.excludesFile");
     if let Some(file) = named.ok()?.or_else(|| user_file("ignore")) {
-        plain_ignore_file(&file, true)?;
+        plain_ignore_file(&file, true, ignore_case)?;
     }
     Some(())
 }
@@ -60,12 +71,14 @@ pub(super) fn standard_excludes_quiet(repo: &gix::Repository) -> Option<()> {
 /// not too large, and of the common shape (`lines::common`). Where a
 /// directory can be opened, git opens one of that name and gets nothing
 /// out of it, without a word.
-fn plain_ignore_file(file: &Path, follow: bool) -> Option<()> {
+fn plain_ignore_file(file: &Path, follow: bool, ignore_case: bool) -> Option<()> {
     if cfg!(unix) && !follow && file.symlink_metadata().is_ok_and(|found| found.is_dir()) {
         return Some(());
     }
     let plain = match readable(file, follow)? {
-        Found::File(len) => len < MAX_FILE && lines::common(&std::fs::read(file).ok()?),
+        Found::File(len) => {
+            len < MAX_FILE && lines::common(&std::fs::read(file).ok()?, ignore_case)
+        }
         Found::Nothing => true,
     };
     plain.then_some(())
@@ -84,6 +97,7 @@ pub(super) fn attribute_files_quiet(
         return Some(());
     }
     let workdir = repo.workdir()?;
+    let ignore_case = ignore_case(repo)?;
     let mut dirs: BTreeSet<&BStr> = BTreeSet::from([BStr::new("")]);
     for (path, _) in read {
         let mut dir = path.as_bstr();
@@ -105,7 +119,7 @@ pub(super) fn attribute_files_quiet(
         let top = dir.is_empty();
         let quiet = match readable(&file, false)? {
             Found::File(len) if len >= MAX_FILE => return None,
-            Found::File(_) => lines::quiet(&std::fs::read(&file).ok()?, top),
+            Found::File(_) => lines::quiet(&std::fs::read(&file).ok()?, top, ignore_case),
             // git reads the file from the index when the work tree has none.
             Found::Nothing => match index.entry_by_path(name.as_bstr()) {
                 None => continue,
@@ -115,7 +129,7 @@ pub(super) fn attribute_files_quiet(
                     let size = repo.find_header(entry.id).ok()?.size();
                     (size < MAX_FILE).then_some(())?;
                     let blob = repo.find_object(entry.id).ok()?;
-                    lines::quiet(&blob.data, top)
+                    lines::quiet(&blob.data, top, ignore_case)
                 }
             },
         };
@@ -128,7 +142,7 @@ pub(super) fn attribute_files_quiet(
         match readable(&file, true)? {
             Found::File(len) if len >= MAX_FILE => return None,
             Found::File(_) => {
-                lines::quiet(&std::fs::read(&file).ok()?, true).then_some(())?;
+                lines::quiet(&std::fs::read(&file).ok()?, true, ignore_case).then_some(())?;
             }
             Found::Nothing => {}
         }
