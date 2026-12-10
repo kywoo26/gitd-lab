@@ -150,7 +150,9 @@ fn show_preserves_shallow_and_graft_diagnostics() {
         } else {
             "bad".to_owned()
         };
-        std::fs::write(h.cwd.join(".git").join(file), contents + "\n").unwrap();
+        let path = h.cwd.join(".git").join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, contents + "\n").unwrap();
         for args in [
             &["show", "HEAD:tracked.txt"][..],
             &["show", "--textconv", "HEAD:tracked.txt"],
