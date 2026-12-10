@@ -26,12 +26,14 @@ enum Names {
     Prefixed(&'static [&'static str]),
     /// Any, and none.
     Any,
+    /// Any, but not none.
+    Named,
 }
 
 impl Names {
     fn cover(&self, subsection: Option<&str>) -> bool {
         match (self, subsection) {
-            (Self::None, None) | (Self::Any, _) => true,
+            (Self::None, None) | (Self::Any, _) | (Self::Named, Some(_)) => true,
             (Self::These(names), Some(name)) => names.contains(&name),
             (Self::Prefixed(prefixes), Some(name)) => {
                 prefixes.iter().any(|prefix| name.starts_with(prefix))
@@ -47,6 +49,7 @@ impl Names {
             Self::These(names) => names.iter().map(|name| Some((*name).to_owned())).collect(),
             Self::Prefixed(prefixes) => prefixes.iter().map(|p| Some(format!("{p}x"))).collect(),
             Self::Any => vec![None, Some("x".to_owned())],
+            Self::Named => vec![Some("x".to_owned())],
         }
     }
 }
@@ -259,7 +262,10 @@ mod tests {
         for (form, _) in gitd_proto::form::examples() {
             let reads = matches!(
                 form,
-                Form::SubmoduleStatus | Form::Status(_) | Form::DiffNameStatus
+                Form::SubmoduleStatus
+                    | Form::Status(_)
+                    | Form::DiffNameStatus
+                    | Form::LsFilesStage(_)
             );
             assert_eq!(keys(&form).iter().any(extra), reads, "{form:?}");
         }

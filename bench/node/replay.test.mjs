@@ -83,9 +83,9 @@ test('calls the daemon answers in-process are native in every connected mode', a
   assert.equal((await runGit(['init', '-q'], { cwd, env })).code, 0);
   const identity = ['-c', 'user.name=T', '-c', 'user.email=t@example.invalid'];
   assert.equal((await runGit([...identity, 'commit', '-q', '--allow-empty', '-m', 'x'], { cwd, env })).code, 0);
-  const argv = [['rev-parse', 'HEAD'], ['log', '-n', '1', '--format=%H']];
+  const argv = [['rev-parse', 'HEAD'], ['log', '-n', '1', '--format=%H'], ['rev-parse', 'HEAD']];
   const comparisons = modes([git]);
-  const rounds = await runSessions(comparisons, { argv, cwd, gitd, env, sessions: 1 });
+  const rounds = await runSessions(comparisons, { argv, cwd, gitd, env, sessions: 1, concurrency: 4, maxConnections: 2 });
   const connected = rounds[0].filter(run => run.id !== 'C0');
   assert.ok(connected.length >= 1);
   for (const { id, calls } of connected) {

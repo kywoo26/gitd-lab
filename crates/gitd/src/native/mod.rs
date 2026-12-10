@@ -11,6 +11,7 @@
 //! out. To add a command: a form in `gitd_proto::form`, a module here, and an
 //! arm in `answer`.
 
+mod cat_file;
 mod commit_graph;
 pub(crate) mod config;
 mod config_files;
@@ -20,11 +21,15 @@ mod environment;
 mod for_each_ref;
 mod gitdir;
 mod log;
+mod ls_files;
+mod mailmap_files;
 mod packed_refs;
 mod quote;
 mod rev_parse;
+mod show;
 mod status;
 mod submodule_status;
+mod tree_path;
 
 use std::path::Path;
 use std::sync::OnceLock;
@@ -64,6 +69,9 @@ pub(crate) fn answer(request: &Request) -> Answer {
                 Form::RevParseHead => rev_parse::answer(&repo),
                 Form::ForEachRef(form) => for_each_ref::answer(&form, &repo),
                 Form::Log(log) => log::answer(&log, &repo),
+                Form::CatFileSize(target) => cat_file::answer(&target, &repo),
+                Form::LsFilesStage(files) => ls_files::answer(&files, &repo, cwd),
+                Form::Show(target) => show::answer(&target, &repo, cwd),
                 Form::Status(status) => status::answer(&status, &repo, request),
                 Form::DiffNameStatus => diff::answer(&repo),
                 Form::SubmoduleStatus => submodule_status::answer(&repo, Path::new(&request.cwd)),
@@ -93,6 +101,7 @@ fn same_environment(request: &Request) -> bool {
 /// missing one on stderr), configuration git accepts (`config`), read
 /// from the files git reads (`config_files`).
 fn open(cwd: &Path, form: &Form) -> Option<gix::Repository> {
+    let _span = gix::trace::coarse!("gitd.open");
     let repo = gix::discover(cwd).ok()?;
     let config = repo.config_snapshot();
     let files_refs = config
