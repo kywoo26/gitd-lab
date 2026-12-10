@@ -143,14 +143,24 @@ jobs:
           # MinGit's system config includes the runner's installed Git configs.
           # testkit preserves this override for both the oracle and the helper.
           $env:GIT_CONFIG_SYSTEM = (New-Item -ItemType File -Force .scratch/git-matrix-system.gitconfig).FullName
-          $tests = 'log_format', 'status_states', 'native', 'native_objects', 'native_status', 'native_status_submodule'
+          $tests = 'log_format', 'status_states', 'native', 'native_diff', 'native_objects', 'native_status', 'native_status_submodule'
           # Include the standalone M4 engine targets once present in the selected ref.
-          $tests += 'revision_queries', 'object_expressions', 'native_environment' |
+          $tests += 'revision_queries', 'object_expressions', 'native_environment', 'list_entries' |
             Where-Object { Test-Path "crates/gitc/tests/$_.rs" }
+          $tests += 'pack_index'
           $targets = $tests | ForEach-Object { '--test'; $_ }
           cargo test --locked --no-fail-fast -p gitd -p gitc @targets -- --nocapture 2>&1 |
             Tee-Object -FilePath $log -Append
           exit $LASTEXITCODE
+
+      - name: Compare fixed coverage inputs with the selected Git
+        if: ${{ !cancelled() && steps.git-version.outcome == 'success' }}
+        shell: bash
+        run: |
+          ext=
+          if [[ "$RUNNER_OS" == Windows ]]; then ext=.exe; fi
+          node bench/node/coverage-replay.mjs --git "$MATRIX_GIT_EXE" --gitd "target/debug/gitd$ext" \
+            --out .scratch/git-matrix-results 2>&1 | tee .scratch/git-matrix-results/coverage.log
 
       - uses: actions/upload-artifact@v7.0.2
         if: ${{ !cancelled() }}

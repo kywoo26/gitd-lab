@@ -13,8 +13,12 @@ use super::extensions::{self, Layout, varint};
 /// The size of a SHA-1 and so of the checksum at the end.
 const CHECKSUM: usize = 20;
 
-pub(super) fn read(repo: &gix::Repository) -> Option<State> {
-    let data = std::fs::read(repo.index_path()).ok()?;
+pub(in crate::native) fn read(repo: &gix::Repository) -> Option<State> {
+    use std::io::Read as _;
+    let mut file = std::fs::File::open(repo.index_path()).ok()?;
+    let timestamp = filetime::FileTime::from(file.metadata().ok()?.modified().ok()?);
+    let mut data = Vec::new();
+    file.read_to_end(&mut data).ok()?;
     let body = data.len().checked_sub(CHECKSUM)?;
     let stored = &data[body..];
     // An all-zero checksum is what `index.skipHash` writes, and git and gix
@@ -28,7 +32,7 @@ pub(super) fn read(repo: &gix::Repository) -> Option<State> {
     }
     let (state, _) = State::from_bytes(
         &data,
-        filetime::FileTime::zero(),
+        timestamp,
         gix::hash::Kind::Sha1,
         gix::index::decode::Options::default(),
     )
@@ -48,6 +52,11 @@ fn layout(data: &[u8], state: &State) -> Option<Layout> {
     let mut strips = Vec::new();
     let mut name_lens = Vec::with_capacity(starts.capacity());
     for entry in state.entries() {
+        // gix truncates mode bits that Git can print verbatim.
+        let mode = u32::from_be_bytes(data.get(at + 24..at + 28)?.try_into().ok()?);
+        if mode != entry.mode.bits() {
+            return None;
+        }
         starts.push(at);
         name_lens.push(entry.path(state).len());
         let flags = u16::from_be_bytes(data.get(at + 60..at + 62)?.try_into().ok()?);

@@ -35,9 +35,11 @@ crate::gitd_commands!(declare_forms);
 
 pub use cat_file::CatFile;
 pub use config_get::ConfigGet;
+pub use diff::{DiffNames, DiffOutput, DiffTarget};
 pub use for_each_ref::{Atom, ForEachRef};
 pub use log::{Ending, Log, Part};
 pub use ls_files::LsFiles;
+pub use rev_list::RevList;
 pub use rev_parse::RevParsePart;
 pub use show::Show;
 pub use status::{Format, IgnoreSubmodules, Status, Untracked};
@@ -82,7 +84,9 @@ pub fn parse(argv: &[String]) -> Option<Form> {
 pub fn examples() -> Vec<(Form, &'static [&'static str])> {
     let log = Log {
         reference: None,
-        max_count: 1,
+        range: None,
+        reverse: false,
+        max_count: Some(1),
         ending: Ending::Terminator,
         nul: false,
         template: vec![Part::Hash],
@@ -94,11 +98,9 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
     };
     let files = LsFiles {
         paths: vec!["tracked.txt".to_owned()],
+        nul: false,
     };
     let log_template = Log {
-        reference: None,
-        max_count: 1,
-        ending: Ending::Terminator,
         nul: true,
         template: vec![
             Part::Hash,
@@ -118,11 +120,7 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
             Part::Body,
         ],
         utf8_output: true,
-    };
-    let config_get = ConfigGet {
-        section: "core".to_owned(),
-        subsection: None,
-        name: "bare".to_owned(),
+        ..log.clone()
     };
     let (refs, tracking) = for_each_ref::example();
     let (objects, object_query) = for_each_ref::objects_example();
@@ -132,23 +130,25 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
         Form::RevParse(rev_parse),
         Form::SymbolicRef,
         Form::MergeBase(["HEAD".into(), "HEAD".into()]),
-        Form::RevList(["HEAD".into(), "HEAD".into()]),
+        Form::RevList(RevList::Count(["HEAD".into(), "HEAD".into()])),
         Form::Log(log),
         Form::CatFile(CatFile::Size(size.clone())),
+        Form::LsTree,
+        Form::LsFilesOthers,
         Form::LsFilesStage(files),
         Form::Show(Show {
             target: size,
             textconv: true,
         }),
         Form::Log(log_template),
-        Form::DiffNameStatus,
-        Form::ConfigGet(config_get),
+        Form::ConfigGet(config_get_example()),
         Form::ForEachRef(refs),
         Form::ForEachRef(objects),
         Form::SubmoduleStatus,
     ]
     .into_iter()
     .chain(status_examples())
+    .chain(diff::examples())
     .map(|form| {
         let argv: &'static [&'static str] = match &form {
             Form::RevParseHead => &["rev-parse", "HEAD"],
@@ -167,10 +167,13 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
             ],
             Form::Log(_) => &["log", "-n", "1", "--format=%H"],
             Form::CatFile(_) => &["cat-file", "-s", "HEAD:tracked.txt"],
+            Form::LsTree => &["ls-tree", "-r", "--name-only", "-z", "HEAD", "--"],
+            Form::LsFilesOthers => &["ls-files", "--others", "--exclude-standard", "-z", "--"],
             Form::LsFilesStage(_) => &["ls-files", "--stage", "--", "tracked.txt"],
             Form::Show(_) => &["show", "--textconv", "HEAD:tracked.txt"],
             Form::Status(status) => status_example_args(status),
             Form::DiffNameStatus => &["diff", "--name-status", "-z", "--diff-filter=ADMR", "--"],
+            Form::DiffNames(_) => &["diff", "--cached", "--name-only", "HEAD", "--"],
             Form::ConfigGet(_) => &["config", "--get", "core.bare"],
             Form::ForEachRef(refs) if refs.atoms.contains(&Atom::PeeledObjectName) => object_query,
             Form::SubmoduleStatus => &["submodule", "status"],
@@ -179,6 +182,14 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
         (form, argv)
     })
     .collect()
+}
+
+fn config_get_example() -> ConfigGet {
+    ConfigGet {
+        section: "core".to_owned(),
+        subsection: None,
+        name: "bare".to_owned(),
+    }
 }
 
 fn status_examples() -> [Form; 4] {
@@ -276,7 +287,9 @@ mod tests {
         let log = |utf8_output| {
             Form::Log(Log {
                 reference: None,
-                max_count: 1,
+                range: None,
+                reverse: false,
+                max_count: Some(1),
                 ending: Ending::Terminator,
                 nul: false,
                 template: vec![Part::Hash],

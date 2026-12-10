@@ -13,7 +13,6 @@ use gix::{
     refs::TargetRef,
 };
 
-mod history;
 mod names;
 mod objects;
 mod upstream;
@@ -23,26 +22,7 @@ pub(super) use upstream::check_remotes;
 type Refs<'repo> = BTreeMap<String, gix::Reference<'repo>>;
 
 pub(super) fn answer(form: &ForEachRef, repo: &Repository) -> Option<Vec<u8>> {
-    let dir = repo.common_dir();
-    if cfg!(target_os = "macos") && form.patterns.iter().any(|pattern| !pattern.is_ascii())
-        || repo.git_dir() != dir
-        || repo.is_shallow().ok()?
-        || ["info/grafts", "objects/info/http-alternates"]
-            .iter()
-            .any(|p| dir.join(p).exists())
-        || dir
-            .join("refs")
-            .symlink_metadata()
-            .is_ok_and(|m| m.is_symlink())
-    {
-        return None;
-    }
-    let config = repo.config_snapshot();
-    // gix applies precomposeUnicode even where Git ignores it.
-    if !cfg!(target_os = "macos") && config.boolean("core.precomposeUnicode") == Some(true) {
-        return None;
-    }
-    check_loose_refs(&dir.join("refs"), "refs")?;
+    check_repository(form, repo)?;
     let platform = repo.references().ok()?;
     let mut refs = Refs::new();
     for reference in platform.all().ok()? {
@@ -59,35 +39,50 @@ pub(super) fn answer(form: &ForEachRef, repo: &Repository) -> Option<Vec<u8>> {
         .keys()
         .map(|name| Some((name.as_str(), resolve(&refs, name)?)))
         .collect::<Option<_>>()?;
+    let has_upstream = form.atoms.iter().copied().any(Atom::is_upstream);
+    let upstream_short = form.atoms.contains(&Atom::UpstreamShort);
     let tracking = form.atoms.contains(&Atom::Track);
+    let shortens = upstream_short || form.atoms.contains(&Atom::RefShort)
+        || form.atoms.contains(&Atom::SymShort);
+    if shortens || has_upstream {
+        names::check_includes(repo, &refs)?;
+    }
+    if has_upstream {
+        upstream::check_remotes(repo)?;
+    }
     if form.atoms.contains(&Atom::PeeledObjectName) {
         super::commit_graph::load(repo).ok()?;
         super::pack_index::check(repo)?;
     }
-    let ids = if tracking {
-        upstream::check_remotes(repo)?;
-        direct.iter().map(|(&name, &(id, _))| (name, id)).collect()
-    } else {
-        BTreeMap::new()
-    };
     let head = if form.atoms.contains(&Atom::Head) {
         names::head(repo, &refs)?
     } else {
         ""
     };
-    let strict = (form.atoms.contains(&Atom::RefShort) || form.atoms.contains(&Atom::SymShort))
-        && names::strict(repo, &refs)?;
-    let history = history::History::new(repo);
+    let strict = shortens
+        && repo.config_snapshot().try_boolean("core.warnAmbiguousRefs").ok()?.unwrap_or(true);
+    let history = super::history::History::new(repo);
     let mut out = Vec::new();
     for (&name, &(id, peeled_hint)) in &direct {
         if !form.patterns.is_empty() && !form.patterns.iter().any(|p| matches(p, name)) {
             continue;
         }
-        let [short, track, remote, merge] = if tracking {
-            upstream::fields(repo, &history, &ids, name, id)?
+        let mapping = if has_upstream {
+            upstream::mapping(repo, &refs, name)?
         } else {
-            Default::default()
+            upstream::Mapping::Unconfigured
         };
+        let (mut short, mut track, mut remote_name, mut remote_ref) = ("", String::new(), "", "");
+        if let upstream::Mapping::Configured { remote, merge, dest } = &mapping {
+            (remote_name, remote_ref) = (remote, merge);
+            if upstream_short {
+                short = names::short(repo, &refs, dest, strict)?;
+            }
+            if tracking {
+                let theirs = direct.get(dest.as_str()).map(|&(id, _)| id);
+                track = upstream::tracking(repo, &refs, &history, id, dest, theirs)?;
+            }
+        }
         for atom in &form.atoms {
             let value = match atom {
                 Atom::Nul => "\0",
@@ -111,16 +106,38 @@ pub(super) fn answer(form: &ForEachRef, repo: &Repository) -> Option<Vec<u8>> {
                 },
                 Atom::ObjectName => &id.to_string(),
                 Atom::PeeledObjectName => &objects::peeled(repo, id, peeled_hint)?,
-                Atom::UpstreamShort => &short,
+                Atom::UpstreamShort => short,
                 Atom::Track => &track,
-                Atom::RemoteName => &remote,
-                Atom::RemoteRef => &merge,
+                Atom::RemoteName => remote_name,
+                Atom::RemoteRef => remote_ref,
             };
             out.extend_from_slice(value.as_bytes());
         }
         out.push(b'\n');
     }
     Some(out)
+}
+
+fn check_repository(form: &ForEachRef, repo: &Repository) -> Option<()> {
+    let dir = repo.common_dir();
+    if cfg!(target_os = "macos") && form.patterns.iter().any(|pattern| !pattern.is_ascii())
+        || repo.git_dir() != dir
+        || repo.is_shallow().ok()?
+        || ["info/grafts", "objects/info/http-alternates"]
+            .iter()
+            .any(|p| dir.join(p).exists())
+        || dir
+            .join("refs")
+            .symlink_metadata()
+            .is_ok_and(|m| m.is_symlink())
+    {
+        return None;
+    }
+    // gix applies precomposeUnicode even where Git ignores it.
+    if !cfg!(target_os = "macos") && repo.config_snapshot().boolean("core.precomposeUnicode") == Some(true) {
+        return None;
+    }
+    check_loose_refs(&dir.join("refs"), "refs")
 }
 
 fn check_kind(repo: &Repository, id: ObjectId, kind: Kind) -> Option<()> {

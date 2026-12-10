@@ -23,13 +23,16 @@ fn check(harness: &Harness, expected: Expect) {
             | gitd_proto::form::Form::ConfigGet(_)
             | gitd_proto::form::Form::CatFile(_)
             | gitd_proto::form::Form::LsFilesStage(_)
+            | gitd_proto::form::Form::LsFilesOthers
             | gitd_proto::form::Form::DiffNameStatus => Expect::Native,
             gitd_proto::form::Form::Log(_)
             | gitd_proto::form::Form::MergeBase(_)
             | gitd_proto::form::Form::RevList(_)
             | gitd_proto::form::Form::ForEachRef(_)
             | gitd_proto::form::Form::Status(_)
-            | gitd_proto::form::Form::Show(_) => expected,
+            | gitd_proto::form::Form::Show(_)
+            | gitd_proto::form::Form::DiffNames(_)
+            | gitd_proto::form::Form::LsTree => expected,
             gitd_proto::form::Form::SubmoduleStatus => continue,
         };
         harness.assert(argv, route);

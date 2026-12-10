@@ -15,7 +15,7 @@ use gix::bstr::{BString, ByteSlice as _};
 /// The lines for `found`, sorted. `None` if a repository holds index
 /// entries, or, with `core.ignoreCase`, if a name differs from one in the
 /// index in case only: what git does then depends on the file system.
-pub(super) fn listed(
+pub(in crate::native) fn listed(
     index: &gix::index::State,
     found: Vec<BString>,
     fold: bool,

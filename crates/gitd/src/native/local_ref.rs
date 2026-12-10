@@ -6,7 +6,7 @@ use gix::{ObjectId, Repository};
 
 pub(super) fn resolve(repo: &Repository, name: Option<&str>) -> Option<ObjectId> {
     let Some(name) = name.filter(|name| *name != "HEAD") else {
-        return super::super::head(repo);
+        return super::head(repo);
     };
     let branch = name.strip_prefix("refs/heads/").unwrap_or(name);
     let full = format!("refs/heads/{branch}");

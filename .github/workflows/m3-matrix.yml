@@ -56,7 +56,8 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}-latest
-    timeout-minutes: 20
+    # Checkout and build, audit, measurement, and cache save can exceed 20 min for this cell.
+    timeout-minutes: ${{ matrix.os == 'windows' && matrix.repo == 'rust' && matrix.kind == 'submodules' && matrix.condition == 'on' && 30 || 20 }}
     env:
       CARGO_BUILD_JOBS: 6
       MATRIX_DEFENDER: ${{ matrix.condition }}

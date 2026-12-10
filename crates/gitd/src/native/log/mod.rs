@@ -17,11 +17,10 @@
 mod commit;
 mod decorations;
 mod mailmap;
-mod start;
 mod walk;
 
 // `status` counts ahead and behind over the same reading of a commit.
-pub(super) use walk::{Commit, parse};
+pub(super) use walk::{Commit, parse, walk};
 
 use std::{cell::OnceCell, collections::HashMap};
 
@@ -34,22 +33,15 @@ use mailmap::Mailmap;
 use super::mailmap_files;
 
 pub(super) fn answer(log: &Log, repo: &gix::Repository) -> Option<Vec<u8>> {
-    let replace_refs = repo.references().ok()?;
-    let replaced = replace_refs
-        .prefixed("refs/replace/")
-        .ok()?
-        .next()
-        .is_some();
-    let grafts = repo.common_dir().join("info").join("grafts");
-    if replaced || repo.is_shallow().ok()? || grafts.exists() || set(repo, "log.showSignature") {
-        return None;
-    }
-    let start = start::resolve(repo, log.reference.as_deref())?;
+    plain_history(repo, log.range.is_none())?;
     let graph = super::commit_graph::load(repo).ok()?;
     let packs = OnceCell::new();
     let check_packs = || *packs.get_or_init(|| super::pack_index::check(repo));
     let readers = Readers::new(log, repo, check_packs)?;
-    let max_count = usize::try_from(log.max_count).ok()?;
+    let max_count = match log.max_count {
+        Some(count) => usize::try_from(count).ok()?,
+        None => usize::MAX,
+    };
     let wants_parents = log.template.contains(&Part::Parents);
     let wants_text = log.template.iter().any(|part| {
         matches!(
@@ -64,18 +56,12 @@ pub(super) fn answer(log: &Log, repo: &gix::Repository) -> Option<Vec<u8>> {
     });
     let mut parents = HashMap::new();
     let mut raw = HashMap::new();
-    let ids = walk::walk(start, max_count, |id| {
+    let read = |id: &ObjectId| {
         let commit = if let Some((graph, commit)) = graph
             .as_ref()
             .and_then(|graph| Some((graph, graph.commit_by_id(*id)?)))
         {
-            walk::Commit {
-                date: commit.committer_timestamp(),
-                parents: commit
-                    .iter_parents()
-                    .map(|pos| Some(graph.id_at(pos.ok()?).to_owned()))
-                    .collect::<Option<_>>()?,
-            }
+            super::commit_graph::walk_record(graph, commit)?
         } else {
             check_packs()?;
             let mut object = repo.find_commit(*id).ok()?;
@@ -89,7 +75,24 @@ pub(super) fn answer(log: &Log, repo: &gix::Repository) -> Option<Vec<u8>> {
             parents.insert(*id, commit.parents.clone());
         }
         Some(commit)
-    })?;
+    };
+    let mut ids = if let Some(range) = &log.range {
+        let history = super::revision_walk::History::new(repo)?;
+        let mut ids = Vec::new();
+        for (id, commit) in history.ordered_range(range, max_count)? {
+            if wants_parents {
+                parents.insert(id, commit.parents);
+            }
+            ids.push(id);
+        }
+        ids
+    } else {
+        let start = super::local_ref::resolve(repo, log.reference.as_deref())?;
+        walk::walk(start, max_count, read)?
+    };
+    if log.reverse {
+        ids.reverse();
+    }
     let line_ending = if log.nul { b'\0' } else { b'\n' };
     let mut out = Vec::new();
     for (index, id) in ids.iter().enumerate() {
@@ -119,6 +122,24 @@ pub(super) fn answer(log: &Log, repo: &gix::Repository) -> Option<Vec<u8>> {
         }
     }
     Some(out)
+}
+
+fn plain_history(repo: &gix::Repository, single_ref: bool) -> Option<()> {
+    // History::new checks the loose directory for range requests.
+    if single_ref && !super::revision_walk::no_loose_replace_refs(repo)? {
+        return None;
+    }
+    let replace_refs = repo.references().ok()?;
+    let replaced = replace_refs
+        .prefixed("refs/replace/")
+        .ok()?
+        .next()
+        .is_some();
+    let grafts = repo.common_dir().join("info").join("grafts");
+    if replaced || repo.is_shallow().ok()? || grafts.exists() || set(repo, "log.showSignature") {
+        return None;
+    }
+    Some(())
 }
 
 /// Whether `key` has a value in any configuration file, with `=` or
