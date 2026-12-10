@@ -1,0 +1,13 @@
+# P2: 사내 측정 전에는 민감도 분석용 (R11 §5.8).
+# Omitting injection, DRM and telemetry understates startup, per-open and contention costs.
+workers = 2                     # [근거] WDK scanner example.
+req_fixed_us = 500              # [추정] Multiple filter drivers.
+proc_sync_us = 20000            # [추정] R11 public range between 11 ms and seconds.
+scan_fixed_us = 13600           # [근거] tar-derived per-file cost.
+image_fixed_us = 94000          # [근거] JUCS 2019 AVG DLL CREATE mean.
+scan_mbps = 20                  # [추정] Slower inspection engine.
+untrusted_image_ms = 2000       # [근거] DeepGuard example and published range.
+untrusted_exec_policy = "cached" # [추정] Same cache policy as P1.
+write_scan = "on_close"         # [근거] MS security blog and WDK example, as in R11.
+pipe_us = 1000                  # [추정] Multiple filter drivers.
+cache_entries = 1000000         # [추정] Avoid eviction.

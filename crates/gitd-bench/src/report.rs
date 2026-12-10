@@ -16,7 +16,9 @@ pub(crate) struct Cell<'a> {
     pub variant: &'a str,
     pub scenario: &'a str,
     pub mismatch: bool,
-    pub first_ms: f64,
+    pub first_ms: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent: Option<crate::profile::AgentReport>,
     pub repeat_median_ms: Option<f64>,
     pub repeat_p90_ms: Option<f64>,
     pub proc_count: u32,
@@ -25,7 +27,23 @@ pub(crate) struct Cell<'a> {
     pub runs: Vec<Sample>,
 }
 
-impl Cell<'_> {
+impl<'a> Cell<'a> {
+    pub(crate) fn new(variant: &'a str, scenario: &'a str) -> Self {
+        Self {
+            variant,
+            scenario,
+            mismatch: false,
+            first_ms: None,
+            agent: None,
+            runs: Vec::new(),
+            repeat_median_ms: None,
+            repeat_p90_ms: None,
+            proc_count: 0,
+            proc_count_source: "",
+            route: None,
+        }
+    }
+
     pub(crate) fn summarize(&mut self) {
         let repeats = self
             .runs
@@ -46,8 +64,10 @@ fn summary(variants: &[String], cells: &[Cell<'_>]) -> Result<String> {
         for cell in row {
             if cell.mismatch {
                 write!(summary, " mismatch /")?;
-            } else {
-                write!(summary, " first_ms {:.3} /", cell.first_ms)?;
+            } else if cell.agent.as_ref().is_some_and(|agent| !agent.valid()) {
+                write!(summary, " invalid agent run /")?;
+            } else if let Some(first) = cell.first_ms {
+                write!(summary, " first_ms {first:.3} /")?;
                 if let (Some(median), Some(p90)) = (cell.repeat_median_ms, cell.repeat_p90_ms) {
                     write!(summary, " repeat median {median:.3} ms, p90 {p90:.3} ms /")?;
                 }
@@ -71,6 +91,13 @@ fn summary(variants: &[String], cells: &[Cell<'_>]) -> Result<String> {
         let matches = relevant.count() - mismatches;
         writeln!(summary, "| {variant} | {matches} | {mismatches} |")?;
     }
+    if let Some(agent) = cells.iter().find_map(|cell| cell.agent.as_ref()) {
+        writeln!(
+            summary,
+            "\nProfile: {}. Fresh agent and daemon socket per scenario/variant. First call is cold; later calls reuse the cache.",
+            agent.profile
+        )?;
+    }
     Ok(summary)
 }
 
@@ -90,7 +117,8 @@ mod tests {
             variant: "b",
             scenario: "rev-parse",
             mismatch: false,
-            first_ms: 10.0,
+            first_ms: Some(10.0),
+            agent: None,
             repeat_median_ms: Some(2.0),
             repeat_p90_ms: Some(3.0),
             proc_count: 1,

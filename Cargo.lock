@@ -411,6 +411,7 @@ dependencies = [
 name = "gitd-probe"
 version = "0.0.0"
 dependencies = [
+ "gitd-proto",
  "serde_json",
  "tempfile",
 ]
