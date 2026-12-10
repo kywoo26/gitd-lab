@@ -8,7 +8,7 @@
 
 /// The kinds of value. gix reads a key without `=` as an empty value, so
 /// an empty value counts as missing: only `Bool` and `Unread` take it.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Value {
     /// Anything: git does not read the key on these paths.
     Unread,
@@ -106,9 +106,9 @@ fn color(value: &str) -> bool {
         colors += 1;
         let named = ["normal", "default"].contains(&word)
             || COLORS.contains(&word.strip_prefix("bright").unwrap_or(word));
-        let hex = word.strip_prefix('#').is_some_and(|hex| {
-            (hex.len() == 6 || hex.len() == 3) && hex.bytes().all(|b| b.is_ascii_hexdigit())
-        });
+        let hex = word
+            .strip_prefix('#')
+            .is_some_and(|hex| hex.len() == 6 && hex.bytes().all(|b| b.is_ascii_hexdigit()));
         let numbered = word == "0"
             || (!word.starts_with('0') && word.bytes().all(|b| b.is_ascii_digit()))
                 && word.parse::<u8>().is_ok();
@@ -184,7 +184,7 @@ mod tests {
                 &[
                     "red",
                     "brightred bold",
-                    "#ff0000 #0f0 nobold no-ul",
+                    "#ff0000 #00ff00 nobold no-ul",
                     "196 normal",
                     "reset",
                 ],

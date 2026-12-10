@@ -100,6 +100,19 @@ fn forms_match_git_in_every_fixture() {
     }
 }
 
+#[test]
+fn mailmap_is_startup_configuration_in_git_2_44() {
+    let harness = Harness::new(Fixture::Clean);
+    let config = harness.repo.path().join(".git/config");
+    let base = std::fs::read_to_string(&config).unwrap();
+    for line in ["file", "blob", "file = ~gitd-unknown-user/x"] {
+        std::fs::write(&config, format!("{base}\n[mailmap]\n\t{line}\n")).unwrap();
+        for (_, args) in gitd_proto::form::examples() {
+            harness.assert(args, Fallback);
+        }
+    }
+}
+
 /// The daemon reads the repository afresh for every request.
 #[test]
 fn a_commit_by_git_shows_at_once() {

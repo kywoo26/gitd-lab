@@ -11,7 +11,8 @@ use gitd_proto::form::{Atom, Form};
 use super::Value::{self, Abbrev, Bool, BoolOr, Color, ColorBool, Date, Int, OneOf, Path, Text};
 use super::{Check, Names, Rule};
 
-const INT: Value = Int(i32::MIN as i64, i32::MAX as i64);
+// Git 2.44 bounds signed parsing by the magnitude of INT_MAX.
+const INT: Value = Int(-(i32::MAX as i64), i32::MAX as i64);
 const COUNT: Value = Int(0, i32::MAX as i64);
 /// `unsigned long`, which is 32 bits on Windows.
 const SIZE: Value = Int(0, u32::MAX as i64);
@@ -298,6 +299,7 @@ pub(super) const RULES: &[Rule] = &[
     // `pretty.<name>` aliases.
     rule("pretty", Names::None, Check::Every(Text, "x")),
     rule("notes", Names::Any, Check::Strict(NOTES)),
+    // Git 2.44 reads mailmap in git_default_config, including for rev-parse.
     rule(
         "mailmap",
         Names::None,
@@ -447,13 +449,15 @@ const UPSTREAM_RULES: &[Rule] = &[
     ),
 ];
 
+// Keep a rule common if a startup configuration reader in any supported
+// Git version reads it for all commands.
 pub(super) fn rules(form: &Form) -> impl Iterator<Item = &'static Rule> {
     let log = matches!(form, Form::Log(_));
     let upstream = matches!(form, Form::ForEachRef(refs) if refs.atoms.contains(&Atom::Track));
     RULES
         .iter()
         .filter(move |rule| match rule.section {
-            "log" | "diff" | "grep" | "format" | "pretty" | "notes" | "mailmap" => log,
+            "log" | "diff" | "grep" | "format" | "pretty" | "notes" => log,
             _ => true,
         })
         .chain(UPSTREAM_RULES.iter().filter(move |_| upstream))
