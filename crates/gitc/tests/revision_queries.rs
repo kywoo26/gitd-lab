@@ -143,7 +143,7 @@ fn symbolic_head_leaves_worktree_qualified_names_to_git() {
         assert!(rename.status.success(), "{rename:?}");
         let expected = h.git(&SYMBOLIC);
         assert!(expected.status.success());
-        assert!(expected.stderr.is_empty());
+        assert_eq!(expected.stderr, b"");
         assert_eq!(expected.stdout, stdout.as_bytes());
         h.assert_route(&SYMBOLIC, Expect::Fallback, Some(expected));
     }
