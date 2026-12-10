@@ -441,11 +441,7 @@ sleep을 쓰는 곳은 셋뿐이다. 네트워크 대기를 흉내 내는 평판
   - `SCM_RIGHTS`를 쓰지 않으므로 에이전트 쪽에 `unsafe`나 추가 의존성이 필요 없다.
   - 다시 연 파일의 `fstat` 신원이 요청의 신원과 다르면 `mismatch`로 기록하고 검사는 건너뛴다.
   - 이미지(H2)는 경로로 연다.
-- **요청 헤더**(little-endian): `magic u16 = 0x5354("ST")`, `version u8 = 1`, `kind u8`, `seq u32`, `tid u32`. 그 뒤 kind별 본문이 온다.
-  - 신원은 `dev u64, ino u64, size u64, mtime_ns i64`다.
-  - 경로는 `u16 길이 + 바이트`다.
-- kind 목록: `PROC_START=1`, `IMAGE=2`, `OPEN=3`, `CLOSE_WRITTEN=4`, `PIPE=5`, `BYE=6`, `HELLO_POLICY=7`(DRM 정책 질의, §5.6), 하네스 제어용 `FLUSH=16`, `BUMP_GENERATION=17`.
-- **응답**: `seq u32`, `status u8`(0 정상, 1 mismatch, 2 에이전트 오류), `hit u8`, `queue_wait_us u32`, `service_us u32`. 거부(접근 차단)는 모사하지 않는다. 언제나 허용한다.
+- 요청 및 응답의 바이트 배치와 버전은 [shim README의 v2 IPC 규약](../../crates/spawn-tax/README.md#v2-검사-에이전트-ipc-버전-1)을 따른다. 접근 차단은 모사하지 않는다.
 - **에이전트가 없거나 죽었을 때**: shim은 *fail-open*으로 동작한다. 비용 없이 진행하고, 프로세스별 `agent_unavailable` 셈을 올리고, 로그에 한 번만 적는다.
   - 하네스는 이 셈이 0이 아닌 실행을 **무효**로 표시한다. 멈추지 않고 결과를 버리는 쪽을 택했는데, Windows에서 `FltSendMessage`에 timeout을 주는 제품도 있으므로 모사가 멈출 이유는 없다(추정).
 - **스레드 모델**(에이전트)
