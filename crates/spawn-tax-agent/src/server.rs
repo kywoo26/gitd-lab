@@ -209,7 +209,7 @@ fn worker(queue: &Queue<Job>, handler: &Handler, log: &Mutex<Log>) -> io::Result
                 &obs,
             );
             let finished = if request.body == Body::Flush {
-                log.finish(handler.profile.workers)
+                log.finish(&handler.profile)
             } else {
                 Ok(())
             };

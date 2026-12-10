@@ -71,7 +71,7 @@ pub(crate) fn query(program: &Path, args: &[&str]) -> Option<String> {
         .then(|| String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
 
-fn path_command(name: &str) -> Option<PathBuf> {
+pub(crate) fn path_command(name: &str) -> Option<PathBuf> {
     let path = env::var_os("PATH")?;
     let extensions = if cfg!(windows) {
         env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into())
@@ -121,24 +121,32 @@ pub(crate) fn measure(
         Command::new(&git).arg("--version"),
         count,
     )?);
-    if let Some(exec_path) = query(&git, &["--exec-path"]) {
-        let name = if cfg!(windows) { "git.exe" } else { "git" };
-        let core = Path::new(&exec_path);
-        let actual = [core.join(name), core.join("../../bin").join(name)];
-        if let Some(actual) = actual.iter().find(|path| path.is_file()) {
-            rows.push(series(
-                "actual git",
-                Command::new(actual).arg("--version"),
-                count,
-            )?);
-        }
+    if let Some(actual) = actual_git(&git) {
+        rows.push(series(
+            "actual git",
+            Command::new(actual).arg("--version"),
+            count,
+        )?);
     }
-    Ok(query(&git, &["--version"]).and_then(|value| {
+    Ok(git_version(&git))
+}
+
+pub(crate) fn actual_git(git: &Path) -> Option<PathBuf> {
+    let path = query(git, &["--exec-path"])?;
+    let core = Path::new(&path);
+    let name = if cfg!(windows) { "git.exe" } else { "git" };
+    [core.join(name), core.join("../../bin").join(name)]
+        .into_iter()
+        .find(|path| path.is_file())
+}
+
+pub(crate) fn git_version(git: &Path) -> Option<String> {
+    query(git, &["--version"]).and_then(|value| {
         let token = value.strip_prefix("git version ")?;
         let numeric = token.replace(".windows.", ".");
         numeric
             .split('.')
             .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
             .then(|| token.to_owned())
-    }))
+    })
 }
