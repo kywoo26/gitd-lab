@@ -18,13 +18,13 @@ pub enum Plan {
     DaemonOrFail,
 }
 
-/// Whether the daemon answers `argv` (the arguments after `git`) in-process.
-/// Nothing is answered in-process yet.
+/// Whether the daemon may answer `argv` (the arguments after `git`)
+/// in-process. The daemon still checks the repository and may fall back.
 ///
 /// A client that is itself a process asks before it connects: a call the
 /// daemon would not answer itself is cheaper to run directly.
-pub fn is_native(_argv: &[String]) -> bool {
-    false
+pub fn is_native(argv: &[String]) -> bool {
+    crate::form::parse(argv).is_some()
 }
 
 /// Decides from the arguments and the caller's environment.
@@ -49,8 +49,9 @@ pub fn plan(argv: &[String], env: impl IntoIterator<Item = (String, String)>) ->
 }
 
 /// Whether an environment variable (name in upper case) changes which
-/// repository or configuration git uses. The daemon does not see the caller's
-/// environment, so such a call stays with the caller.
+/// repository git uses. Such a call stays with the caller. Variables that
+/// change git's configuration or output in other ways travel with the
+/// request instead (`crate::env`).
 fn changes_repo(key: &str) -> bool {
     const KEYS: [&str; 8] = [
         "GIT_DIR",
@@ -62,7 +63,7 @@ fn changes_repo(key: &str) -> bool {
         "GIT_NAMESPACE",
         "GIT_CEILING_DIRECTORIES",
     ];
-    key.starts_with("GIT_CONFIG") || KEYS.contains(&key)
+    KEYS.contains(&key)
 }
 
 #[cfg(test)]
@@ -82,7 +83,7 @@ mod tests {
             (&[("PATH", "/bin"), ("GIT_PAGER", "cat")], Plan::Git),
             (&[("GITC_FORCE_DAEMON", "1")], Plan::DaemonOrFail),
             (&[("GITC_FORCE_DAEMON", "0")], Plan::Git),
-            // Forcing is for tests, which isolate git with GIT_CONFIG_*.
+            // Forcing skips the other checks; the daemon still compares env.
             (
                 &[("GITC_FORCE_DAEMON", "1"), ("GIT_DIR", "x")],
                 Plan::DaemonOrFail,
@@ -107,16 +108,30 @@ mod tests {
     }
 
     #[test]
+    fn native_forms_go_to_the_daemon_unless_the_repository_moves() {
+        let argv = ["rev-parse".to_owned(), "HEAD".to_owned()];
+        let plan_for = |env: &[(&str, &str)]| {
+            let owned = |&(key, value): &(&str, &str)| (key.to_owned(), value.to_owned());
+            plan(&argv, env.iter().map(owned))
+        };
+        assert_eq!(plan_for(&[]), Plan::Daemon);
+        assert_eq!(plan_for(&[("GIT_CONFIG_GLOBAL", "/x")]), Plan::Daemon);
+        assert_eq!(plan_for(&[("git_dir", "x")]), Plan::Git);
+        assert_eq!(plan_for(&[("GITD_DISABLE", "1")]), Plan::Git);
+    }
+
+    #[test]
     fn repo_changing_environment_is_recognized() {
-        for key in [
-            "GIT_DIR",
-            "GIT_WORK_TREE",
-            "GIT_CONFIG_GLOBAL",
-            "GIT_CONFIG_COUNT",
-        ] {
+        for key in ["GIT_DIR", "GIT_WORK_TREE", "GIT_CEILING_DIRECTORIES"] {
             assert!(changes_repo(key), "{key}");
         }
-        for key in ["GIT_PAGER", "GIT_ASKPASS", "PATH", "GITC_FORCE_DAEMON"] {
+        for key in [
+            "GIT_PAGER",
+            "GIT_ASKPASS",
+            "GIT_CONFIG_GLOBAL",
+            "PATH",
+            "GITC_FORCE_DAEMON",
+        ] {
             assert!(!changes_repo(key), "{key}");
         }
     }

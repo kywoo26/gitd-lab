@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { chmod, lstat, mkdir, mkdtemp, rm, symlink } from 'node:fs/promises';
+import { chmod, lstat, mkdir, mkdtemp, rename, rm, symlink } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
-import { createClient, runGit } from './gitd-client.mjs';
+import { compared, createClient, runGit } from './gitd-client.mjs';
 import { connectSocket } from './socket.mjs';
 
 test('real daemon on a protected Unix socket, and unavailable daemon', {
@@ -40,6 +40,59 @@ test('real daemon on a protected Unix socket, and unavailable daemon', {
     assert.ok(['git', 'native', 'fallback'].includes(route));
     assert.deepEqual(output, { stdout: expected.stdout, stderr: expected.stderr, code: expected.code });
   }
+  // The daemon started with this env answers a born HEAD in-process.
+  const identity = ['-c', 'user.name=T', '-c', 'user.email=t@example.invalid'];
+  assert.equal((await runGit([...identity, 'commit', '-q', '--allow-empty', '-m', 'x'], { cwd, env })).code, 0);
+  for (const argv of [['rev-parse', 'HEAD'], ['log', '-n', '1', '--format=%H']]) {
+    const expected = await runGit(argv, { cwd, env });
+    const { route, daemon, ...output } = await client.run(argv, { cwd });
+    assert.deepEqual({ route, daemon }, { route: 'native', daemon: true });
+    assert.deepEqual(output, { stdout: expected.stdout, stderr: expected.stderr, code: expected.code });
+  }
+  // `link/..` is the parent of the link's target, another repository, as
+  // the OS resolves it, not `cwd` as the string says.
+  const other = resolve(endpoint, 'other');
+  await mkdir(resolve(other, 'sub'), { recursive: true });
+  assert.equal((await runGit(['init', '-q'], { cwd: other, env })).code, 0);
+  assert.equal((await runGit([...identity, 'commit', '-q', '--allow-empty', '-m', 'y'], { cwd: other, env })).code, 0);
+  await symlink(resolve(other, 'sub'), resolve(cwd, 'link'));
+  const viaLink = `${cwd}/link/..`;
+  const expected = await runGit(['rev-parse', 'HEAD'], { cwd: viaLink, env });
+  assert.deepEqual(expected.stdout, (await runGit(['rev-parse', 'HEAD'], { cwd: other, env })).stdout);
+  const linked = await client.run(['rev-parse', 'HEAD'], { cwd: viaLink });
+  assert.deepEqual(linked, { stdout: expected.stdout, stderr: expected.stderr, code: 0, route: 'native', daemon: true });
+  // A git of the caller's choosing runs as it is, never the daemon.
+  const chosen = createClient({ env, gitd, git: 'false' });
+  t.after(() => chosen.close());
+  const ran = await chosen.run(['rev-parse', 'HEAD'], { cwd });
+  assert.deepEqual({ code: ran.code, route: ran.route, daemon: ran.daemon }, { code: 1, route: 'fallback', daemon: false });
+  // A link to a directory whose name is not UTF-8 is not sent: decoded with
+  // U+FFFD it would name another repository, the one created here.
+  const bad = Buffer.concat([Buffer.from(`${endpoint}/repo-`), Buffer.from([0xff])]);
+  const replaced = `${endpoint}/repo-\ufffd`;
+  for (const [dir, message] of [[bad, 'original'], [replaced, 'replacement']]) {
+    const made = resolve(endpoint, message);
+    await mkdir(made);
+    assert.equal((await runGit(['init', '-q'], { cwd: made, env })).code, 0);
+    assert.equal((await runGit([...identity, 'commit', '-q', '--allow-empty', '-m', message],
+      { cwd: made, env })).code, 0);
+    try {
+      await rename(made, dir);
+    } catch {
+      return t.skip('the file system takes only UTF-8 names');
+    }
+  }
+  await symlink(bad, resolve(endpoint, 'bad'));
+  const viaBad = resolve(endpoint, 'bad');
+  const original = await runGit(['rev-parse', 'HEAD'], { cwd: viaBad, env });
+  assert.notDeepEqual(original.stdout, (await runGit(['rev-parse', 'HEAD'], { cwd: replaced, env })).stdout);
+  assert.deepEqual(await client.run(['rev-parse', 'HEAD'], { cwd: viaBad }),
+    { ...original, route: 'fallback', daemon: false });
+});
+
+test('the compared environment', () => {
+  const vars = compared({ PATH: '/bin', TZ: 'UTC', LANG: '', LC_ALL: 'C', GIT_DIR: 'x', GITD_SOCKET: 's', HOMEX: 'h' });
+  assert.deepEqual(vars, { TZ: 'UTC', LANG: '', LC_ALL: 'C', GIT_DIR: 'x' });
 });
 
 test('an unverified endpoint receives no connection and git runs locally', async t => {

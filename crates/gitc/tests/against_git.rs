@@ -59,6 +59,9 @@ impl Harness {
         assert!(daemon.exists(), "{missing}");
         let mut command = self.repo.command(gitc);
         command.env("GITC_FORCE_DAEMON", "1");
+        // The daemon `gitc` starts inherits this: it runs git for what it
+        // does not answer in-process, so the transport sees large output.
+        command.env("GITD_RUN_GIT", "1");
         command.env("GITD_SOCKET", &self.socket);
         command.env("GITD_IDLE_MS", IDLE_MS);
         // `Repo::git` passes this too.

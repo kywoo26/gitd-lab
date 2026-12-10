@@ -35,6 +35,7 @@ fn request_obj(cwd: &Path, argv: &[&str]) -> Request {
     Request {
         cwd: cwd.to_str().unwrap().to_owned(),
         argv: argv.iter().map(|&arg| arg.to_owned()).collect(),
+        env: None,
     }
 }
 
@@ -82,6 +83,7 @@ impl Daemon {
     fn start(dir: &Path, test: &str, idle_ms: &str) -> Self {
         let socket = socket_in(dir, test);
         let child = Command::new(env!("CARGO_BIN_EXE_gitd"))
+            .env("GITD_RUN_GIT", "1")
             .env("GITD_SOCKET", &socket)
             .env("GITD_IDLE_MS", idle_ms)
             .spawn()
@@ -110,8 +112,11 @@ struct Helper {
 
 impl Helper {
     fn spawn(envs: &[(&str, &Path)]) -> Self {
+        // Runs git for what it does not answer in-process, so that these
+        // tests can drive the transport with any git output.
         let mut command = Command::new(env!("CARGO_BIN_EXE_gitd"));
         command
+            .env("GITD_RUN_GIT", "1")
             .arg("--stdio")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -331,7 +336,7 @@ fn stdin_eof_mid_request_does_not_run_command() {
 fn error_frames_and_invalid_arguments_keep_diagnostics_off_stdout() {
     let cases: [(&[u8], &str); 2] = [
         (
-            b"{\"v\":2,\"cwd\":\"/\",\"argv\":[\"--version\"]}\n",
+            b"{\"v\":1,\"cwd\":\"/\",\"argv\":[\"--version\"]}\n",
             "unsupported-version",
         ),
         (b"not json\n", "bad-request"),
