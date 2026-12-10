@@ -14,7 +14,9 @@ foreach ($s in $sessions) {
     $counts = @{startup=0; first=0; repeat=0; other=0}
     $versionSeen = $false
     foreach ($event in $events) {
-        if ([Convert]::ToInt64($event.Properties[7].Value, 16) -ne $s.pid) { continue }
+        $creator = $event.Properties[7].Value
+        if ($creator -is [string]) { $creator = [Convert]::ToInt64($creator, 16) }
+        if ($creator -ne $s.pid) { continue }
         $time = ([DateTimeOffset]$event.TimeCreated).ToUnixTimeMilliseconds()
         $phase = 'startup'
         foreach ($boundary in $s.phases) {
