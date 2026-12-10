@@ -7,19 +7,24 @@
 //! for its answer; adding a command adds an arm to `parse` and to `gitd`'s
 //! `native::answer`.
 
+mod config_get;
 mod log;
 mod rev_parse;
 mod submodule_status;
 
-pub use log::{Ending, Log};
+pub use config_get::ConfigGet;
+pub use log::{Ending, Log, Part};
 
 /// A call the daemon may answer in-process.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Form {
     /// `git rev-parse HEAD`
     RevParseHead,
-    /// `git log -n <N> --format=%H` and its spellings.
+    /// `git log -n <N> --format=<template> [-z]` and its spellings, maybe
+    /// after `-c i18n.logOutputEncoding=UTF-8`.
     Log(Log),
+    /// `git config --get <key>`
+    ConfigGet(ConfigGet),
     /// `git submodule status`
     SubmoduleStatus,
 }
@@ -31,10 +36,19 @@ pub enum Form {
 /// it changes nothing.
 pub fn parse(argv: &[String]) -> Option<Form> {
     let start = argv.iter().take_while(|arg| *arg == "--no-pager").count();
-    let (command, rest) = argv[start..].split_first()?;
+    let argv = &argv[start..];
+    if let [c, setting, command, rest @ ..] = argv
+        && c == "-c"
+        && setting == "i18n.logOutputEncoding=UTF-8"
+        && command == "log"
+    {
+        return log::parse(rest, true).map(Form::Log);
+    }
+    let (command, rest) = argv.split_first()?;
     match command.as_str() {
         "rev-parse" => rev_parse::parse(rest),
-        "log" => log::parse(rest).map(Form::Log),
+        "log" => log::parse(rest, false).map(Form::Log),
+        "config" => config_get::parse(rest).map(Form::ConfigGet),
         "submodule" => submodule_status::parse(rest),
         _ => None,
     }
@@ -48,18 +62,32 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
     let log = Log {
         max_count: 1,
         ending: Ending::Terminator,
+        nul: false,
+        template: vec![Part::Hash],
+        utf8_output: false,
     };
-    [Form::RevParseHead, Form::Log(log), Form::SubmoduleStatus]
-        .into_iter()
-        .map(|form| {
-            let argv: &'static [&'static str] = match form {
-                Form::RevParseHead => &["rev-parse", "HEAD"],
-                Form::SubmoduleStatus => &["submodule", "status"],
-                Form::Log(_) => &["log", "-n", "1", "--format=%H"],
-            };
-            (form, argv)
-        })
-        .collect()
+    let config_get = ConfigGet {
+        section: "core".to_owned(),
+        subsection: None,
+        name: "bare".to_owned(),
+    };
+    [
+        Form::RevParseHead,
+        Form::Log(log),
+        Form::ConfigGet(config_get),
+        Form::SubmoduleStatus,
+    ]
+    .into_iter()
+    .map(|form| {
+        let argv: &'static [&'static str] = match form {
+            Form::RevParseHead => &["rev-parse", "HEAD"],
+            Form::Log(_) => &["log", "-n", "1", "--format=%H"],
+            Form::ConfigGet(_) => &["config", "--get", "core.bare"],
+            Form::SubmoduleStatus => &["submodule", "status"],
+        };
+        (form, argv)
+    })
+    .collect()
 }
 
 #[cfg(test)]
@@ -80,20 +108,68 @@ mod tests {
 
     #[test]
     fn commands_are_told_apart() {
-        let log = Form::Log(Log {
-            max_count: 1,
-            ending: Ending::Terminator,
-        });
+        let log = |utf8_output| {
+            Form::Log(Log {
+                max_count: 1,
+                ending: Ending::Terminator,
+                nul: false,
+                template: vec![Part::Hash],
+                utf8_output,
+            })
+        };
         let cases: &[(&[&str], Option<Form>)] = &[
             (&["rev-parse", "HEAD"], Some(Form::RevParseHead)),
             (
                 &["--no-pager", "rev-parse", "HEAD"],
                 Some(Form::RevParseHead),
             ),
-            (&["log", "-1", "--format=%H"], Some(log.clone())),
+            (&["log", "-1", "--format=%H"], Some(log(false))),
             (
                 &["--no-pager", "--no-pager", "log", "-1", "--format=%H"],
-                Some(log),
+                Some(log(false)),
+            ),
+            (
+                &["config", "--get", "commit.template"],
+                Some(Form::ConfigGet(ConfigGet {
+                    section: "commit".to_owned(),
+                    subsection: None,
+                    name: "template".to_owned(),
+                })),
+            ),
+            (&["config", "commit.template"], None),
+            (
+                &[
+                    "-c",
+                    "i18n.logOutputEncoding=UTF-8",
+                    "log",
+                    "-1",
+                    "--format=%H",
+                ],
+                Some(log(true)),
+            ),
+            (
+                &[
+                    "-c",
+                    "i18n.logOutputEncoding=utf-8",
+                    "log",
+                    "-1",
+                    "--format=%H",
+                ],
+                None,
+            ),
+            (
+                &[
+                    "-c",
+                    "i18n.commitEncoding=UTF-8",
+                    "log",
+                    "-1",
+                    "--format=%H",
+                ],
+                None,
+            ),
+            (
+                &["-c", "i18n.logOutputEncoding=UTF-8", "rev-parse", "HEAD"],
+                None,
             ),
             (&[], None),
             (&["--no-pager"], None),

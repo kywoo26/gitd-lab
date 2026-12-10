@@ -16,6 +16,11 @@ pub struct Args {
     /// Read 4688 counts as a JSON object keyed by scenario, then variant.
     #[arg(long)]
     pub proc_counts: Option<PathBuf>,
+    #[arg(long, default_value = "bench/scenarios.toml")]
+    pub scenarios: PathBuf,
+    /// Start a fresh Linux agent per scenario and variant.
+    #[arg(long, requires = "preload", conflicts_with_all = ["proc_tax_ms", "open_tax_us", "proc_counts"])]
+    pub profile: Option<PathBuf>,
     #[arg(long)]
     pub preload: Option<PathBuf>,
     #[arg(long, requires = "preload")]
