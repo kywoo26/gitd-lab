@@ -22,4 +22,26 @@ jobs:
           $execPath = (git --exec-path).Trim()
           $real = [IO.Path]::GetFullPath((Join-Path $execPath '..\..\bin\git.exe'))
           $env:PATH = "$(Split-Path $real);$env:PATH"
-          node bench/node/pipe-latency.mjs
+          node --version
+          Write-Host "libuv: $(node -p 'process.versions.uv')"
+          Write-Host "Defender: $((Get-MpComputerStatus).RealTimeProtectionEnabled)"
+          auditpol /set /subcategory:"Process Creation" /success:enable
+          function Measure($launch, $flags) {
+            $env:GITD_CONSOLE_PROBE = $flags
+            Write-Host "Daemon launch=$launch; child Git flags=$flags"
+            $start = Get-Date
+            node bench/node/pipe-latency.mjs $launch
+            if ($LASTEXITCODE) { throw "pipe-latency failed: $LASTEXITCODE" }
+            $stop = Get-Date
+            Start-Sleep -Milliseconds 500
+            $created = @(Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4688; StartTime=$start; EndTime=$stop} -ErrorAction SilentlyContinue)
+            $created | ForEach-Object { Split-Path $_.Properties[5].Value -Leaf } |
+              Group-Object | Where-Object Name -in git.exe, gitc.exe, gitd.exe, conhost.exe |
+              Sort-Object Name | ForEach-Object { Write-Host "$($_.Name): $($_.Count)" }
+          }
+          Measure detached default
+          Measure detached no-window
+          Measure detached detached-child
+          Measure attached default
+          Measure gitc-launch default
+          Measure gitc-launch no-window

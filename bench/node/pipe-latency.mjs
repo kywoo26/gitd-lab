@@ -39,7 +39,7 @@ function diagnostics(stderr, skip = 0) {
   return stderr.replace(/^pipe-(?:open|check|gitc) [^\r\n]*\r?\n/gm, '');
 }
 
-for (const mode of ['attached', 'detached', 'gitc-launch']) {
+for (const mode of process.argv.slice(2)) {
   const path = `\\\\.\\pipe\\gitd-latency-${randomUUID()}`;
   const env = { ...baseEnv, GITD_SOCKET: path };
   const gitcRun = () => exec(gitc, argv, { env, windowsHide: true });

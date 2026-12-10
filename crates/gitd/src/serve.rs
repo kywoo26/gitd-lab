@@ -38,7 +38,21 @@ pub(crate) fn stream(
 /// Runs the real git and streams its output back as frames. git's stdin is
 /// closed: requests carry no input.
 fn run_git(request: &Request, out: &mut (impl Write + Send)) -> io::Result<()> {
-    let spawned = Command::new("git")
+    let mut command = Command::new("git");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        match std::env::var("GITD_CONSOLE_PROBE").as_deref() {
+            Ok("no-window") => {
+                command.creation_flags(0x0800_0000);
+            }
+            Ok("detached-child") => {
+                command.creation_flags(0x0000_0008);
+            }
+            _ => {}
+        }
+    }
+    let spawned = command
         .args(&request.argv)
         .current_dir(&request.cwd)
         .stdin(Stdio::null())
