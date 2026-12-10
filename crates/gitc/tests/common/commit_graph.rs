@@ -18,6 +18,8 @@ fn check(harness: &Harness, expected: Expect) {
             // `cat-file -s` and `ls-files` read one object by name and the
             // index, and do not open it.
             gitd_proto::form::Form::RevParseHead
+            | gitd_proto::form::Form::RevParse(_)
+            | gitd_proto::form::Form::SymbolicRef
             | gitd_proto::form::Form::ConfigGet(_)
             | gitd_proto::form::Form::CatFileSize(_)
             | gitd_proto::form::Form::LsFilesStage(_)

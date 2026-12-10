@@ -14,7 +14,7 @@ use gix::bstr::{BStr, BString};
 use gix::config::parse::{EventRef, Events};
 use gix::config::{Source, file::SectionRef};
 
-use super::Reply;
+use super::{Reply, config_files::includes_more_than_one};
 
 pub(super) fn answer(key: &ConfigGet, repo: &gix::Repository) -> Option<Reply> {
     let config = repo.config_snapshot();
@@ -67,13 +67,6 @@ fn read_by_git(source: Source) -> bool {
             | Source::Local
             | Source::Worktree
     )
-}
-
-fn includes_more_than_one(section: &SectionRef<'_>) -> bool {
-    let header = section.header();
-    let name = header.name();
-    let includes = name.eq_ignore_ascii_case(b"include") || name.eq_ignore_ascii_case(b"includeif");
-    includes && section.values("path").len() > 1
 }
 
 /// A value as written.
