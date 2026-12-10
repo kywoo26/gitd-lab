@@ -10,6 +10,16 @@ pub enum Rev {
     Id(String),
 }
 
+impl Rev {
+    pub fn parse(name: &str) -> Option<Self> {
+        match name {
+            "HEAD" => Some(Self::Head),
+            id if id.len() == 40 && id.bytes().all(lower_hex) => Some(Self::Id(id.to_owned())),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TreePath {
     pub rev: Rev,
@@ -32,11 +42,7 @@ impl TreePath {
     /// names in a tree: git reads those in its own ways.
     pub(super) fn parse(arg: &str) -> Option<Self> {
         let (rev, path) = arg.split_once(':')?;
-        let rev = match rev {
-            "HEAD" => Rev::Head,
-            id if id.len() == 40 && id.bytes().all(lower_hex) => Rev::Id(id.to_owned()),
-            _ => return None,
-        };
+        let rev = Rev::parse(rev)?;
         let names = !path.is_empty()
             && path
                 .split('/')

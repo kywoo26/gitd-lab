@@ -31,10 +31,12 @@ macro_rules! declare_forms {
 }
 crate::gitd_commands!(declare_forms);
 
+pub use cat_file::CatFile;
 pub use config_get::ConfigGet;
 pub use for_each_ref::{Atom, ForEachRef};
 pub use log::{Ending, Log, Part};
 pub use ls_files::LsFiles;
+pub use show::Show;
 pub use status::{Format, Status, Untracked};
 pub use tree_path::{Rev, TreePath};
 
@@ -122,9 +124,12 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
     [
         Form::RevParseHead,
         Form::Log(log),
-        Form::CatFileSize(size.clone()),
+        Form::CatFile(CatFile::Size(size.clone())),
         Form::LsFilesStage(files),
-        Form::Show(size),
+        Form::Show(Show {
+            target: size,
+            textconv: true,
+        }),
         Form::Log(log_template),
         Form::DiffNameStatus,
         Form::ConfigGet(config_get),
@@ -147,7 +152,7 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
                 "-z",
             ],
             Form::Log(_) => &["log", "-n", "1", "--format=%H"],
-            Form::CatFileSize(_) => &["cat-file", "-s", "HEAD:tracked.txt"],
+            Form::CatFile(_) => &["cat-file", "-s", "HEAD:tracked.txt"],
             Form::LsFilesStage(_) => &["ls-files", "--stage", "--", "tracked.txt"],
             Form::Show(_) => &["show", "--textconv", "HEAD:tracked.txt"],
             Form::Status(status) => status_example_args(status),
@@ -240,6 +245,16 @@ mod tests {
         }
     }
 
+    fn textconv_example() -> Form {
+        Form::Show(Show {
+            textconv: true,
+            target: TreePath {
+                rev: Rev::Head,
+                path: "a".to_owned(),
+            },
+        })
+    }
+
     #[test]
     fn commands_are_told_apart() {
         let log = |utf8_output| {
@@ -251,10 +266,7 @@ mod tests {
                 utf8_output,
             })
         };
-        let show = Form::Show(TreePath {
-            rev: Rev::Head,
-            path: "a".to_owned(),
-        });
+        let show = textconv_example();
         let cases: &[(&[&str], Option<Form>)] = &[
             (&["rev-parse", "HEAD"], Some(Form::RevParseHead)),
             (
@@ -344,10 +356,7 @@ mod tests {
 
     #[test]
     fn the_encoding_setting_is_taken_before_show_and_log_only() {
-        let show = Form::Show(TreePath {
-            rev: Rev::Head,
-            path: "a".to_owned(),
-        });
+        let show = textconv_example();
         let utf8 = ["-c", "i18n.logOutputEncoding=UTF-8"];
         let with = |before: &[&'static str], after: &[&'static str]| -> Vec<&'static str> {
             [before, &utf8, after].concat()

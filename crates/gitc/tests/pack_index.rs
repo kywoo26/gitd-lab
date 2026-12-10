@@ -30,7 +30,7 @@ fn forms(h: &Harness, objects: Expect, graph: bool) {
             Form::Log(_)
             | Form::ForEachRef(_)
             | Form::Status(_)
-            | Form::CatFileSize(_)
+            | Form::CatFile(_)
             | Form::Show(_) => objects,
         };
         h.assert(args, route);

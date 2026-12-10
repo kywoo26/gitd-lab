@@ -14,16 +14,25 @@ use gix::objs::tree::{EntryMode, name_order};
 /// The blob (or symbolic link) the path names. A directory, a submodule
 /// commit, a missing path and a missing object are all `None`.
 pub(super) fn blob(repo: &gix::Repository, target: &TreePath) -> Option<ObjectId> {
+    let (mode, id) = lookup(repo, target)?;
+    (mode.is_blob() || mode.is_link()).then_some(id)
+}
+
+pub(super) fn revision(repo: &gix::Repository, rev: &Rev) -> Option<ObjectId> {
     super::pack_index::check(repo)?;
     // git reads a replaced object in place of the original.
     let refs = repo.references().ok()?;
     if refs.prefixed("refs/replace/").ok()?.next().is_some() {
         return None;
     }
-    let commit = match &target.rev {
-        Rev::Head => super::head(repo)?,
-        Rev::Id(hex) => unambiguous(repo, hex)?,
-    };
+    match rev {
+        Rev::Head => super::head(repo),
+        Rev::Id(hex) => unambiguous(repo, hex),
+    }
+}
+
+pub(super) fn lookup(repo: &gix::Repository, target: &TreePath) -> Option<(EntryMode, ObjectId)> {
+    let commit = revision(repo, &target.rev)?;
     let mut tree = tree_of(repo, commit)?;
     let mut names = target.path.split('/').peekable();
     while let Some(name) = names.next() {
@@ -34,7 +43,7 @@ pub(super) fn blob(repo: &gix::Repository, target: &TreePath) -> Option<ObjectId
             }
             tree = id;
         } else {
-            return (mode.is_blob() || mode.is_link()).then_some(id);
+            return Some((mode, id));
         }
     }
     None

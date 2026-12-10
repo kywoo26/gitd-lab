@@ -1,18 +1,23 @@
-//! `git show --textconv <rev>:<path>`.
+//! Blob display with optional text conversion.
 
-use super::Form;
-use super::tree_path::TreePath;
+use super::{Form, TreePath};
 
-/// `--textconv` and one object name of the form `TreePath` takes, and
-/// nothing in the path that `show` reads as more than a name: `..` is a
-/// range, `^` selects parents (`x^@`, `x^!`, `x^-2`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Show {
+    pub target: TreePath,
+    pub textconv: bool,
+}
+
 pub(super) fn parse(args: &[String]) -> Option<Form> {
-    match args {
-        [textconv, name] if textconv == "--textconv" => TreePath::parse(name)
-            .filter(|target| !target.path.contains("..") && !target.path.contains('^'))
-            .map(Form::Show),
-        _ => None,
-    }
+    let (name, textconv) = match args {
+        [name] => (name, false),
+        [flag, name] if flag == "--textconv" => (name, true),
+        _ => return None,
+    };
+    let target = TreePath::parse(name)?;
+    // Revision ranges and parent selectors have special meaning even in paths.
+    (!target.path.contains("..") && !target.path.contains('^'))
+        .then_some(Form::Show(Show { target, textconv }))
 }
 
 #[cfg(test)]
@@ -34,10 +39,10 @@ mod tests {
             parsed(&["--textconv", "HEAD:a b-c.txt"]),
             Some(Form::Show(_))
         ));
+        assert!(matches!(parsed(&["HEAD:a"]), Some(Form::Show(Show { textconv: false, .. }))));
         for args in [
             &[][..],
             &["--textconv"],
-            &["HEAD:a"],
             &["HEAD:a", "--textconv"],
             &["--no-textconv", "HEAD:a"],
             &["--textconv", "HEAD"],

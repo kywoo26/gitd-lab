@@ -1,6 +1,6 @@
-//! `git show --textconv <rev>:<path>`.
+//! `git show [--textconv] <rev>:<path>`.
 //!
-//! 1. arguments: `form::TreePath`, with the `--textconv` and, if the caller
+//! 1. arguments: `form::TreePath`, with optional `--textconv` and, if the caller
 //!    sets it, `-c i18n.logOutputEncoding=UTF-8`, which `show` does not use
 //!    for a blob.
 //! 2. repository: `show` of a blob prints its bytes, unless a driver of the
@@ -20,14 +20,15 @@ mod attributes;
 use std::io::ErrorKind;
 use std::path::Path;
 
-use gitd_proto::form::TreePath;
+use gitd_proto::form::Show;
 use gix::object::Kind;
 
 /// The largest blob answered. A larger one is read from the object
 /// database by git, which streams it.
 const LIMIT: u64 = 16 << 20;
 
-pub(super) fn answer(target: &TreePath, repo: &gix::Repository, cwd: &Path) -> Option<Vec<u8>> {
+pub(super) fn answer(show: &Show, repo: &gix::Repository, cwd: &Path) -> Option<Vec<u8>> {
+    let target = &show.target;
     let config = repo.config_snapshot();
     // `log.showSignature` is `log`'s, `core.attributesFile` and `attr.tree`
     // move the attribute files to places `attributes` does not look at, and
@@ -59,7 +60,6 @@ pub(super) fn answer(target: &TreePath, repo: &gix::Repository, cwd: &Path) -> O
     // `show` resolves `HEAD` as a commit, which opens the commit-graph and
     // tells on stderr of one it cannot read.
     super::commit_graph::load(repo).ok()?;
-    let drivers = textconv_drivers(config.plumbing());
     // git dies on an argument that is also the name of a file. On Windows a
     // name with a colon is not one (a path with a slash after it is not even
     // a valid name, which git reads as a missing file).
@@ -70,13 +70,17 @@ pub(super) fn answer(target: &TreePath, repo: &gix::Repository, cwd: &Path) -> O
             _ => return None,
         }
     }
-    attributes::quiet(repo, &target.path, &drivers)?;
+    if show.textconv {
+        attributes::quiet(repo, &target.path, &textconv_drivers(config.plumbing()))?;
+    }
     let id = super::tree_path::blob(repo, target)?;
     let header = repo.find_header(id).ok()?;
     if header.kind() != Kind::Blob || header.size() > LIMIT {
         return None;
     }
-    Some(repo.find_object(id).ok()?.detach().data)
+    let blob = repo.find_object(id).ok()?.detach();
+    let hash = gix::objs::compute_hash(repo.object_hash(), Kind::Blob, &blob.data).ok()?;
+    (hash == id).then_some(blob.data)
 }
 
 /// The diff drivers with a `textconv`. With `show --textconv` git runs it

@@ -1319,8 +1319,7 @@ mod show {
             }
             // Not the form.
             for args in [
-                &["show", "HEAD:tracked.txt"][..],
-                &["show", "--no-textconv", "HEAD:tracked.txt"],
+                &["show", "--no-textconv", "HEAD:tracked.txt"][..],
                 &["show", "--textconv", "HEAD:tracked.txt", "HEAD:tracked.txt"],
                 &[
                     "-c",

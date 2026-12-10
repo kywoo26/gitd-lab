@@ -19,7 +19,7 @@ fn check(harness: &Harness, expected: Expect) {
             // index, and do not open it.
             gitd_proto::form::Form::RevParseHead
             | gitd_proto::form::Form::ConfigGet(_)
-            | gitd_proto::form::Form::CatFileSize(_)
+            | gitd_proto::form::Form::CatFile(_)
             | gitd_proto::form::Form::LsFilesStage(_)
             | gitd_proto::form::Form::DiffNameStatus => Expect::Native,
             gitd_proto::form::Form::Log(_)
