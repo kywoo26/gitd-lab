@@ -25,32 +25,47 @@ fn generated_ref_name_formats() {
         "%(symref:short)",
         "%00",
     ];
+    let mut formats = Vec::new();
+    for a in pieces {
+        for b in pieces {
+            formats.push(format!("--format={a}{b}%00{a}"));
+        }
+    }
+    // xorshift32 keeps this corpus reproducible on both OSes without a dependency.
+    let mut seed = 0x117a_2440_u32;
+    let mut next = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        seed as usize
+    };
+    for _ in 0..64 {
+        let mut format = String::from("--format=");
+        for _ in 0..=(next() % 24) {
+            format.push_str(pieces[next() % pieces.len()]);
+        }
+        formats.push(format);
+    }
+    let argv: Vec<_> = formats
+        .iter()
+        .map(|f| {
+            [
+                "for-each-ref",
+                f,
+                "refs/remotes",
+                "refs/tags",
+                "refs/heads",
+                "refs/heads/main",
+            ]
+        })
+        .collect();
+    let cases: Vec<_> = argv.iter().map(|args| (&args[..], Some(Native))).collect();
     for detached in [false, true] {
         if detached {
             git_ok(&harness, &["checkout", "--detach", "-q"]);
         }
         for strict in ["true", "false"] {
             git_ok(&harness, &["config", "core.warnAmbiguousRefs", strict]);
-            let mut formats = Vec::new();
-            for a in pieces {
-                for b in pieces {
-                    formats.push(format!("--format={a}{b}%00{a}"));
-                }
-            }
-            let argv: Vec<_> = formats
-                .iter()
-                .map(|f| {
-                    [
-                        "for-each-ref",
-                        f,
-                        "refs/remotes",
-                        "refs/tags",
-                        "refs/heads",
-                        "refs/heads/main",
-                    ]
-                })
-                .collect();
-            let cases: Vec<_> = argv.iter().map(|args| (&args[..], Some(Native))).collect();
             compare_stdio(&harness, &cases);
         }
     }
