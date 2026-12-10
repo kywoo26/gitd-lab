@@ -12,6 +12,7 @@
 //! arm in `answer`.
 
 pub(crate) mod config;
+mod config_get;
 mod environment;
 mod log;
 mod rev_parse;
@@ -26,25 +27,34 @@ use gitd_proto::request::Request;
 /// What the daemon says to a request.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Answer {
-    /// The command's whole stdout. It wrote nothing to stderr and exited
-    /// with 0.
-    Native(Vec<u8>),
+    Native(Reply),
     /// The caller runs the real git.
     Fallback,
 }
 
+/// The command's whole stdout and its exit code. It wrote nothing to
+/// stderr.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Reply {
+    pub(crate) stdout: Vec<u8>,
+    pub(crate) code: i32,
+}
+
 pub(crate) fn answer(request: &Request) -> Answer {
-    let stdout = same_environment(request)
+    let reply = same_environment(request)
         .then(|| form::parse(&request.argv))
         .flatten()
         .and_then(|form| {
             let repo = open(Path::new(&request.cwd))?;
-            match form {
+            // Commands that print and exit with 0 give their stdout.
+            let stdout = match form {
                 Form::RevParseHead => rev_parse::answer(&repo),
                 Form::Log(log) => log::answer(&log, &repo),
-            }
+                Form::ConfigGet(key) => return config_get::answer(&key, &repo),
+            };
+            stdout.map(|stdout| Reply { stdout, code: 0 })
         });
-    stdout.map_or(Answer::Fallback, Answer::Native)
+    reply.map_or(Answer::Fallback, Answer::Native)
 }
 
 /// The daemon answers with its own environment, so the caller's has to be

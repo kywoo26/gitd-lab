@@ -97,6 +97,39 @@ fn forms_match_git_in_every_fixture() {
     }
 }
 
+/// `config --get`: a value, an empty value, none (exit code 1), and keys
+/// git rejects.
+const CONFIG_ARGS: &[(Expect, &[&str])] = &[
+    (Native, &["config", "--get", "core.bare"]),
+    (Native, &["config", "--get", "Core.Bare"]),
+    (Native, &["config", "--get", "commit.template"]),
+    (Native, &["config", "--get", "user.name"]),
+    (Native, &["config", "--get", "remote.origin.url"]),
+    (Native, &["config", "--get", "submodule.module.url"]),
+    (Native, &["config", "--get", "extensions.refStorage"]),
+    (Fallback, &["config", "--get", "core"]),
+    (Fallback, &["config", "--get", "core.1bare"]),
+    (Fallback, &["config", "--get-all", "core.bare"]),
+    (Fallback, &["config", "--get", "core.bare", "true"]),
+    (Fallback, &["config", "--type=bool", "--get", "core.bare"]),
+];
+
+/// The configuration is read wherever the repository is one gix reads,
+/// with or without a commit.
+#[test]
+fn config_get_matches_git_in_every_fixture() {
+    for &(fixture, ..) in FIXTURES {
+        if fixture.skip_reason().is_some() {
+            continue;
+        }
+        let harness = Harness::new(fixture);
+        for &(expect, args) in CONFIG_ARGS {
+            let readable = !matches!(fixture, Fixture::Reftable);
+            harness.assert(args, if readable { expect } else { Fallback });
+        }
+    }
+}
+
 /// The daemon reads the repository afresh for every request.
 #[test]
 fn a_commit_by_git_shows_at_once() {
