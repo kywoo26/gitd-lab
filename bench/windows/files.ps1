@@ -130,11 +130,11 @@ $result.recorded = $rec
 
 # ---- E5: concurrency -------------------------------------------------------
 # Files are written with Defender off. Set X is opened with it off, set Y after turning it on (first scans).
-$levels = 1, 2, 4, 8, 16
+$concLevels = 1, 2, 4, 8, 16
 $e5 = @()
 $nFiles = 64
 for ($rep = 1; $rep -le 3; $rep++) {
-  foreach ($c in (Rotate $levels $rep)) {
+  foreach ($c in (Rotate $concLevels $rep)) {
     Require-Level 'off'
     $dir = Join-Path $base "e5-$c-$rep"; New-Item -ItemType Directory -Force $dir | Out-Null
     $x = @(); $y = @()
@@ -156,7 +156,7 @@ for ($rep = 1; $rep -le 3; $rep++) {
   }
 }
 Require-Level 'off'
-$e5s = foreach ($c in $levels) {
+$e5s = foreach ($c in $concLevels) {
   $r = @($e5 | Where-Object { $_.threads -eq $c })
   [ordered]@{ threads = $c; reps = $r.Count; files_per_rep = $nFiles; file_kb = 256
     off_wall_median_ms = [Math]::Round((Get-Median @($r.off_wall_ms)), 2); on_wall_median_ms = [Math]::Round((Get-Median @($r.on_wall_ms)), 2)
