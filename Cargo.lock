@@ -1468,6 +1468,8 @@ name = "spawn-tax"
 version = "0.0.0"
 dependencies = [
  "libc",
+ "serde_json",
+ "spawn-tax-wire",
 ]
 
 [[package]]
