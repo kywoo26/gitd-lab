@@ -95,3 +95,53 @@ fn root_refs_and_chained_targets_delegate_before_output() {
     harness.assert(&["for-each-ref", "--format=%(symref)"], Fallback);
     Harness::new(Fixture::Unborn).assert(&["for-each-ref", "--format=%(HEAD)"], Native);
 }
+
+#[test]
+fn branch_conditional_config_controls_both_short_atoms() {
+    let harness = Harness::new(Fixture::Clean);
+    git_ok(&harness, &["tag", "main"]);
+    git_ok(
+        &harness,
+        &["symbolic-ref", "refs/heads/alias", "refs/heads/main"],
+    );
+    git_ok(
+        &harness,
+        &["symbolic-ref", "refs/remotes/chain/HEAD", "refs/tags/main"],
+    );
+    git_ok(&harness, &["config", "core.warnAmbiguousRefs", "false"]);
+    git_ok(
+        &harness,
+        &[
+            "config",
+            "--file",
+            ".git/strict.cfg",
+            "core.warnAmbiguousRefs",
+            "true",
+        ],
+    );
+
+    for condition in ["main", "alias"] {
+        let key = format!("includeIf.onbranch:{condition}.path");
+        git_ok(&harness, &["config", &key, "strict.cfg"]);
+        for (target, route) in [("refs/heads/main", Native), ("refs/heads/alias", Fallback)] {
+            git_ok(&harness, &["symbolic-ref", "HEAD", target]);
+            for args in [
+                &[
+                    "for-each-ref",
+                    "--format=%(refname:short)",
+                    "refs/heads/main",
+                    "refs/tags/main",
+                ][..],
+                &[
+                    "for-each-ref",
+                    "--format=%(symref:short)",
+                    "refs/remotes/chain/HEAD",
+                ],
+            ] {
+                compare_stdio(&harness, &[(args, Some(route))]);
+                harness.assert(args, route);
+            }
+        }
+        git_ok(&harness, &["config", "--unset", &key]);
+    }
+}
