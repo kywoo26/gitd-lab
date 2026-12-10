@@ -13,10 +13,12 @@
 
 pub(crate) mod config;
 mod environment;
+mod gitdir;
 mod log;
 mod quote;
 mod rev_parse;
 mod status;
+mod submodule_status;
 
 use std::path::Path;
 use std::sync::OnceLock;
@@ -45,6 +47,7 @@ pub(crate) fn answer(request: &Request) -> Answer {
                 Form::RevParseHead => rev_parse::answer(&repo),
                 Form::Log(log) => log::answer(&log, &repo),
                 Form::Status(status) => status::answer(&status, &repo, request),
+                Form::SubmoduleStatus => submodule_status::answer(&repo, Path::new(&request.cwd)),
             }
         });
     stdout.map_or(Answer::Fallback, Answer::Native)
@@ -80,6 +83,7 @@ fn open(cwd: &Path) -> Option<gix::Repository> {
         && files_refs
         && !alternates.exists()
         && found_as_git_finds_it(cwd, repo.workdir()?)
+        && gitdir::supported(&repo)
         && config::supported(config.plumbing());
     supported.then_some(repo)
 }

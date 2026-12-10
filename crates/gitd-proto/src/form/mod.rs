@@ -10,6 +10,7 @@
 mod log;
 mod rev_parse;
 mod status;
+mod submodule_status;
 
 pub use log::{Ending, Log};
 pub use status::{Status, Untracked};
@@ -23,6 +24,8 @@ pub enum Form {
     Log(Log),
     /// `git status --porcelain=v2` and its switches.
     Status(Status),
+    /// `git submodule status`
+    SubmoduleStatus,
 }
 
 /// Recognizes `argv`, the arguments after `git`. `None` means the call is
@@ -39,6 +42,7 @@ pub fn parse(argv: &[String]) -> Option<Form> {
         "rev-parse" => rev_parse::parse(rest),
         "log" => log::parse(rest).map(Form::Log),
         "status" => status::parse(rest).map(Form::Status),
+        "submodule" => submodule_status::parse(rest),
         _ => None,
     }
 }
@@ -57,11 +61,18 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
         nul: false,
         untracked: None,
     };
-    [Form::RevParseHead, Form::Log(log), Form::Status(status)]
+    let forms = [
+        Form::RevParseHead,
+        Form::Log(log),
+        Form::Status(status),
+        Form::SubmoduleStatus,
+    ];
+    forms
         .into_iter()
         .map(|form| {
             let argv: &'static [&'static str] = match form {
                 Form::RevParseHead => &["rev-parse", "HEAD"],
+                Form::SubmoduleStatus => &["submodule", "status"],
                 Form::Log(_) => &["log", "-n", "1", "--format=%H"],
                 Form::Status(_) => &["status", "--porcelain=v2", "-b"],
             };
