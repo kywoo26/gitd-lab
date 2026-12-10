@@ -48,30 +48,18 @@ pub(crate) fn inspect(
             "scratch and report must be outside the target repository",
         ));
     }
-    let (settings, filters) = settings(git, &root)?;
+    let (settings, drivers, monitor) = settings(git, &root)?;
     let tracked = checked(git, &root, &["ls-files", "--cached", "--deduplicate", "-z"])?;
-    if filters {
-        let workspace = tempfile::tempdir_in(scratch)?;
-        let mut input = tempfile::tempfile_in(workspace.path())?;
-        input.write_all(&tracked)?;
-        input.rewind()?;
-        let Reply(code, attributes, _) = run(command(git, &root)
-            .args(["check-attr", "--stdin", "-z", "filter"])
-            .stdin(input))?;
-        if code != Some(0)
-            || attributes
-                .split(|&b| b == 0)
-                .skip(2)
-                .step_by(3)
-                .any(|value| value != b"unspecified" && value != b"unset")
-        {
-            return Err(io::Error::other("tracked files use git filters"));
-        }
+    if drivers.filters {
+        check_filters(git, &root, scratch, &tracked)?;
     }
     let mut paths = tracked.split(|&b| b == 0).filter(|path| !path.is_empty());
     let path = paths
         .find_map(|path| std::str::from_utf8(path).ok())
         .ok_or_else(|| io::Error::other("repository needs a UTF-8 tracked filename"))?;
+    if !drivers.textconv.is_empty() {
+        check_textconv(git, &root, path, &drivers.textconv)?;
+    }
     let pack = common.join("objects/pack");
     let packs = match pack.read_dir() {
         Ok(entries) => entries
@@ -85,6 +73,7 @@ pub(crate) fn inspect(
     let info = common.join("objects/info");
     let metadata = json!({
         "git_version": process::git_version(git), "git_settings": settings,
+        "fsmonitor_disabled_for_reads": monitor,
         "tracked_files": tracked.split(|&b| b == 0).filter(|path| !path.is_empty()).count(), "packs": packs,
         "commit_graph": info.join("commit-graph").is_file()
             || info.join("commit-graphs/commit-graph-chain").is_file(),
@@ -100,17 +89,78 @@ pub(crate) fn inspect(
             }
         }
     }
+    if monitor {
+        for call in &mut calls {
+            if call
+                .iter()
+                .find(|arg| !arg.starts_with('-'))
+                .is_some_and(|cmd| matches!(cmd.as_str(), "status" | "diff"))
+            {
+                call.splice(..0, ["-c".into(), "core.fsmonitor=false".into()]);
+            }
+        }
+    }
     Ok((root, calls, metadata))
 }
 
-fn settings(git: &Path, root: &Path) -> io::Result<(serde_json::Map<String, Value>, bool)> {
+fn check_filters(git: &Path, root: &Path, scratch: &Path, tracked: &[u8]) -> io::Result<()> {
+    let workspace = tempfile::tempdir_in(scratch)?;
+    let mut input = tempfile::tempfile_in(workspace.path())?;
+    input.write_all(tracked)?;
+    input.rewind()?;
+    let Reply(code, attributes, _) = run(command(git, root)
+        .args(["check-attr", "--stdin", "-z", "filter"])
+        .stdin(input))?;
+    if code != Some(0)
+        || attributes
+            .split(|&b| b == 0)
+            .skip(2)
+            .step_by(3)
+            .any(|value| value != b"unspecified" && value != b"unset")
+    {
+        return Err(io::Error::other("tracked files use git filters"));
+    }
+    Ok(())
+}
+
+fn check_textconv(git: &Path, root: &Path, path: &str, drivers: &[String]) -> io::Result<()> {
+    let mut args = vec!["check-attr", "-z", "diff", "--", path];
+    for source in [None, Some("--source=HEAD")] {
+        if let Some(source) = source {
+            args.insert(1, source);
+        }
+        let attrs = checked(git, root, &args)?;
+        if attrs
+            .split(|&b| b == 0)
+            .nth(2)
+            .is_some_and(|value| drivers.iter().any(|driver| driver.as_bytes() == value))
+        {
+            return Err(io::Error::other(
+                "selected file uses a git text conversion driver",
+            ));
+        }
+    }
+    Ok(())
+}
+
+#[derive(Default)]
+struct Drivers {
+    filters: bool,
+    textconv: Vec<String>,
+}
+
+fn settings(
+    git: &Path,
+    root: &Path,
+) -> io::Result<(serde_json::Map<String, Value>, Drivers, bool)> {
     // These settings can run hooks, filters or text conversions, start a monitor,
     // or fetch missing objects. The probe only accepts passive reads.
     let Reply(code, config, _) = run(command(git, root).args(["config", "--null", "--list"]))?;
     if code != Some(0) {
         return Err(io::Error::other("could not inspect git configuration"));
     }
-    let mut filters = false;
+    let mut drivers = Drivers::default();
+    let mut monitor = false;
     let mut settings = serde_json::Map::new();
     for entry in config.split(|&b| b == 0).filter(|entry| !entry.is_empty()) {
         let entry = String::from_utf8_lossy(entry);
@@ -121,12 +171,19 @@ fn settings(git: &Path, root: &Path) -> io::Result<(serde_json::Map<String, Valu
             "false" | "no" | "off" | "0" | "" => Some(false),
             _ => None,
         };
-        filters |= key.starts_with("filter.");
+        drivers.filters |= key.starts_with("filter.");
+        if let Some(driver) = key
+            .strip_prefix("diff.")
+            .and_then(|key| key.strip_suffix(".textconv"))
+        {
+            drivers.textconv.push(driver.to_owned());
+        }
+        if key == "core.fsmonitor" {
+            monitor = boolean != Some(false);
+        }
         if key == "diff.external"
-            || (key.starts_with("diff.") && key.ends_with(".textconv"))
             || key == "extensions.partialclone"
-            || key.ends_with(".promisor")
-            || (key == "core.fsmonitor" && boolean != Some(false))
+            || (key.ends_with(".promisor") && boolean != Some(false))
         {
             return Err(io::Error::other(
                 "git configuration may run external commands or write during reads",
@@ -157,7 +214,7 @@ fn settings(git: &Path, root: &Path) -> io::Result<(serde_json::Map<String, Valu
             settings.insert(key.to_owned(), json!(safe));
         }
     }
-    Ok((settings, filters))
+    Ok((settings, drivers, monitor))
 }
 
 pub(crate) fn check_environment() -> io::Result<()> {
