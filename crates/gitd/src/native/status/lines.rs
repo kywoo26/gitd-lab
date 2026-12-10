@@ -16,9 +16,11 @@ const MAX_LINE: usize = 1024;
 /// Whether `bytes` are lines as rule files commonly have them: no byte
 /// order mark, no NUL, every line ended the same way, by a line feed or by
 /// a carriage return and a line feed (the last one may have no end), and
-/// none of them long.
+/// no long or whitespace-only lines. Empty lines are fine.
 pub(super) fn common(bytes: &[u8]) -> bool {
-    if bytes.starts_with(b"\xef\xbb\xbf") || bytes.contains(&0) {
+    // Use the same detector as gix-ignore and gix-attributes. Even an
+    // ordinary ASCII path can start with a signature they remove.
+    if unicode_bom::Bom::from(bytes) != unicode_bom::Bom::Null || bytes.contains(&0) {
         return false;
     }
     let mut lines: Vec<&[u8]> = bytes.split(|&byte| byte == b'\n').collect();
@@ -28,7 +30,9 @@ pub(super) fn common(bytes: &[u8]) -> bool {
     let one_ending = returned == 0 || returned == lines.len();
     let plain = |line: &[u8]| {
         let line = line.strip_suffix(b"\r").unwrap_or(line);
-        line.len() <= MAX_LINE && !line.contains(&b'\r')
+        line.len() <= MAX_LINE
+            && !line.contains(&b'\r')
+            && (line.is_empty() || !line.iter().all(u8::is_ascii_whitespace))
     };
     one_ending && lines.into_iter().all(plain) && plain(last) && !last.ends_with(b"\r")
 }
@@ -37,8 +41,8 @@ pub(super) fn common(bytes: &[u8]) -> bool {
 /// gix does: they are of the common shape, and none names an attribute
 /// outside `[-._0-9A-Za-z]` or in git's own `builtin_` namespace, has a
 /// pattern that starts with `!`, or defines a macro where it may not
-/// (`macros`). A pattern in quotes is followed when it has no escape in
-/// it, which git and gix would have to undo alike.
+/// (`macros`). A quoted pattern must have a non-whitespace byte and no
+/// escapes. gix drops a whitespace-only pattern after unquoting it.
 pub(super) fn quiet(lines: &[u8], macros: bool) -> bool {
     let attributes = |line: &[u8]| line_quiet(line.strip_suffix(b"\r").unwrap_or(line), macros);
     common(lines) && lines.split(|&byte| byte == b'\n').all(attributes)
@@ -68,7 +72,9 @@ fn line_quiet(line: &[u8], macros: bool) -> bool {
             return false;
         };
         let (name, rest) = (&line[1..=end], &line[end + 2..]);
-        let plain = !name.is_empty() && !name.contains(&b'\\') && !name.starts_with(b"[attr]");
+        let plain = !name.iter().all(u8::is_ascii_whitespace)
+            && !name.contains(&b'\\')
+            && !name.starts_with(b"[attr]");
         if !plain || !rest.first().is_none_or(|&byte| blank(byte)) {
             return false;
         }
@@ -126,6 +132,13 @@ mod tests {
         }
         let odd: &[&[u8]] = &[
             b"\xef\xbb\xbf*.log\n",
+            b"+/v8visible\r\n",
+            b"\xfe\xffvisible\n",
+            b"\xff\xfevisible\n",
+            b"\xf7\x64\x4cvisible\n",
+            b"\t\r\n",
+            b" \t",
+            b"*.log\n \n",
             b"*.log\0\n",
             b"*.log\r",
             b"*.log\n/build/\r",
@@ -188,6 +201,8 @@ mod tests {
             "\"unclosed text\n",
             "\"f\"x text\n",
             "\"\" text\n",
+            "\" \" text eol=crlf\r\n",
+            "\"\t\" text\n",
             "\"[attr]binary\" -diff\n",
             // Not the common shape.
             "\u{feff}*.c diff=cpp\n",

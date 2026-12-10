@@ -64,18 +64,20 @@ pub(crate) fn rule_file(lab: &mut Lab, rng: &mut Rng) -> String {
 /// A rule file in one of the shapes git and gix may read differently, or
 /// git with a warning, beside the common ones: a byte order mark, a
 /// carriage return that ends no line, mixed line ends, no line end at the
-/// end, a NUL, a line near a length that matters. In the work tree or, now
-/// and then, in the index alone.
+/// end, a NUL, a line near a length that matters, an ASCII prefix read as
+/// a byte order mark, a whitespace-only pattern. In the work tree or,
+/// now and then, in the index alone.
 pub(crate) fn shape(lab: &mut Lab, rng: &mut Rng) -> String {
     let file = rng.pick(RULE_FILES);
-    let rules: [&[u8]; 2] = if file.ends_with(".gitignore") {
+    let ignore = file.ends_with(".gitignore");
+    let rules: [&[u8]; 2] = if ignore {
         [b"*.txt", b"un*"]
     } else {
         [b"*.txt text eol=crlf", b"\"sp ace.txt\" -text"]
     };
     let [one, two] = rules;
     let padded = |len: usize| [one, b" ", &[b'x'; 2100][..]].concat()[..len].to_vec();
-    let what = rng.below(14);
+    let what = rng.below(16);
     let content: Vec<u8> = match what {
         0 => [b"\xef\xbb\xbf", one, b"\n", two, b"\n"].concat(),
         1 => [one, b"\n", two, b"\r"].concat(),
@@ -86,6 +88,9 @@ pub(crate) fn shape(lab: &mut Lab, rng: &mut Rng) -> String {
         6 => [one, b"\r\n", two].concat(),
         7 => [one, b"\0\n", two, b"\n"].concat(),
         8 => [one, b"\n\n# ", two, b"\n"].concat(),
+        9 => [b"+/v8", one, b"\r\n", two, b"\r\n"].concat(),
+        10 if ignore => b"\t\r\n".to_vec(),
+        10 => b"\" \" text eol=crlf\r\n".to_vec(),
         _ => {
             let len = [1023, 1024, 1025, 2046, 2047, 2048][rng.below(6)];
             let end: &[u8] = [&b"\n"[..], b"\r\n", b"\r", b""][rng.below(4)];

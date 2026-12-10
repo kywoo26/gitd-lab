@@ -10,6 +10,8 @@ mod around;
 #[path = "common/status_cases.rs"]
 mod cases;
 mod common;
+#[path = "common/status_rule_shapes.rs"]
+mod rule_shapes;
 #[path = "common/status_rules.rs"]
 mod rules;
 

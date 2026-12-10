@@ -196,48 +196,6 @@ const STATES: &[Case] = &[
         },
         Fallback,
     ),
-    // Rule files of an uncommon shape, which git and gix read apart.
-    case(
-        "attributes with a byte order mark, in the index only",
-        |h| {
-            write(h, "with space", "abc\r\n");
-            write(
-                h,
-                ".gitattributes",
-                "\u{feff}\"with space\" text eol=crlf\n",
-            );
-            git(h, &["add", "."]);
-            git(h, &["commit", "-q", "--no-gpg-sign", "-m", "bom"]);
-            fs::remove_file(h.repo.path().join(".gitattributes")).unwrap();
-        },
-        Fallback,
-    ),
-    case(
-        "attributes whose last line ends in a carriage return",
-        |h| {
-            write(h, ".gitattributes", &format!("* {}\r", "x".repeat(2045)));
-            changed(h);
-        },
-        Fallback,
-    ),
-    case(
-        "ignore file with a byte order mark",
-        |h| {
-            write(h, ".gitignore", "\u{feff}visible\n");
-            write(h, "visible", "x\n");
-        },
-        Fallback,
-    ),
-    case(
-        "rule files with CRLF and no end on the last line",
-        |h| {
-            write(h, ".gitignore", "*.log\r\nbuild/");
-            write(h, ".gitattributes", "*.txt -text\r\n*.bin binary");
-            write(h, "x.log", "x\n");
-            changed(h);
-        },
-        Native,
-    ),
     // Filters. git runs a driver only if one is configured.
     case(
         "filter without a driver",
