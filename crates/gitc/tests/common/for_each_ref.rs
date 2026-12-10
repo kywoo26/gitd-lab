@@ -463,3 +463,61 @@ fn bad_tag_target_falls_back_before_any_rows() {
         &[(&["for-each-ref", "--format", OBJECTS], Some(Fallback))],
     );
 }
+
+#[test]
+fn malformed_commit_links_fall_back_before_any_rows() {
+    let harness = Harness::new(Fixture::Clean);
+    git_ok(&harness, &["tag", "blob", "HEAD:tracked.txt"]);
+    let id = |revision| {
+        let git = harness.git(&["rev-parse", revision]);
+        assert!(git.status.success(), "{git:?}");
+        String::from_utf8(git.stdout).unwrap().trim().to_owned()
+    };
+    let (tree, blob, commit) = (id("HEAD^{tree}"), id("HEAD:tracked.txt"), id("HEAD"));
+    let missing = "1111111111111111111111111111111111111111";
+    let path = harness.repo.path().join("bad-commit");
+    let bad_ref = harness.repo.path().join(".git/refs/heads/z-broken");
+    let args = ["for-each-ref", "--format", OBJECTS];
+    for (tree, parent) in [
+        (tree.as_str(), tree.as_str()),
+        (&blob, &commit),
+        (&commit, &commit),
+        (missing, &commit),
+        (&tree, missing),
+    ] {
+        fs::write(
+            &path,
+            format!("tree {tree}\nparent {parent}\nauthor t <t@t> 0 +0000\ncommitter t <t@t> 0 +0000\n\nx\n"),
+        ).unwrap();
+        let git = harness.git(&[
+            "hash-object",
+            "-t",
+            "commit",
+            "-w",
+            "--literally",
+            "bad-commit",
+        ]);
+        assert!(git.status.success(), "{git:?}");
+        fs::write(&bad_ref, git.stdout).unwrap();
+        compare_stdio(&harness, &[(&args, Some(Fallback))]);
+    }
+}
+
+#[test]
+fn object_format_uses_common_packed_checks_but_not_tracking_config() {
+    let args = ["for-each-ref", "--format", OBJECTS];
+    let clean = Harness::new(Fixture::PackedRefs);
+    git_ok(&clean, &["config", "remote.origin.gh-resolved", "base"]);
+    git_ok(
+        &clean,
+        &[
+            "config",
+            "remote.origin.push",
+            "refs/heads/*:refs/heads/main",
+        ],
+    );
+    compare_stdio(&clean, &[(&args, Some(Native))]);
+
+    let broken = Harness::new(Fixture::PackedRefsCrlf);
+    compare_stdio(&broken, &[(&args, Some(Fallback))]);
+}

@@ -1,12 +1,12 @@
 //! Git 2.44+ recursively peels %(*objectname), as of Git commit 188782ecb1.
 
-use gix::{ObjectId, Repository, objs::Kind};
+use gix::{ObjectId, Repository, objs::Kind, odb::Header as _};
 
 pub(super) fn peeled(repo: &Repository, id: ObjectId, hint: Option<ObjectId>) -> Option<String> {
     let (mut current, mut expected_kind) = (id, None);
     // Bound work on malformed cycles, long chains and unusually large objects.
     for _ in 0..32 {
-        let header = repo.try_find_header(current).ok()??;
+        let header = repo.objects.try_header(&current).ok()??;
         if header.size() > 16 * 1024 * 1024 {
             return None;
         }
@@ -23,7 +23,12 @@ pub(super) fn peeled(repo: &Repository, id: ObjectId, hint: Option<ObjectId>) ->
                 continue;
             }
             Kind::Commit => {
-                object.try_into_commit().ok()?.decode().ok()?;
+                let commit = object.try_into_commit().ok()?;
+                let decoded = commit.decode().ok()?;
+                check_kind(repo, decoded.tree(), Kind::Tree)?;
+                for parent in decoded.parents() {
+                    check_kind(repo, parent, Kind::Commit)?;
+                }
             }
             Kind::Tree => {
                 object.try_into_tree().ok()?.decode().ok()?;
@@ -40,4 +45,11 @@ pub(super) fn peeled(repo: &Repository, id: ObjectId, hint: Option<ObjectId>) ->
         });
     }
     None
+}
+
+// Git can diagnose a type conflict between parse_object_buffer's cached
+// declarations and objects read earlier or later in the same invocation.
+// In particular 2.44 and 2.56 disagree for a blob declared as a tree.
+fn check_kind(repo: &Repository, id: ObjectId, kind: Kind) -> Option<()> {
+    (repo.objects.try_header(&id).ok()??.kind() == kind).then_some(())
 }
