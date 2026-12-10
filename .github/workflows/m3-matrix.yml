@@ -26,6 +26,7 @@ jobs:
               return dict(os=os, repo=repo, kind=kind, condition=condition, url=url, sha=sha, **extra)
           serial = [[1,1]]
           parallel = [[4,2],[8,4]]
+          helper_limits = [[1,4],[4,1],[4,4],[8,1]]
           rows = []
           for os_name, condition in (("ubuntu","plain"),("windows","off"),("windows","on")):
               for repo in repos:
@@ -34,11 +35,16 @@ jobs:
                       continue
                   windows_rust = os_name == "windows" and repo == "rust"
                   rows.append(cell(os_name, repo, "dev-loop", condition, parallel=serial))
-                  rows.append(cell(os_name, repo, "read-loop", condition, parallel=serial if windows_rust else serial + parallel))
+                  levels = serial if windows_rust else serial + parallel
+                  if repo == "cargo":
+                      levels += helper_limits
+                  rows.append(cell(os_name, repo, "read-loop", condition, parallel=levels))
+                  if repo == "rust":
+                      rows.append(cell(os_name, repo, "read-loop-helper-limits", condition, parallel=helper_limits))
                   if windows_rust:
                       rows.append(cell(os_name, repo, "submodules", condition, parallel=serial))
                       rows.append(cell(os_name, repo, "read-loop-parallel", condition, parallel=parallel))
-          rows += [cell("ubuntu","cargo","sim",condition,parallel=[[1,1],[4,2],[8,4]])
+          rows += [cell("ubuntu","cargo","sim",condition,parallel=serial)
                    for condition in ("delay-0ms","delay-100ms","delay-300ms","delay-1000ms","p0x","p1","p1b","p2")]
           with open(os.environ["GITHUB_OUTPUT"], "a") as output:
               print("matrix=" + json.dumps({"include": rows}, separators=(",",":")), file=output)

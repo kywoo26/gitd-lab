@@ -8,7 +8,7 @@ const spec = JSON.parse(await readFile(process.argv[2], 'utf8'));
 const { cwd, gitd, gits, out, sessions, concurrency, maxConnections, prepare, forms, calls } = spec;
 const env = { ...process.env, GIT_OPTIONAL_LOCKS: '0' };
 const comparisons = modes(gits, { allowUnverifiedPipe: process.platform === 'win32' })
-  .filter(mode => concurrency === 1 || ['C0', 'C2'].includes(mode.id));
+  .filter(mode => (concurrency === 1 && maxConnections === 1) || ['C0', 'C2'].includes(mode.id));
 const git = args => runGit(args, { cwd, env, git: gits[0] });
 async function fixture(commands = []) {
   for (const args of commands) {

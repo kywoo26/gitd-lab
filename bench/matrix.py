@@ -147,7 +147,7 @@ def compare_forms(directory, rows, n):
 
 def session_conditions(prefix):
     for concurrency, helpers in parallel:
-        name = prefix if concurrency == 1 else f"{prefix}-{concurrency}"
+        name = prefix if (concurrency, helpers) == (1, 1) else f"{prefix}-{concurrency}-{helpers}"
         yield name, dict(concurrency=concurrency, maxConnections=helpers)
 
 
@@ -189,7 +189,7 @@ if kind == "forms":
 elif kind == "submodules":
     compare_forms(out / "forms", status, 4)
     dirty_submodule()
-elif kind in ("read-loop", "read-loop-parallel", "dev-loop"):
+elif kind.startswith("read-loop") or kind == "dev-loop":
     options = dict(calls=reads, sessions=2 if modules else 3)
     if kind == "dev-loop":
         name = "gitd-matrix-add.txt"
