@@ -3,6 +3,7 @@
 프로세스 생성과 파일 열기에 건당 비용이 붙는 환경(보안 프로그램이 개입하는 Windows)에서 git 작업 비용을 줄이는 구조를 Rust 시제품으로 만들고 A/B 벤치로 평가한다. 주 수요처는 git 호출이 많은 Electron(Node) 앱이다. 실증이 잘 되면 사내 제품으로 발전시킬 것이므로, 범위는 좁게 잡되 정확성과 시험은 제품 수준으로 한다.
 
 - 설계: `docs/DESIGN.md` · 조사: `docs/research/` · 진행 기록: 이슈 #1 · 최종 보고: `docs/report/` (GitHub Pages)
+- 조율 세션의 운영 방식(모델 배분, 작업 단위의 흐름, 겪은 것): `docs/ORCHESTRATION.md`
 
 ## Commands
 
