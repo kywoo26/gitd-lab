@@ -38,7 +38,7 @@ export async function withMode({ git, connect }, { gitd, env, profile }, replay)
     if (socket) {
       await mkdir('.scratch', { recursive: true });
       endpoint = await mkdtemp(resolve('.scratch/n-'));
-      env = { ...env, GITD_IDLE_MS: profile ? '60000' : '10000', GITD_SOCKET: resolve(endpoint, 's') };
+      env = { ...env, GITD_IDLE_MS: profile ? '2400000' : '10000', GITD_SOCKET: resolve(endpoint, 's') };
     }
     const unsafeBenchUnverifiedPipe = connect === connectUnverifiedPipe;
     client = createClient({ env, gitd,

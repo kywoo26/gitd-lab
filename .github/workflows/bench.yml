@@ -343,7 +343,8 @@ jobs:
   simulator:
     name: simulator (${{ matrix.condition }})
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # P2 can rescan thousands of files in each cold session on a fresh checkout.
+    timeout-minutes: ${{ matrix.condition == 'p2' && 40 || 20 }}
     strategy:
       fail-fast: false
       matrix:
