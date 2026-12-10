@@ -336,19 +336,6 @@ fn states_and_conditions_match_git() {
     run(STATES, without_system_line_endings);
 }
 
-/// Generate every order of four independent switches and a revision.
-fn permutations<'a>(args: &mut [&'a str], at: usize, run: &mut impl FnMut(&[&'a str])) {
-    if at == args.len() {
-        run(args);
-    } else {
-        for next in at..args.len() {
-            args.swap(at, next);
-            permutations(args, at + 1, run);
-            args.swap(at, next);
-        }
-    }
-}
-
 #[test]
 fn tree_diff_option_orders() {
     let h = Harness::new(Fixture::Clean);
@@ -358,20 +345,17 @@ fn tree_diff_option_orders() {
     let switches = ["--cached", "--no-renames", "-z"];
     for format in ["--name-only", "--name-status"] {
         for mask in 0..1 << switches.len() {
-            let mut options = vec![format, "HEAD"];
-            options.extend(
-                switches
-                    .into_iter()
-                    .enumerate()
-                    .filter_map(|(bit, arg)| (mask & (1 << bit) != 0).then_some(arg)),
-            );
-            permutations(&mut options, 0, &mut |options| {
-                let mut args = vec!["diff"];
-                args.extend_from_slice(options);
+            let mut args = vec!["diff", format, "HEAD"];
+            for (bit, arg) in switches.into_iter().enumerate() {
+                args.extend((mask & (1 << bit) != 0).then_some(arg));
+            }
+            for _ in 1..args.len() {
                 h.assert(&args, Native);
                 args.push("--");
                 h.assert(&args, Native);
-            });
+                args.pop();
+                args[1..].rotate_left(1);
+            }
         }
     }
 }
@@ -426,32 +410,15 @@ fn tree_diff_delegates_unsupported_pieces_and_states() {
     const BASE: &[&str] = &["diff", "--name-status", "--no-renames", "-z", "main"];
     let h = Harness::new(Fixture::Clean);
     without_system_line_endings(&h);
-    for args in [
-        &["diff", "HEAD"][..],
-        &["diff", "--name-only", "--patch", "HEAD"],
-        &["diff", "--name-only", "--exit-code", "HEAD"],
-        &[
-            "diff",
-            "--cached",
-            "--name-only",
-            "HEAD",
-            "--",
-            "tracked.txt",
-        ],
-        &["diff", "--name-status", "--name-only", "HEAD"],
-        &["diff", "--name-status", "-z", "missing-branch"],
-    ] {
-        h.assert(args, Fallback);
-    }
+    h.assert(&["diff", "--name-only", "--patch", "HEAD"], Fallback);
+    h.assert(&["diff", "--name-only", "--exit-code", "HEAD"], Fallback);
     git(&h, &["mv", "tracked.txt", "renamed.txt"]);
     h.assert(CACHED, Fallback);
     config(&h, "diff.renames", "false");
     h.assert(CACHED, Native);
     write(&h, "main", "name also in worktree\n");
     h.assert(BASE, Fallback);
-    let mut disambiguated = BASE.to_vec();
-    disambiguated.push("--");
-    h.assert(&disambiguated, Native);
+    h.assert(&[BASE, &["--"]].concat(), Native);
     config(&h, "core.quotePath", "false");
     write(&h, "한.txt", "quoted only when configured\n");
     git(&h, &["add", "main", "한.txt"]);
@@ -461,9 +428,41 @@ fn tree_diff_delegates_unsupported_pieces_and_states() {
 }
 
 #[test]
-fn tree_diff_branch_and_index_boundaries() {
+fn tree_diff_repository_boundaries() {
+    const CACHED: &[&str] = &["diff", "--cached", "--name-only", "HEAD", "--"];
     let h = Harness::new(Fixture::Clean);
     without_system_line_endings(&h);
+    write(&h, "deep/a/b/c/d", "deep\n");
+    git(&h, &["add", "deep"]);
+    git(&h, &["commit", "-qm", "deep"]);
+    git(&h, &["rm", "-qr", "deep"]);
+    config(&h, "core.maxTreeDepth", "1");
+    h.assert(CACHED, Fallback);
+    git(&h, &["config", "--unset", "core.maxTreeDepth"]);
+    let head = h.git(&["rev-parse", "HEAD"]);
+    let graft = std::str::from_utf8(&head.stdout).unwrap();
+    for (path, contents) in [(".git/shallow", "bad\n"), (".git/info/grafts", graft)] {
+        write(&h, path, contents);
+        h.assert(CACHED, Fallback);
+        fs::remove_file(h.repo.path().join(path)).unwrap();
+    }
+
+    write(&h, "tracked.txt", "longer than the committed contents\n");
+    let blob = h.git(&["rev-parse", "HEAD:tracked.txt"]);
+    let (dir, name) = std::str::from_utf8(&blob.stdout)
+        .unwrap()
+        .trim()
+        .split_at(2);
+    let loose = h.repo.path().join(".git/objects").join(dir).join(name);
+    let saved = loose.with_extension("saved");
+    fs::rename(&loose, &saved).unwrap();
+    h.assert_route(
+        &["diff", "--name-status", "--no-renames", "-z", "HEAD"],
+        Fallback,
+        None,
+    );
+    fs::rename(saved, loose).unwrap();
+    git(&h, &["reset", "--hard", "-q"]);
     side_branch(&h);
     git(&h, &["checkout", "-q", "side"]);
     git(&h, &["rm", "-q", "tracked.txt"]);

@@ -60,6 +60,9 @@ pub(super) fn names(
     let compare_worktree = form.target == DiffTarget::Worktree;
     if !supported(&config)
         || config.string("diff.ignoreSubmodules").is_some()
+        || config.string("core.maxTreeDepth").is_some()
+        || !super::revision_walk::absent(&repo.shallow_file().ok()?)
+        || !super::revision_walk::absent(&repo.common_dir().join("info/grafts"))
         || config.boolean("core.fsmonitor") == Some(true)
         || compare_worktree && config.boolean("diff.autoRefreshIndex") == Some(false)
         || !form.separator && !super::revision_walk::absent(&cwd.join(&form.base))
@@ -90,6 +93,10 @@ pub(super) fn names(
     }).collect();
     if compare_worktree {
         for (path, letter) in collect::unstaged_index(repo, &index, super::status::refreshes(request))? {
+            // Git opens the old blob when ruling out a stat-only change.
+            if letter == b'M' && !paths.contains_key(&path) {
+                repo.find_blob(index.entry_by_path(path.as_ref())?.id).ok()?;
+            }
             match (paths.get(&path), letter) {
                 (Some(b'A'), b'D') => { paths.remove(&path); }
                 (Some(b'A'), _) => {}
