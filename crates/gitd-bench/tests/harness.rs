@@ -96,7 +96,7 @@ stderr = ['gitc', '-c', 'alias.probe=!echo stderr >> order; echo different >&2']
     reason = "The integration test requires these JSON fields"
 )]
 fn assert_cells(cells: &[Value]) {
-    assert_eq!(cells.len(), 24);
+    assert_eq!(cells.len(), 28);
     for cell in cells {
         let mismatch = cell["variant"] == "different"
             || (cell["variant"] == "stderr" && cell["scenario"] == "probe");
@@ -117,9 +117,9 @@ fn assert_cells(cells: &[Value]) {
 
 fn assert_summary(summary: &str) {
     assert!(summary.starts_with("| Scenario | a0 | same |"));
-    assert_eq!(summary.matches(" mismatch /").count(), 7);
-    assert_eq!(summary.matches("first_ms").count(), 17);
-    assert!(summary.contains("| same | 6 | 0 |"));
-    assert!(summary.contains("| different | 0 | 6 |"));
-    assert!(summary.contains("| stderr | 5 | 1 |"));
+    assert_eq!(summary.matches(" mismatch /").count(), 8);
+    assert_eq!(summary.matches("first_ms").count(), 20);
+    assert!(summary.contains("| same | 7 | 0 |"));
+    assert!(summary.contains("| different | 0 | 7 |"));
+    assert!(summary.contains("| stderr | 6 | 1 |"));
 }

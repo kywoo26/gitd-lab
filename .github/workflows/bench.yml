@@ -78,16 +78,20 @@ jobs:
             RedirectStandardInput = $env:GIT_CONFIG_GLOBAL
             RedirectStandardOutput = "$env:RUNNER_TEMP\audit-stdout.txt"
             RedirectStandardError = "$env:RUNNER_TEMP\audit-stderr.txt" }
+          $daemonStarted = $false
           Push-Location .scratch/cargo
           for ($i = 0; $i -lt $names.Count; $i++) {
             $gitArgs = $argLines[$i] | ConvertFrom-Json
             foreach ($v in $exes.Keys) {
-              if ($v -eq 'b' -and ($gitArgs -join ' ') -ceq 'rev-parse HEAD') {
+              if ($v -eq 'b' -and ($gitArgs -join ' ') -cin @('rev-parse HEAD', 'log -n 20 --format=%H')) {
                 $env:GITC_FORCE_DAEMON = '1'
-                # Exclude one-time daemon startup from the per-call process count.
-                $warmup = Start-Process $exes[$v] -ArgumentList $gitArgs @io
-                $warmup.WaitForExit()
-                if ($warmup.ExitCode -ne 0) { throw "Audit daemon warmup failed" }
+                if (-not $daemonStarted) {
+                  # Exclude one-time daemon startup from the per-call process count.
+                  $warmup = Start-Process $exes[$v] -ArgumentList $gitArgs @io
+                  $warmup.WaitForExit()
+                  if ($warmup.ExitCode -ne 0) { throw "Audit daemon warmup failed" }
+                  $daemonStarted = $true
+                }
               }
               $p = Start-Process $exes[$v] -ArgumentList $gitArgs @io
               $p.WaitForExit()
