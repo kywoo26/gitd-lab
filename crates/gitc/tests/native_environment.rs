@@ -132,6 +132,11 @@ fn mixed_subsection_syntax_falls_back_before_using_the_repository() {
     assert_eq!(git.stdout, b"true\n");
     h.assert_route(get, Expect::Fallback, Some(git));
     h.assert(&["cat-file", "-s", "HEAD:tracked.txt"], Expect::Fallback);
+    h.assert(&["rev-parse", "--show-toplevel", "HEAD"], Expect::Fallback);
+    h.assert(
+        &["for-each-ref", "--format=%(refname:short)"],
+        Expect::Fallback,
+    );
 
     std::fs::write(
         &config,

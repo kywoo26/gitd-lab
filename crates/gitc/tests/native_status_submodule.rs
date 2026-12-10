@@ -12,6 +12,8 @@ mod cases;
 mod common;
 #[path = "status_submodule/conditions.rs"]
 mod conditions;
+#[path = "status_submodule/options.rs"]
+mod options;
 
 use std::fs;
 

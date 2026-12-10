@@ -12,13 +12,14 @@ mod tree_path;
 macro_rules! declare_forms {
     (($args:ident, $encoding:ident, $repo:ident, $cwd:ident, $request:ident)
      $($module:ident $name:literal => $parse:expr;
-       $variant:ident $(($value:ident: $ty:ty))? => $answer:expr;)*) => {
+       $variant:ident $(($value:ident: $ty:ty))? => $answer:expr;
+       $(| $more:ident ($more_value:ident: $more_ty:ty) => $more_answer:expr;)*)*) => {
         $(mod $module;)*
 
         /// A call the daemon may answer in-process.
         #[derive(Debug, Clone, PartialEq, Eq)]
         pub enum Form {
-            $($variant $(($ty))?,)*
+            $($variant $(($ty))?, $($more($more_ty),)*)*
         }
 
         fn parse_command(command: &str, $args: &[String], $encoding: bool) -> Option<Form> {
@@ -35,7 +36,8 @@ pub use config_get::ConfigGet;
 pub use for_each_ref::{Atom, ForEachRef};
 pub use log::{Ending, Log, Part};
 pub use ls_files::LsFiles;
-pub use status::{Format, Status, Untracked};
+pub use rev_parse::RevParsePart;
+pub use status::{Format, IgnoreSubmodules, Status, Untracked};
 pub use tree_path::{Rev, TreePath};
 
 /// Recognizes `argv`, the arguments after `git`. `None` means the call is
@@ -76,6 +78,7 @@ pub fn parse(argv: &[String]) -> Option<Form> {
 /// the daemon.
 pub fn examples() -> Vec<(Form, &'static [&'static str])> {
     let log = Log {
+        reference: None,
         max_count: 1,
         ending: Ending::Terminator,
         nul: false,
@@ -90,6 +93,7 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
         paths: vec!["tracked.txt".to_owned()],
     };
     let log_template = Log {
+        reference: None,
         max_count: 1,
         ending: Ending::Terminator,
         nul: true,
@@ -121,6 +125,11 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
     let (objects, object_query) = for_each_ref::objects_example();
     [
         Form::RevParseHead,
+        Form::RevParse(vec![
+            RevParsePart::ShowToplevel,
+            RevParsePart::AbsoluteGitDir,
+        ]),
+        Form::SymbolicRef,
         Form::Log(log),
         Form::CatFileSize(size.clone()),
         Form::LsFilesStage(files),
@@ -137,6 +146,8 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
     .map(|form| {
         let argv: &'static [&'static str] = match &form {
             Form::RevParseHead => &["rev-parse", "HEAD"],
+            Form::RevParse(_) => &["rev-parse", "--show-toplevel", "--absolute-git-dir"],
+            Form::SymbolicRef => &["symbolic-ref", "--quiet", "--short", "HEAD"],
             Form::Log(log) if log.utf8_output => &[
                 "-c",
                 "i18n.logOutputEncoding=UTF-8",
@@ -165,12 +176,14 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
 fn status_examples() -> [Form; 4] {
     let status = Status {
         format: Format::V2,
+        ignore_submodules: None,
         branch: true,
         nul: false,
         untracked: None,
     };
     let status_v1 = Status {
         format: Format::V1,
+        ignore_submodules: None,
         branch: false,
         nul: true,
         untracked: Some(Untracked::All),
@@ -244,6 +257,7 @@ mod tests {
     fn commands_are_told_apart() {
         let log = |utf8_output| {
             Form::Log(Log {
+                reference: None,
                 max_count: 1,
                 ending: Ending::Terminator,
                 nul: false,
@@ -318,6 +332,7 @@ mod tests {
                 &["--no-optional-locks", "status", "--porcelain=2", "-z"],
                 Some(Form::Status(Status {
                     format: Format::V2,
+                    ignore_submodules: None,
                     branch: false,
                     nul: true,
                     untracked: None,

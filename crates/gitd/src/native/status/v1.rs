@@ -1,23 +1,30 @@
-//! The first porcelain format with `-z` (`wt-status.c`,
-//! `wt_shortstatus_print`): `XY path` and `?? path`, each ended by a NUL,
-//! paths as they are and from the top of the work tree.
+//! Porcelain v1 uses root-relative paths. With LF it quotes even spaces,
+//! and with NUL it emits the raw path bytes.
 
 use super::collect::Changes;
 use super::v2::{staged, unstaged};
 
 /// A line per changed path, then a line per untracked one.
-pub(super) fn body(changes: &Changes, out: &mut Vec<u8>) {
+pub(super) fn body(changes: &Changes, nul: bool, quote_high: bool, out: &mut Vec<u8>) {
     // The second format writes a dot where this one leaves a blank.
     let letter = |letter: u8| if letter == b'.' { b' ' } else { letter };
     for (path, entry) in &changes.tracked {
         out.extend_from_slice(&[letter(staged(entry)), letter(unstaged(entry)), b' ']);
-        out.extend_from_slice(path);
-        out.push(0);
+        line(path, nul, quote_high, out);
     }
     for path in &changes.untracked {
         out.extend_from_slice(b"?? ");
+        line(path, nul, quote_high, out);
+    }
+}
+
+fn line(path: &[u8], nul: bool, quote_high: bool, out: &mut Vec<u8>) {
+    if nul {
         out.extend_from_slice(path);
         out.push(0);
+    } else {
+        super::super::quote::c_style_with_spaces(path, quote_high, out);
+        out.push(b'\n');
     }
 }
 
@@ -62,7 +69,7 @@ mod tests {
         }
         changes.untracked = vec!["dir/".into(), "new".into()];
         let mut out = Vec::new();
-        body(&changes, &mut out);
+        body(&changes, true, true, &mut out);
         let expected =
             "A  added\0MM both\0 D gone\0 T linked\0D  removed\0 M sp ace\n\0?? dir/\0?? new\0";
         assert_eq!(String::from_utf8(out).unwrap(), expected);

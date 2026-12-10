@@ -606,6 +606,7 @@ fn merges_and_every_shape_of_output() {
         "--pretty=%B",
         "--format=%P",
         "--format=[%D]%%%n",
+        "--format=%H%x00%s%x00%P",
         "--format=%aN <%aE> %at %ct",
     ];
     for template in templates {
@@ -781,3 +782,6 @@ fn commit_graphs_git_loads_and_cannot_load() {
     }
     worker.report();
 }
+
+#[path = "log_format/single.rs"]
+mod single;

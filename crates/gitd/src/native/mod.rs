@@ -19,6 +19,7 @@ mod mailmap_files;
 mod pack_index;
 mod packed_refs;
 mod quote;
+mod revision;
 mod tree_path;
 
 use std::path::Path;
@@ -27,6 +28,8 @@ use std::sync::OnceLock;
 use gitd_proto::env::{self, Env};
 use gitd_proto::form::{self, Form};
 use gitd_proto::request::Request;
+
+use revision::head;
 
 /// What the daemon says to a request.
 #[derive(Debug, PartialEq, Eq)]
@@ -53,14 +56,16 @@ impl From<Vec<u8>> for Reply {
 macro_rules! declare_answers {
     (($args:ident, $encoding:ident, $repo:ident, $cwd:ident, $request:ident)
      $($module:ident $name:literal => $parse:expr;
-       $variant:ident $(($value:ident: $ty:ty))? => $answer:expr;)*) => {
+       $variant:ident $(($value:ident: $ty:ty))? => $answer:expr;
+       $(| $more:ident ($more_value:ident: $more_ty:ty) => $more_answer:expr;)*)*) => {
         $(mod $module;)*
 
         fn dispatch(form: &Form, $repo: &gix::Repository, $cwd: &Path, $request: &Request)
             -> Option<Reply>
         {
             match form {
-                $(Form::$variant $(($value))? => $answer.map(Reply::from),)*
+                $(Form::$variant $(($value))? => $answer.map(Reply::from),
+                  $(Form::$more($more_value) => $more_answer.map(Reply::from),)*)*
             }
         }
     };
@@ -175,27 +180,6 @@ fn found_as_git_finds_it(cwd: &Path, workdir: &Path) -> bool {
         }
     }
     false
-}
-
-/// The object id `HEAD` names, resolved as git resolves the revision
-/// `HEAD`: symbolic refs followed, a tag not peeled, the object not read.
-/// `None` if HEAD is unborn, or if git would warn that `HEAD` is ambiguous
-/// because one of the other names it tries for `HEAD` exists.
-fn head(repo: &gix::Repository) -> Option<gix::ObjectId> {
-    const ALSO_HEAD: [&str; 5] = [
-        "refs/HEAD",
-        "refs/tags/HEAD",
-        "refs/heads/HEAD",
-        "refs/remotes/HEAD",
-        "refs/remotes/HEAD/HEAD",
-    ];
-    for name in ALSO_HEAD {
-        if repo.try_find_reference(name).ok()?.is_some() {
-            return None;
-        }
-    }
-    let mut head = repo.find_reference("HEAD").ok()?;
-    head.follow_to_object().ok().map(gix::Id::detach)
 }
 
 #[cfg(test)]

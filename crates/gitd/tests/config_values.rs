@@ -151,7 +151,14 @@ struct Worker {
 
 impl Worker {
     fn new() -> Self {
-        let dir = tempfile::tempdir().unwrap();
+        // Use the ordinary workspace path, like testkit's repository fixtures.
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .ancestors()
+            .nth(2)
+            .unwrap();
+        let scratch = root.join(".scratch");
+        std::fs::create_dir_all(&scratch).unwrap();
+        let dir = tempfile::tempdir_in(scratch).unwrap();
         let (repo, home) = (dir.path().join("repo"), dir.path().join("home"));
         std::fs::create_dir_all(&repo).unwrap();
         std::fs::create_dir_all(&home).unwrap();
