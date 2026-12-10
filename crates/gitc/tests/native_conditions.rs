@@ -318,3 +318,139 @@ fn conditions_match_git() {
         harness.assert(&["log", "-n", "3", "--format=%H"], case.log);
     }
 }
+
+#[test]
+fn worktree_setup_matches_git() {
+    let mut harness = Harness::new(Fixture::Clean);
+    let root = harness.repo.path().to_path_buf();
+    let file = root.join(".git/config");
+    let original = fs::read_to_string(&file).unwrap();
+    fs::create_dir(root.join("present")).unwrap();
+    let absolute = root.to_str().unwrap().replace('\\', "/");
+    for (name, path, expected) in [
+        ("relative", "..", Native),
+        ("absolute", &absolute, Native),
+        ("existing intermediate directory", "../present/..", Native),
+        ("missing after gitdir", "missing/../..", Fallback),
+        ("missing below worktree", "../missing/..", Fallback),
+        (
+            "file as intermediate directory",
+            "../tracked.txt/..",
+            Fallback,
+        ),
+        (
+            "missing absolute component",
+            &format!("{absolute}/missing/.."),
+            Fallback,
+        ),
+        #[cfg(unix)]
+        ("symlink before ..", "../link/../..", Fallback),
+        #[cfg(unix)]
+        ("no traversal permission", "../blocked/..", Fallback),
+    ] {
+        harness.name = name.to_owned();
+        #[cfg(unix)]
+        if name == "symlink before .." {
+            let target = root.join("present/deep/deeper");
+            fs::create_dir_all(&target).unwrap();
+            std::os::unix::fs::symlink(target, root.join("link")).unwrap();
+        }
+        #[cfg(unix)]
+        if name == "no traversal permission" {
+            use std::os::unix::fs::PermissionsExt as _;
+            let blocked = root.join("blocked");
+            fs::create_dir(&blocked).unwrap();
+            fs::set_permissions(&blocked, fs::Permissions::from_mode(0o600)).unwrap();
+            if blocked.join("..").is_dir() {
+                continue; // A privileged user can traverse the directory.
+            }
+        }
+        fs::write(
+            &file,
+            format!("{original}\n[core]\n\tworktree = \"{path}\"\n"),
+        )
+        .unwrap();
+        check_worktree_commands(&harness, expected);
+    }
+
+    fs::write(&file, &original).unwrap();
+    fs::rename(root.join(".git"), root.join("real.git")).unwrap();
+    for (pointer, expected) in [
+        ("present/../real.git", Native),
+        ("missing/../real.git", Fallback),
+        ("tracked.txt/../real.git", Fallback),
+    ] {
+        harness.name = format!("gitdir: {pointer}");
+        fs::write(root.join(".git"), format!("gitdir: {pointer}\n")).unwrap();
+        check_worktree_commands(&harness, expected);
+    }
+
+    let mut linked = Harness::new(Fixture::LinkedWorktree);
+    linked.name = "linked worktree".into();
+    check_worktree_commands(&linked, Native);
+    linked
+        .env
+        .push(("GIT_WORK_TREE".into(), "missing/..".into()));
+    linked.name = "GIT_WORK_TREE override".into();
+    check_worktree_commands(&linked, Fallback);
+}
+
+fn check_worktree_commands(harness: &Harness, expected: Expect) {
+    for args in [
+        &["rev-parse", "HEAD"][..],
+        &["config", "--get", "core.bare"],
+        &["status", "--porcelain=v2", "-b"],
+    ] {
+        harness.assert(args, expected);
+    }
+}
+
+#[test]
+fn worktree_config_extension_is_read_from_the_repository_format() {
+    for (fixture, linked) in [(Fixture::Clean, false), (Fixture::LinkedWorktree, true)] {
+        let mut h = Harness::new(fixture);
+        let root = h.repo.path();
+        let common = if linked {
+            root.parent().unwrap().join("repo/.git")
+        } else {
+            root.join(".git")
+        };
+        let git_dir = if linked {
+            common.join("worktrees/linked")
+        } else {
+            common.clone()
+        };
+        let config = common.join("config");
+        let original = fs::read_to_string(&config).unwrap();
+        let bad_worktree = "[core]\n\tworktree = ../missing/..\n";
+        let disable = "[extensions]\n\tworktreeConfig = false\n";
+        fs::write(common.join("disable.cfg"), disable).unwrap();
+        for (name, included, per_worktree) in [
+            ("config.worktree", "", disable),
+            ("an included file", "[include]\n\tpath = disable.cfg\n", ""),
+        ] {
+            let local_worktree = if linked { bad_worktree } else { "" };
+            let per_worktree_path = if linked { "" } else { bad_worktree };
+            fs::write(
+                &config,
+                format!(
+                    "{original}\n[core]\n\trepositoryFormatVersion = 1\n\
+                     [extensions]\n\tworktreeConfig = true\n{local_worktree}{included}"
+                ),
+            )
+            .unwrap();
+            fs::write(
+                git_dir.join("config.worktree"),
+                format!("{per_worktree}{per_worktree_path}"),
+            )
+            .unwrap();
+            h.name = format!("{fixture:?}, worktreeConfig overridden in {name}");
+            check_worktree_commands(&h, Fallback);
+        }
+        if !linked {
+            h.name = "core.bare in config.worktree".into();
+            fs::write(git_dir.join("config.worktree"), "[core]\n\tbare = true\n").unwrap();
+            check_worktree_commands(&h, Fallback);
+        }
+    }
+}
