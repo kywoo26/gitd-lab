@@ -156,6 +156,29 @@ const CASES: &[Case] = &[
         },
         Fallback,
     ),
+    // git includes from `[Include]`; gix only from `[include]`.
+    case(
+        "include section in another case",
+        |h| {
+            let bad = h.repo.path().join(".git/bad.cfg");
+            fs::write(bad, "[core]\n\tabbrev = bogus\n").unwrap();
+            let config = h.repo.path().join(".git/config");
+            let mut text = fs::read_to_string(&config).unwrap();
+            text.push_str("[Include]\n\tpath = bad.cfg\n");
+            fs::write(config, text).unwrap();
+        },
+        Fallback,
+    ),
+    // git warns that it cannot read a directory; gix passes over it.
+    case(
+        "global configuration is a directory",
+        |h| {
+            let global = h.repo.path().parent().unwrap().join("gitconfig");
+            fs::remove_file(&global).unwrap();
+            fs::create_dir(global).unwrap();
+        },
+        Fallback,
+    ),
     // git reports a missing alternate on stderr.
     case(
         "missing alternate",
