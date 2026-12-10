@@ -72,8 +72,6 @@ const BOOLEAN: [&str; 9] = ["", "true", "false", "yes", "no", "on", "off", "1", 
 ///   takes from the caller's directory and gix from the daemon's;
 /// - `core.fsmonitor` naming a hook, which git would run;
 /// - `diff.orderFile`, which git reads, and dies if it cannot;
-/// - `index.threads` or a `submodule` setting git rejects: it reads them
-///   with the index, which the other forms do not open.
 fn supported(
     status: &Status,
     repo: &gix::Repository,
@@ -99,8 +97,7 @@ fn supported(
         || enabled("core.sparseCheckout")
         || relative("core.excludesFile")
         || relative("core.attributesFile")
-        || UNDER_WAY.iter().any(under_way)
-        || !crate::native::config::supported_submodule(config.plumbing());
+        || UNDER_WAY.iter().any(under_way);
     if refused {
         return None;
     }

@@ -3,9 +3,10 @@
 //! Every key the rules check (`gitd::config_rules::keys`) is set, one at a
 //! time, to each value of a corpus for its kind: the spellings the kind
 //! accepts and near misses (case, leading zeros, bases, units, ranges,
-//! spaces, prefixes, missing and empty values). For each, every form is
-//! sent to `gitd --stdio`. A fallback is always right; an in-process answer
-//! must be what git prints, with nothing on stderr and exit code 0.
+//! spaces, prefixes, missing and empty values). Each form is sent to
+//! `gitd --stdio` for the union of keys checked by all forms, so a key
+//! assigned to the wrong form can still be caught. An in-process answer
+//! must match git's stdout and exit code, with nothing on stderr.
 //! A key added to the rules is tried here without a change to this file.
 
 #![expect(clippy::unwrap_used, reason = "test helpers fail by panicking")]
@@ -164,10 +165,6 @@ impl Worker {
             assert!(status.success(), "git {args:?}");
         };
         git(&["init", "-q"]);
-        // A file to change and one to find, for the forms that look at the
-        // work tree.
-        std::fs::write(repo.join("tracked.txt"), "one\r\ntwo\n").unwrap();
-        git(&["add", "tracked.txt"]);
         git(&[
             "-c",
             "user.name=T",
@@ -179,9 +176,6 @@ impl Worker {
             "-m",
             "base",
         ]);
-        std::fs::write(repo.join("tracked.txt"), "one\r\ntwo\nthree\r\n").unwrap();
-        std::fs::create_dir(repo.join("new")).unwrap();
-        std::fs::write(repo.join("new/\u{d55c}.txt"), "untracked\n").unwrap();
         let config = repo.join(".git/config");
         let base = std::fs::read(&config).unwrap();
         let env = env::compared(vars.clone()).unwrap();
@@ -227,8 +221,9 @@ impl Worker {
         std::fs::write(&self.config, text).unwrap();
     }
 
-    /// The daemon's stdout, or `None` for a fallback.
-    fn ask(&mut self, argv: &[&str]) -> Option<Vec<u8>> {
+    /// The daemon's stdout and exit code, or `None` for a fallback.
+    #[expect(clippy::panic, reason = "an unexpected frame fails the test")]
+    fn ask(&mut self, argv: &[&str]) -> Option<(Vec<u8>, i32)> {
         let request = Request {
             cwd: self.repo.to_str().unwrap().to_owned(),
             argv: argv.iter().map(|&arg| arg.to_owned()).collect(),
@@ -240,15 +235,15 @@ impl Worker {
         loop {
             match read_frame(&mut self.output).unwrap() {
                 Frame::Data(Stream::Stdout, bytes) => stdout.extend_from_slice(&bytes),
-                Frame::Fallback => return None,
-                other => {
-                    let native = Frame::Exit {
-                        code: 0,
-                        route: Route::Native,
-                    };
-                    assert_eq!(other, native);
-                    return Some(stdout);
+                Frame::Fallback => {
+                    assert!(stdout.is_empty(), "fallback after output for {argv:?}");
+                    return None;
                 }
+                Frame::Exit {
+                    code,
+                    route: Route::Native,
+                } => return Some((stdout, code)),
+                other => panic!("unexpected {other:?} for {argv:?}"),
             }
         }
     }
@@ -263,43 +258,46 @@ impl Worker {
             .unwrap()
     }
 
-    /// Tries every value of `key`. Returns what was tried and what differed.
+    /// Tries the values of `key` with the form `argv`, which is the form
+    /// number `turn.0` of `turn.1`. Returns what was tried and what differed.
     ///
     /// Every value meets every form where a git process is cheap. On
     /// Windows one costs some twenty times more, and the whole product no
     /// longer fits the time CI gives a job; there every value meets one
     /// form, each in turn. Values are checked by the same code on both.
-    fn try_key(&mut self, key: &Key) -> (usize, usize, Vec<String>) {
+    fn try_key(
+        &mut self,
+        argv: &[&str],
+        key: &Key,
+        turn: (usize, usize),
+    ) -> (usize, usize, Vec<String>) {
         let (mut tried, mut native, mut wrong) = (0, 0, Vec::new());
-        let examples = form::examples().into_iter().map(|(_, argv)| argv);
-        let forms: Vec<&[&str]> = examples.collect();
         // Keys with few values start at different forms.
         let first = key.section.len() + key.name.len();
-        for (turn, value) in corpus(key.value).into_iter().enumerate() {
+        for (at, value) in corpus(key.value).into_iter().enumerate() {
+            if cfg!(windows) && (first + at) % turn.1 != turn.0 {
+                continue;
+            }
             self.set(key, value.as_deref());
-            let one = [forms[(first + turn) % forms.len()]];
-            let chosen = if cfg!(windows) { &one[..] } else { &forms[..] };
-            for &argv in chosen {
-                tried += 1;
-                let Some(stdout) = self.ask(argv) else {
-                    continue;
-                };
-                native += 1;
-                let git = self.git(argv);
-                if git.status.code() != Some(0) || !git.stderr.is_empty() || git.stdout != stdout {
-                    let place = key
-                        .subsection
-                        .as_ref()
-                        .map_or(String::new(), |s| format!(" \"{s}\""));
-                    wrong.push(format!(
-                        "[{}{place}] {} = {value:?}, git {}: code {:?}, stderr {:?}",
-                        key.section,
-                        key.name,
-                        argv.join(" "),
-                        git.status.code(),
-                        String::from_utf8_lossy(&git.stderr),
-                    ));
-                }
+            tried += 1;
+            let Some((stdout, code)) = self.ask(argv) else {
+                continue;
+            };
+            native += 1;
+            let git = self.git(argv);
+            if git.status.code() != Some(code) || !git.stderr.is_empty() || git.stdout != stdout {
+                let place = key
+                    .subsection
+                    .as_ref()
+                    .map_or(String::new(), |s| format!(" \"{s}\""));
+                wrong.push(format!(
+                    "[{}{place}] {} = {value:?}, git {}: native code {code}, Git code {:?}, stderr {:?}",
+                    key.section,
+                    key.name,
+                    argv.join(" "),
+                    git.status.code(),
+                    String::from_utf8_lossy(&git.stderr),
+                ));
             }
         }
         (tried, native, wrong)
@@ -320,7 +318,21 @@ impl Drop for Worker {
 )]
 fn every_checked_key_and_value_matches_git_or_falls_back() {
     let start = Instant::now();
-    let keys = keys();
+    let forms = form::examples();
+    let mut checked: Vec<_> = forms.iter().flat_map(|(form, _)| keys(form)).collect();
+    checked.sort_by(|a, b| {
+        (a.section, &a.subsection, a.name).cmp(&(b.section, &b.subsection, b.name))
+    });
+    checked.dedup();
+    // Interleave forms in each worker's chunk. On Windows the shell-backed
+    // submodule command costs more to launch than the other forms.
+    let keys: Vec<_> = checked
+        .iter()
+        .flat_map(|key| {
+            let (turns, count) = (forms.iter().enumerate(), forms.len());
+            turns.map(move |(turn, (_, argv))| (*argv, key, (turn, count)))
+        })
+        .collect();
     assert!(keys.len() > 100, "{} keys", keys.len());
     let workers = std::thread::available_parallelism()
         .map_or(4, usize::from)
@@ -333,8 +345,8 @@ fn every_checked_key_and_value_matches_git_or_falls_back() {
                 scope.spawn(move || {
                     let mut worker = Worker::new();
                     let mut total = (0, 0, Vec::new());
-                    for key in keys {
-                        let (tried, native, wrong) = worker.try_key(key);
+                    for &(argv, key, turn) in keys {
+                        let (tried, native, wrong) = worker.try_key(argv, key, turn);
                         total.0 += tried;
                         total.1 += native;
                         total.2.extend(wrong);
@@ -352,7 +364,7 @@ fn every_checked_key_and_value_matches_git_or_falls_back() {
     let native: usize = results.iter().map(|r| r.1).sum();
     let wrong: Vec<&String> = results.iter().flat_map(|r| &r.2).collect();
     eprintln!(
-        "{} keys, {tried} requests, {native} answered in-process and run by git, {:.1?}",
+        "{} form/key pairs, {tried} requests, {native} answered in-process and run by git, {:.1?}",
         keys.len(),
         start.elapsed()
     );

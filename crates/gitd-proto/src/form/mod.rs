@@ -8,12 +8,14 @@
 //! `native::answer`.
 
 mod config_get;
+mod for_each_ref;
 mod log;
 mod rev_parse;
 mod status;
 mod submodule_status;
 
 pub use config_get::ConfigGet;
+pub use for_each_ref::{Atom, ForEachRef};
 pub use log::{Ending, Log, Part};
 pub use status::{Status, Untracked};
 
@@ -27,6 +29,7 @@ pub enum Form {
     Log(Log),
     /// `git status --porcelain=v2` and its switches.
     Status(Status),
+    ForEachRef(ForEachRef),
     /// `git config --get <key>`
     ConfigGet(ConfigGet),
     /// `git submodule status`
@@ -53,6 +56,7 @@ pub fn parse(argv: &[String]) -> Option<Form> {
     let (command, rest) = argv.split_first()?;
     match command.as_str() {
         "rev-parse" => rev_parse::parse(rest),
+        "for-each-ref" => for_each_ref::parse(rest).map(Form::ForEachRef),
         "log" => log::parse(rest, false).map(Form::Log),
         "status" => status::parse(rest).map(Form::Status),
         "config" => config_get::parse(rest).map(Form::ConfigGet),
@@ -63,8 +67,7 @@ pub fn parse(argv: &[String]) -> Option<Form> {
 
 /// One call for every form, with the form it must parse to. Tests use it to
 /// check that each form is registered in `parse` and reaches its answer in
-/// the daemon. The match makes a new variant a build error here until it
-/// has an example.
+/// the daemon.
 pub fn examples() -> Vec<(Form, &'static [&'static str])> {
     let log = Log {
         max_count: 1,
@@ -78,31 +81,66 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
         nul: false,
         untracked: None,
     };
+    let log_template = Log {
+        max_count: 1,
+        ending: Ending::Terminator,
+        nul: true,
+        template: vec![
+            Part::Hash,
+            Part::Literal("\n".into()),
+            Part::AuthorName,
+            Part::Literal("\n".into()),
+            Part::AuthorEmail,
+            Part::Literal("\n".into()),
+            Part::AuthorTime,
+            Part::Literal("\n".into()),
+            Part::CommitterTime,
+            Part::Literal("\n".into()),
+            Part::Parents,
+            Part::Literal("\n".into()),
+            Part::Decorations,
+            Part::Literal("\n".into()),
+            Part::Body,
+        ],
+        utf8_output: true,
+    };
     let config_get = ConfigGet {
         section: "core".to_owned(),
         subsection: None,
         name: "bare".to_owned(),
     };
-    let forms = [
+    let (refs, tracking) = for_each_ref::example();
+    [
         Form::RevParseHead,
         Form::Log(log),
+        Form::Log(log_template),
         Form::Status(status),
         Form::ConfigGet(config_get),
+        Form::ForEachRef(refs),
         Form::SubmoduleStatus,
-    ];
-    forms
-        .into_iter()
-        .map(|form| {
-            let argv: &'static [&'static str] = match form {
-                Form::RevParseHead => &["rev-parse", "HEAD"],
-                Form::Log(_) => &["log", "-n", "1", "--format=%H"],
-                Form::Status(_) => &["status", "--porcelain=v2", "-b"],
-                Form::ConfigGet(_) => &["config", "--get", "core.bare"],
-                Form::SubmoduleStatus => &["submodule", "status"],
-            };
-            (form, argv)
-        })
-        .collect()
+    ]
+    .into_iter()
+    .map(|form| {
+        let argv: &'static [&'static str] = match &form {
+            Form::RevParseHead => &["rev-parse", "HEAD"],
+            Form::Log(log) if log.utf8_output => &[
+                "-c",
+                "i18n.logOutputEncoding=UTF-8",
+                "log",
+                "-n",
+                "1",
+                "--format=%H%n%aN%n%aE%n%at%n%ct%n%P%n%D%n%B",
+                "-z",
+            ],
+            Form::Log(_) => &["log", "-n", "1", "--format=%H"],
+            Form::Status(_) => &["status", "--porcelain=v2", "-b"],
+            Form::ConfigGet(_) => &["config", "--get", "core.bare"],
+            Form::SubmoduleStatus => &["submodule", "status"],
+            Form::ForEachRef(_) => tracking,
+        };
+        (form, argv)
+    })
+    .collect()
 }
 
 #[cfg(test)]

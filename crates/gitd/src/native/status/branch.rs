@@ -30,6 +30,8 @@ fn joined(parts: &[&[u8]]) -> BString {
 /// The branch lines for a HEAD at the commit `head`, or `None` if this is
 /// a case for git:
 ///
+/// - a remote is configured in a way git complains about or dies of: it
+///   reads them all to find the upstream (`for_each_ref::check_remotes`);
 /// - HEAD is detached and some branch has an upstream: git names the
 ///   upstream of the branch HEAD was detached from, which the reflog says;
 /// - HEAD is not a branch in `refs/heads/`;
@@ -40,6 +42,7 @@ fn joined(parts: &[&[u8]]) -> BString {
 /// - the distance is not plain to count (`ahead_behind`), or history is
 ///   not what the objects say (shallow, grafts, replace refs).
 pub(super) fn branch(repo: &gix::Repository, head: gix::ObjectId) -> Option<Branch> {
+    crate::native::for_each_ref::check_remotes(repo)?;
     let config = repo.config_snapshot();
     let config = config.plumbing();
     let head_ref = repo.head().ok()?;
