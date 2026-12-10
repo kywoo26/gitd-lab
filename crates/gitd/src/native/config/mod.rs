@@ -13,6 +13,7 @@ mod table;
 mod value;
 
 pub use value::Value;
+pub(super) use value::valid;
 
 /// The subsections a rule covers.
 enum Names {
@@ -76,6 +77,14 @@ fn rule(section: &str, subsection: Option<&str>) -> Option<&'static Rule> {
 
 /// Whether every value in `config` passes.
 pub(super) fn supported(config: &gix::config::File) -> bool {
+    supported_with(config, false)
+}
+
+pub(super) fn supported_submodule(config: &gix::config::File) -> bool {
+    supported_with(config, true)
+}
+
+fn supported_with(config: &gix::config::File, submodule: bool) -> bool {
     config.sections().all(|section| {
         let header = section.header();
         let name = header.name().to_string().to_ascii_lowercase();
@@ -83,6 +92,9 @@ pub(super) fn supported(config: &gix::config::File) -> bool {
         let Some(rule) = rule(&name, subsection.as_deref()) else {
             return true;
         };
+        if submodule && !matches!(name.as_str(), "submodule" | "index") {
+            return true;
+        }
         let body = section.body();
         let mut keys: Vec<String> = body
             .value_names()
@@ -91,9 +103,12 @@ pub(super) fn supported(config: &gix::config::File) -> bool {
         keys.sort_unstable();
         keys.dedup();
         keys.iter().all(|key| {
-            body.values(key)
-                .iter()
-                .all(|value| allowed(&rule.check, key, &value.to_string()))
+            let submodule_key = name == "submodule" || name == "index" && key == "threads";
+            submodule_key != submodule
+                || body
+                    .values(key)
+                    .iter()
+                    .all(|value| allowed(&rule.check, key, &value.to_string()))
         })
     })
 }

@@ -15,8 +15,10 @@ pub(crate) mod config;
 mod config_files;
 mod config_get;
 mod environment;
+mod gitdir;
 mod log;
 mod rev_parse;
+mod submodule_status;
 
 use std::path::Path;
 use std::sync::OnceLock;
@@ -51,6 +53,7 @@ pub(crate) fn answer(request: &Request) -> Answer {
             let stdout = match form {
                 Form::RevParseHead => rev_parse::answer(&repo),
                 Form::Log(log) => log::answer(&log, &repo),
+                Form::SubmoduleStatus => submodule_status::answer(&repo, Path::new(&request.cwd)),
                 Form::ConfigGet(key) => return config_get::answer(&key, &repo),
             };
             stdout.map(|stdout| Reply { stdout, code: 0 })
@@ -89,6 +92,7 @@ fn open(cwd: &Path) -> Option<gix::Repository> {
         && files_refs
         && !alternates.exists()
         && found_as_git_finds_it(cwd, repo.workdir()?)
+        && gitdir::supported(&repo)
         && config::supported(config.plumbing())
         && config_files::read_as_git(&repo);
     supported.then_some(repo)

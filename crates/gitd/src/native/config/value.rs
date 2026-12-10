@@ -16,6 +16,8 @@ pub enum Value {
     Bool,
     /// One of `Bool`'s words, or one of these as written.
     BoolOr(&'static [&'static str]),
+    /// A boolean word or an integer in this range.
+    BoolOrInt(i64, i64),
     /// One of these words as written.
     OneOf(&'static [&'static str]),
     /// `0`, or a decimal without leading zeros, maybe negative, maybe
@@ -41,11 +43,12 @@ pub enum Value {
 
 use Value::{Abbrev, Bool, BoolOr, Color, ColorBool, Date, Int, OneOf, Path, Text, Unread};
 
-pub(super) fn valid(kind: Value, value: &str) -> bool {
+pub(in crate::native) fn valid(kind: Value, value: &str) -> bool {
     match kind {
         Unread => true,
         Bool => value.is_empty() || boolean(value),
         BoolOr(words) => boolean(value) || words.contains(&value),
+        Value::BoolOrInt(min, max) => boolean(value) || valid(Int(min, max), value),
         OneOf(words) => words.contains(&value),
         Int(min, max) => integer(value).is_some_and(|number| (min..=max).contains(&number)),
         Text => !value.is_empty(),

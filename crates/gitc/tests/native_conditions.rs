@@ -254,6 +254,34 @@ const CASES: &[Case] = &[
             Native,
         )
     },
+    case(
+        "gitfile with trailing spaces",
+        |h| {
+            let root = h.repo.path();
+            fs::rename(root.join(".git"), root.join("real.git")).unwrap();
+            fs::write(root.join(".git"), "gitdir: real.git  \n").unwrap();
+        },
+        Fallback,
+    ),
+    case(
+        "HEAD outside refs/",
+        |h| fs::write(h.repo.path().join(".git/HEAD"), "ref: heads/main\n").unwrap(),
+        Fallback,
+    ),
+    case(
+        "irrelevant submodule configuration and numeric index threads",
+        |h| {
+            config(
+                h,
+                &[
+                    ("submodule.module.futureKey", "example"),
+                    ("submodule.module.active", "not-a-bool"),
+                    ("index.threads", "4"),
+                ],
+            );
+        },
+        Native,
+    ),
     // A valid gitfile, and a submodule's `core.worktree`.
     Case {
         fixture: Fixture::SubmoduleClean,

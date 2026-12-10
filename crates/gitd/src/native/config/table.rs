@@ -248,6 +248,16 @@ const EXTENSIONS: &[(&str, Value)] = &[
 
 /// The first rule whose section and subsection match applies.
 pub(super) const RULES: &[Rule] = &[
+    rule(
+        "submodule",
+        Names::None,
+        Check::Partial(&[("active", Text)]),
+    ),
+    rule(
+        "submodule",
+        Names::Any,
+        Check::Partial(&[("active", Bool), ("url", Text)]),
+    ),
     rule("core", Names::None, Check::Strict(CORE)),
     rule("user", Names::None, Check::Strict(USER)),
     rule("author", Names::None, Check::Strict(IDENT)),
@@ -386,7 +396,12 @@ pub(super) const RULES: &[Rule] = &[
     rule(
         "index",
         Names::None,
-        Check::Partial(&[("sparse", Bool), ("skiphash", Bool), ("version", Int(2, 4))]),
+        Check::Partial(&[
+            ("sparse", Bool),
+            ("skiphash", Bool),
+            ("version", Int(2, 4)),
+            ("threads", Value::BoolOrInt(0, i32::MAX as i64)),
+        ]),
     ),
     rule(
         "safe",
