@@ -15,6 +15,7 @@ pub(crate) mod config;
 mod environment;
 mod log;
 mod rev_parse;
+mod submodule_status;
 
 use std::path::Path;
 use std::sync::OnceLock;
@@ -42,6 +43,7 @@ pub(crate) fn answer(request: &Request) -> Answer {
             match form {
                 Form::RevParseHead => rev_parse::answer(&repo),
                 Form::Log(log) => log::answer(&log, &repo),
+                Form::SubmoduleStatus => submodule_status::answer(&repo, Path::new(&request.cwd)),
             }
         });
     stdout.map_or(Answer::Fallback, Answer::Native)

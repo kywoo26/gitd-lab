@@ -9,6 +9,7 @@
 
 mod log;
 mod rev_parse;
+mod submodule_status;
 
 pub use log::{Ending, Log};
 
@@ -19,6 +20,8 @@ pub enum Form {
     RevParseHead,
     /// `git log -n <N> --format=%H` and its spellings.
     Log(Log),
+    /// `git submodule status`
+    SubmoduleStatus,
 }
 
 /// Recognizes `argv`, the arguments after `git`. `None` means the call is
@@ -32,6 +35,7 @@ pub fn parse(argv: &[String]) -> Option<Form> {
     match command.as_str() {
         "rev-parse" => rev_parse::parse(rest),
         "log" => log::parse(rest).map(Form::Log),
+        "submodule" => submodule_status::parse(rest),
         _ => None,
     }
 }
@@ -45,11 +49,12 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
         max_count: 1,
         ending: Ending::Terminator,
     };
-    [Form::RevParseHead, Form::Log(log)]
+    [Form::RevParseHead, Form::Log(log), Form::SubmoduleStatus]
         .into_iter()
         .map(|form| {
             let argv: &'static [&'static str] = match form {
                 Form::RevParseHead => &["rev-parse", "HEAD"],
+                Form::SubmoduleStatus => &["submodule", "status"],
                 Form::Log(_) => &["log", "-n", "1", "--format=%H"],
             };
             (form, argv)
