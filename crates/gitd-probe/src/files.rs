@@ -61,3 +61,43 @@ pub(crate) fn measure(dir: &Path, quick: bool, rows: &mut Vec<Row>) -> io::Resul
     rows.push(Row::new("delete file", samples));
     Ok(())
 }
+
+pub(crate) fn measure_open_sizes(dir: &Path, count: usize, rows: &mut Vec<Row>) -> io::Result<()> {
+    const KIB: usize = 1024;
+    const MIB: usize = KIB * KIB;
+    // Fill outside the timed interval. Give every file a distinct header.
+    let mut bytes = vec![0; MIB];
+    let mut state = 1u32;
+    for byte in &mut bytes {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        *byte = state.to_le_bytes()[0];
+    }
+    for (size, first_label, second_label) in [
+        (KIB, "1 KiB first open", "1 KiB second open"),
+        (64 * KIB, "64 KiB first open", "64 KiB second open"),
+        (MIB, "1 MiB first open", "1 MiB second open"),
+        (8 * MIB, "8 MiB first open", "8 MiB second open"),
+        (64 * MIB, "64 MiB first open", "64 MiB second open"),
+    ] {
+        let mut first = Vec::with_capacity(count);
+        let mut second = Vec::with_capacity(count);
+        for i in 0..count {
+            let path = dir.join(format!("open-{size}-{i}"));
+            {
+                let mut file = File::create_new(&path)?;
+                bytes[..size_of::<usize>()].copy_from_slice(&i.to_le_bytes());
+                for offset in (0..size).step_by(MIB) {
+                    file.write_all(&bytes[..(size - offset).min(MIB)])?;
+                }
+            }
+            drop(timed(&mut first, || File::open(&path))?);
+            drop(timed(&mut second, || File::open(&path))?);
+            fs::remove_file(path)?;
+        }
+        rows.push(Row::new(first_label, first));
+        rows.push(Row::new(second_label, second));
+    }
+    Ok(())
+}

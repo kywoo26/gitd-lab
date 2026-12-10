@@ -42,6 +42,7 @@ pub(super) fn answer(log: &Log, repo: &gix::Repository) -> Option<Vec<u8>> {
         return None;
     }
     let start = super::head(repo)?;
+    super::commit_graph::load(repo).ok()?;
     let readers = Readers::new(log, repo)?;
     let max_count = usize::try_from(log.max_count).ok()?;
     let mut raw = HashMap::new();

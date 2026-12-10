@@ -1,4 +1,4 @@
-use Atom::{ObjectName, RefName, RemoteName, RemoteRef, Track, UpstreamShort};
+use Atom::{ObjectName, PeeledObjectName, RefName, RemoteName, RemoteRef, Track, UpstreamShort};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ForEachRef {
@@ -10,6 +10,7 @@ pub struct ForEachRef {
 pub enum Atom {
     RefName,
     ObjectName,
+    PeeledObjectName,
     UpstreamShort,
     Track,
     RemoteName,
@@ -17,6 +18,9 @@ pub enum Atom {
 }
 
 const TRACKING: &str = "%(refname)%00%(upstream:short)%00%(objectname)%00%(upstream:track)%00%(upstream:remotename)%00%(upstream:remoteref)";
+
+const OBJECTS: &str = "%(refname)%00%(objectname)%00%(*objectname)";
+const OBJECT_ATOMS: &[Atom] = &[RefName, ObjectName, PeeledObjectName];
 
 const TRACKING_ATOMS: &[Atom] = &[
     RefName,
@@ -54,6 +58,7 @@ pub(super) fn parse(args: &[String]) -> Option<ForEachRef> {
 fn format(format: &str) -> Option<&'static [Atom]> {
     match format {
         TRACKING => Some(TRACKING_ATOMS),
+        OBJECTS => Some(OBJECT_ATOMS),
         _ => None,
     }
 }
@@ -71,5 +76,15 @@ pub(super) fn example() -> (ForEachRef, &'static [&'static str]) {
             "refs/heads",
             "refs/remotes",
         ],
+    )
+}
+
+pub(super) fn objects_example() -> (ForEachRef, &'static [&'static str]) {
+    (
+        ForEachRef {
+            atoms: OBJECT_ATOMS,
+            patterns: Vec::new(),
+        },
+        &["for-each-ref", "--format", OBJECTS],
     )
 }

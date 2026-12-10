@@ -306,6 +306,12 @@ const STATES: &[Case] = &[
         env: &[("GIT_OPTIONAL_LOCKS", "junk")],
         ..diff("optional locks: no boolean", |_| {}, Native)
     },
+    // Nor does `diff` look anything up in the commit graph.
+    diff(
+        "commit graph git cannot load",
+        |h| write(h, ".git/objects/info/commit-graph", "no commit graph\n"),
+        Native,
+    ),
     // A path that is no longer a file.
     diff(
         "a file that became a directory",

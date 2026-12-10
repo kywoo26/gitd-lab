@@ -32,6 +32,9 @@ pub(super) fn answer(
 ) -> Option<Vec<u8>> {
     let config = repo.config_snapshot();
     let untracked = supported(status, repo, &config, Path::new(&request.cwd))?;
+    // git looks HEAD up in the commit graph, and says so if it cannot
+    // load one.
+    super::commit_graph::load(repo).ok()?;
     let head = super::head(repo)?;
     let head_tree = repo.find_commit(head).ok()?.tree_id().ok()?.detach();
     let layout = v2::Layout {
