@@ -2,8 +2,6 @@ name: Windows status profile
 
 on:
   workflow_dispatch:
-  push:
-    branches: [76-windows-status-profile]
 
 permissions:
   contents: read
