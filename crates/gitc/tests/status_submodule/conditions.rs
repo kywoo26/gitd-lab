@@ -47,7 +47,7 @@ pub(super) const REFUSALS: &[Case] = &[
                 h,
                 "module",
                 &["update-index", "--skip-worktree", "tracked.txt"],
-            )
+            );
         },
         Fallback,
     ),
