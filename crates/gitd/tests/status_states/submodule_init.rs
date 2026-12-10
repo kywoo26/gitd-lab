@@ -102,15 +102,9 @@ fn ignore_spelling_in_an_uninitialized_gitlink() {
                     let valid = ["none", "untracked", "dirty", "all"].contains(&value);
                     if !valid {
                         assert_eq!(actual, None, "{path:?} {value:?} {args:?}");
-                    } else if !nested
-                        || args.contains(&"--porcelain=v2")
-                        || args.contains(&"--porcelain=2")
-                    {
+                    } else {
                         assert!(git.status.success() && git.stderr.is_empty());
                         assert_eq!(actual, Some(git.stdout), "{path:?} {value:?} {args:?}");
-                    } else if let Some(stdout) = actual {
-                        assert!(git.status.success() && git.stderr.is_empty());
-                        assert_eq!(stdout, git.stdout);
                     }
                 }
             }
