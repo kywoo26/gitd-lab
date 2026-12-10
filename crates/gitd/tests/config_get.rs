@@ -314,7 +314,7 @@ fn git_status(code: i32) -> std::process::ExitStatus {
 
 #[cfg(windows)]
 fn git_status(code: i32) -> std::process::ExitStatus {
-    std::os::windows::process::ExitStatusExt::from_raw(code as u32)
+    std::os::windows::process::ExitStatusExt::from_raw(code.cast_unsigned())
 }
 
 /// Every value of the corpus under every header, in one place.
