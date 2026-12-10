@@ -485,9 +485,9 @@ gitd-probe.exe ab --repo C:\path\to\repo --out ab.json  # 같은 호출 48건을
 
 <section id="process">
 <h2>11. 진행 기록</h2>
-<p>조사, 구현, 검토는 여러 AI 에이전트가 이슈 하나를 세션 하나, PR 하나로 나눠 맡았다. 조율 세션이 일을 나누고 병합했다. 사람이 개입한 것은 처음의 요청과 방향 결정뿐이다.</p>
+<p>조사, 구현, 검토는 여러 AI 에이전트가 이슈 하나를 세션 하나, PR 하나로 나눠 맡았다. 조율 세션이 일을 나누고 병합했다. 의뢰인은 처음의 요청과 방향 결정, 도중의 모델 배분 지시만 했다.</p>
 <div class="tiles">
-  <div class="tile"><div class="t-label">에이전트 세션</div><div class="t-value">[[N_SESSIONS]]<small>개</small></div><div class="t-sub">구현 [[N_IMPL]] · 검토 [[N_REVIEW]] · 조사 [[N_RESEARCH]]</div></div>
+  <div class="tile"><div class="t-label">에이전트 세션</div><div class="t-value">63<small>개</small></div><div class="t-sub">구현 35 · 검토 18 · 조사 10</div></div>
   <div class="tile"><div class="t-label">병합한 PR</div><div class="t-value">[[N_PRS]]<small>개</small></div><div class="t-sub">닫은 이슈 [[N_ISSUES]]개. PR마다 ubuntu와 windows 검사 통과</div></div>
   <div class="tile"><div class="t-label">Rust 코드</div><div class="t-value">[[N_LINES]]<small>줄</small></div><div class="t-sub">그 가운데 시험이 [[N_TEST_LINES]]줄. crate [[N_CRATES]]개</div></div>
   <div class="tile"><div class="t-label">조사 문서</div><div class="t-value">15<small>편</small></div><div class="t-sub">선례, git 소스, 라이브러리, 보안 제품, 제품화 조건</div></div>
@@ -511,6 +511,8 @@ gitd-probe.exe ab --repo C:\path\to\repo --out ab.json  # 같은 호출 48건을
   <li><strong>제공자의 안전 장치에 두 번 막혔다.</strong> 손상된 저장소로 대조하는 검토 지시 하나와, 손상된 pack 색인을 다루던 수정 작업 하나가 한 제공자의 필터에 걸렸다. 같은 제공자에 다시 넣지 않고 검토는 다른 벤더에, 수정은 조율 세션이 직접 맡았다.</li>
   <li><strong>시험 하나가 폴더 위치에 따라 실패했다.</strong> 깨진 index 확장에 git이 오류를 내는지 확인하던 시험이 어떤 작업 폴더에서만 실패했다. git이 오류를 낸 것이 아니라 죽은 것이었고, 죽는지 여부가 작업 트리 경로의 길이에 달려 있었다. 그 단정을 뺐다.</li>
   <li><strong>모델 배분을 도중에 바꿨다.</strong> 처음에는 일의 난이도에 따라 세 회사의 모델을 섞어 썼다. 후반에는 의뢰인의 지시로 구현과 검토를 한 회사의 모델 위주로 돌렸고, 그 무렵 다른 한 회사의 모델은 할당량이 떨어졌다.</li>
+  <li><strong>조율 세션이 한 번 끊겼다.</strong> 조율 세션이 비정상 종료되면서 돌던 하위 세션이 모두 닫혔다. 진행 상태는 이슈와 PR, 브랜치에 남아 있어서 거기서 읽어 이어 갔다. 대화가 아니라 저장소에 기록을 둔 까닭이 이것이다.</li>
+  <li><strong>검토 판정과 다르게 병합한 PR이 하나 있다.</strong> status 후속 수정(<a href="https://github.com/kywoo26/gitd-lab/pull/85">#85</a>)은 마지막 검토에서 "추가 수정 필요"를 받았다. 지적 다섯 건이 모두 그 PR 이전부터 있던 차이이고 PR 자체는 틀린 답을 줄이는 쪽임을 검토자와 확인한 뒤 병합했고, 다섯 건은 따로 고쳤다(<a href="https://github.com/kywoo26/gitd-lab/pull/102">#102</a>).</li>
   <li><strong>쌓은 PR을 잘못 닫았다.</strong> 아래 PR을 병합하면서 브랜치가 지워져 위 PR이 닫혔다. 새 PR로 다시 올렸고 병합 순서 규칙을 더했다.</li>
 </ul>
 <p class="meta">전체 기록은 <a href="https://github.com/kywoo26/gitd-lab/issues/1">이슈 #1</a>과 각 PR의 검토 댓글에 있다.</p>
