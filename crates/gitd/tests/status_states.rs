@@ -320,7 +320,23 @@ fn settled_windows_links_are_answered_in_process() {
             .unwrap()
             .set_modified(modified)
             .unwrap();
-        assert!(lab.ask(DIFF).is_none(), "racy link");
+        let expected = lab.git_asked(&["--no-optional-locks", "status", "--porcelain=v2"]);
+        assert!(expected.status.success() && expected.stderr.is_empty());
+        assert_eq!(
+            lab.ask(&["--no-optional-locks", "status", "--porcelain=v2"]),
+            Some(expected.stdout)
+        );
+        // The stat alone cannot establish that a same-length target still matches.
+        if symlinks == "false" {
+            fs::write(&link, b"dir/sub/e.txt").unwrap();
+            File::options()
+                .write(true)
+                .open(&link)
+                .unwrap()
+                .set_modified(modified)
+                .unwrap();
+            assert!(lab.ask(DIFF).is_none(), "changed racy target");
+        }
 
         fs::remove_file(link).unwrap();
         assert!(lab.ask(DIFF).is_none(), "missing link");

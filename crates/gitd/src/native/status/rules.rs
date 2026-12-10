@@ -225,6 +225,14 @@ pub(super) fn converted_as_stored(
         return true;
     }
     let config = repo.config_snapshot();
+    // A plain-file checkout of a link goes through Git's conversions.
+    // This stack cannot see attributes selected from a separate tree.
+    if config.string("attr.tree").is_some()
+        && read.iter().any(|(_, mode)| *mode == Mode::SYMLINK)
+        && !repo.filesystem_options().is_ok_and(|fs| fs.symlink)
+    {
+        return false;
+    }
     let drivers: BTreeSet<BString> = config
         .plumbing()
         .sections_by_name("filter")

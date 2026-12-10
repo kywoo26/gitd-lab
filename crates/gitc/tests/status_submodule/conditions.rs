@@ -18,6 +18,19 @@ fn compare_content(h: &Harness) {
 }
 
 pub(super) const REFUSALS: &[Case] = &[
+    #[cfg(windows)]
+    Case {
+        args: QUIET,
+        ..dirty(
+            "racy plain-file link with a filter",
+            |h| {
+                racy_link(h);
+                in_module_dir(h, "info/attributes", "link filter=probe\n");
+                git_in(h, "module", &["config", "filter.probe.clean", "cat"]);
+            },
+            Fallback,
+        )
+    },
     // A setting that makes git look at submodules in another way.
     dirty(
         "ignore in .gitmodules",
@@ -178,6 +191,23 @@ pub(super) const REFUSALS: &[Case] = &[
 
 /// Cases that turn on what the request says about locks.
 pub(super) const LOCKS: &[Case] = &[
+    Case {
+        args: QUIET,
+        ..dirty(
+            "racy plain-file link with ident in attr.tree",
+            |h| {
+                write(h, "module/.gitattributes", "link ident\n");
+                git_in(h, "module", &["add", ".gitattributes"]);
+                let tree = h.git(&["-C", "module", "write-tree"]);
+                assert!(tree.status.success());
+                git_in(h, "module", &["rm", "-f", ".gitattributes"]);
+                racy_link(h);
+                let tree = std::str::from_utf8(&tree.stdout).unwrap().trim();
+                git_in(h, "module", &["config", "attr.tree", tree]);
+            },
+            Fallback,
+        )
+    },
     dirty("stale stat data inside", stale, Fallback),
     Case {
         args: QUIET,

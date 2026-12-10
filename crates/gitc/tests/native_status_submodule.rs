@@ -54,6 +54,48 @@ fn untracked(harness: &Harness) {
     write(harness, "module/new.txt", "new\n");
 }
 
+/// Check out an indexed link as a file and put its timestamp exactly at
+/// the child index timestamp, independently of filesystem and clone speed.
+fn racy_link(h: &Harness) {
+    git_in(h, "module", &["config", "core.symlinks", "false"]);
+    write(h, "module/link", "$Id: abc $");
+    let blob = h.git(&["-C", "module", "hash-object", "-w", "link"]);
+    assert!(blob.status.success());
+    let oid = std::str::from_utf8(&blob.stdout).unwrap().trim();
+    git_in(
+        h,
+        "module",
+        &[
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            &format!("120000,{oid},link"),
+        ],
+    );
+    git_in(
+        h,
+        "module",
+        &["update-index", "--refresh", "--force-write-index"],
+    );
+    commit_in(h, "module");
+    git(h, &["add", "module"]);
+    git(h, &["commit", "-qm", "record link"]);
+    let stamp = h
+        .repo
+        .path()
+        .join("module/link")
+        .metadata()
+        .unwrap()
+        .modified()
+        .unwrap();
+    fs::File::options()
+        .write(true)
+        .open(h.repo.path().join(".git/modules/module/index"))
+        .unwrap()
+        .set_modified(stamp)
+        .unwrap();
+}
+
 /// A submodule in the submodule, committed there and recorded here.
 fn nested(harness: &Harness) {
     let source = harness.repo.path().join("module/tracked.txt");
@@ -93,6 +135,7 @@ const fn dirty(name: &'static str, setup: fn(&Harness), expect: Expect) -> Case 
 const STATES: &[Case] = &[
     // What git learns of a checked-out submodule.
     dirty("clean", |_| {}, Native),
+    dirty("racy plain-file link inside", racy_link, Native),
     dirty("diverged superproject", cases::side_branch, Native),
     dirty("new commit", new_commit, Native),
     dirty("modified file", modified, Native),
