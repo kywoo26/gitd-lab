@@ -38,13 +38,23 @@ def load(path):
     return json.loads(path.read_text(encoding="utf-8-sig"))
 
 
+def cpu_model():
+    if os_name == "windows":
+        return platform.processor()
+    for line in Path("/proc/cpuinfo").read_text().splitlines():
+        field, _, value = line.partition(":")
+        if field.strip() == "model name":
+            return value.strip()
+    return platform.machine()
+
+
 prep = load(out / "repo-preparation.json")
 protection = load(out / "protection.json") if (out / "protection.json").exists() else {}
 modules = git_output("submodule", "status").splitlines() if repo_name == "rust" else []
 metadata = dict(os=os_name, repo=repo_name, kind=kind, condition=condition,
                 defender=condition if os_name == "windows" else None, verified=protection.get("verified", True),
-                git=git_output("--version"), image=" / ".join(filter(None, (env.get("ImageOS"), env.get("ImageVersion")))),
-                cpu=dict(model=platform.processor(), logical=os.cpu_count()), defender_platform=protection.get("platform"),
+                git=git_output("--version"), image=" / ".join(filter(None, (os.getenv("ImageOS"), os.getenv("ImageVersion")))) or None,
+                cpu=dict(model=cpu_model(), logical=os.cpu_count()), defender_platform=protection.get("platform"),
                 checkout=dict(commit=git_output("rev-parse", "HEAD"), tracked_files=prep["after"]["entries"],
                               submodules=len(modules), settle=dict(racy_before=prep["before"]["potentially_racy"],
                                                                   racy_after=prep["after"]["potentially_racy"])))
@@ -150,11 +160,15 @@ if kind == "forms":
             args += ["--repo", repo] if command == "ab" else ["--quick"]
             run(exe["gitd-probe"], *args, "--dir", scratch, "--out", out / f"probe-{command}.json")
         repeats = []
-        for row in [r for r in forms if "log" in r["args"]]:
-            args = [("20" if i and row["args"][i - 1] == "-n" else arg) for i, arg in enumerate(row["args"])]
+        vscode = next(args for args in reads if "log" in args)
+        for label, args in (
+            ("hash-only", ["log", "-n", "20", "--format=%H"]),
+            ("without-decorations", [arg.replace("%D", "") for arg in vscode]),
+            ("vscode", vscode),
+        ):
             result = subprocess.run([exe["gitd"], "repeat", "21", *args], env=env, cwd=repo, capture_output=True)
             reference = run(git, *args, cwd=repo, capture_output=True)
-            repeats.append(dict(argv=args, equal=result.returncode == reference.returncode == 0
+            repeats.append(dict(label=label, argv=args, equal=result.returncode == reference.returncode == 0
                                 and result.stdout == reference.stdout and not reference.stderr,
                                 **json.loads(result.stderr)))
         save(out / "native-log.json", repeats)

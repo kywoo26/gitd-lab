@@ -4,9 +4,6 @@ inputs:
   target-repo:
     description: Upstream repository to check out.
     default: rust-lang/cargo
-  target-depth:
-    description: Commit history depth.
-    default: '0'
   target-sha:
     description: Commit of rust-lang/cargo to check out.
     required: true
@@ -22,7 +19,8 @@ runs:
           repository: ${{ inputs.target-repo }}
           ref: ${{ inputs.target-sha }}
           path: .scratch/cargo
-          fetch-depth: ${{ inputs.target-depth }}
+          # Native log and for-each-ref require a complete history.
+          fetch-depth: 0
           persist-credentials: false
       - name: Block pushes to the target clone
         shell: bash

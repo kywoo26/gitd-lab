@@ -50,7 +50,6 @@ jobs:
         with:
           target-repo: ${{ matrix.url }}
           target-sha: ${{ matrix.sha }}
-          target-depth: 50
       - if: runner.os == 'Windows'
         shell: pwsh
         run: ./bench/windows/matrix-audit.ps1
