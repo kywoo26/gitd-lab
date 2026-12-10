@@ -5,10 +5,19 @@
 /// so is one with a byte above 0x7f when `quote_high` (`core.quotePath`,
 /// on by default). Any other path is appended as it is.
 pub(super) fn c_style(path: &[u8], quote_high: bool, out: &mut Vec<u8>) {
+    quoted(path, quote_high, false, out);
+}
+
+/// Porcelain v1 also encloses paths containing a space in double quotes.
+pub(super) fn c_style_with_spaces(path: &[u8], quote_high: bool, out: &mut Vec<u8>) {
+    quoted(path, quote_high, true, out);
+}
+
+fn quoted(path: &[u8], quote_high: bool, spaces: bool, out: &mut Vec<u8>) {
     let must_quote = |byte: u8| {
         byte < 0x20 || byte == 0x7f || byte == b'"' || byte == b'\\' || (quote_high && byte >= 0x80)
     };
-    if !path.iter().copied().any(must_quote) {
+    if !(path.iter().copied().any(must_quote) || spaces && path.contains(&b' ')) {
         out.extend_from_slice(path);
         return;
     }
