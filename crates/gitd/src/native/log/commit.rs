@@ -72,6 +72,21 @@ pub(super) fn utf8(name: &[u8]) -> bool {
     rest.strip_prefix(b"-").unwrap_or(rest) == b"8"
 }
 
+/// Git's `skip_blank_lines` and `format_subject` trim trailing whitespace
+/// from each line, preserve indentation, and stop at the next blank line.
+pub(super) fn subject(out: &mut Vec<u8>, message: &[u8]) {
+    let lines = message.split(|&b| b == b'\n').map(|line| {
+        let end = line.iter().rposition(|&b| !space(b)).map_or(0, |i| i + 1);
+        &line[..end]
+    });
+    for (i, line) in lines.skip_while(|l| l.is_empty()).take_while(|l| !l.is_empty()).enumerate() {
+        if i > 0 {
+            out.push(b' ');
+        }
+        out.extend_from_slice(line);
+    }
+}
+
 /// git's `isspace`.
 fn space(byte: u8) -> bool {
     matches!(byte, b' ' | b'\t' | b'\n' | b'\r')
@@ -123,6 +138,15 @@ mod tests {
 
     const IDENTS: &str = "author A U Thor <a@example.com> 1 +0000\n\
                           committer C O Mitter <c@example.com> 22 -0100\n";
+
+    #[test]
+    fn subject_folds_the_first_nonempty_paragraph_as_bytes() {
+        let mut out = b"prefix".to_vec();
+        subject(&mut out, b" \t\r\n\xff  \n  next\r\n \nbody");
+        assert_eq!(out, b"prefix\xff   next");
+        subject(&mut out, b" \n\t\r\n");
+        assert_eq!(out, b"prefix\xff   next");
+    }
 
     #[test]
     fn idents_and_message_as_git_reads_them() {
