@@ -12,6 +12,8 @@
 mod table;
 mod value;
 
+use gitd_proto::form::Form;
+
 pub use value::Value;
 pub(super) use value::valid;
 
@@ -69,32 +71,19 @@ struct Rule {
     check: Check,
 }
 
-fn rule(section: &str, subsection: Option<&str>) -> Option<&'static Rule> {
-    table::RULES
-        .iter()
-        .find(|rule| rule.section == section && rule.names.cover(subsection))
+fn rule(form: &Form, section: &str, subsection: Option<&str>) -> Option<&'static Rule> {
+    table::rules(form).find(|rule| rule.section == section && rule.names.cover(subsection))
 }
 
 /// Whether every value in `config` passes.
-pub(super) fn supported(config: &gix::config::File) -> bool {
-    supported_with(config, false)
-}
-
-pub(super) fn supported_submodule(config: &gix::config::File) -> bool {
-    supported_with(config, true)
-}
-
-fn supported_with(config: &gix::config::File, submodule: bool) -> bool {
+pub(super) fn supported(form: &Form, config: &gix::config::File) -> bool {
     config.sections().all(|section| {
         let header = section.header();
         let name = header.name().to_string().to_ascii_lowercase();
         let subsection = header.subsection_name().map(ToString::to_string);
-        let Some(rule) = rule(&name, subsection.as_deref()) else {
+        let Some(rule) = rule(form, &name, subsection.as_deref()) else {
             return true;
         };
-        if submodule && !matches!(name.as_str(), "submodule" | "index") {
-            return true;
-        }
         let body = section.body();
         let mut keys: Vec<String> = body
             .value_names()
@@ -103,12 +92,9 @@ fn supported_with(config: &gix::config::File, submodule: bool) -> bool {
         keys.sort_unstable();
         keys.dedup();
         keys.iter().all(|key| {
-            let submodule_key = name == "submodule" || name == "index" && key == "threads";
-            submodule_key != submodule
-                || body
-                    .values(key)
-                    .iter()
-                    .all(|value| allowed(&rule.check, key, &value.to_string()))
+            body.values(key)
+                .iter()
+                .all(|value| allowed(&rule.check, key, &value.to_string()))
         })
     })
 }
@@ -128,7 +114,7 @@ fn allowed(check: &Check, key: &str, value: &str) -> bool {
 }
 
 /// A key the rules check, as it would be written in a file.
-#[derive(Debug)]
+#[derive(Debug, Eq, PartialEq)]
 pub struct Key {
     pub section: &'static str,
     pub subsection: Option<String>,
@@ -138,9 +124,9 @@ pub struct Key {
 
 /// Every key the rules check, under each rule it is checked by, for the
 /// test that checks the rules against git.
-pub fn keys() -> Vec<Key> {
+pub fn keys(form: &Form) -> Vec<Key> {
     let mut keys = Vec::new();
-    for rule in table::RULES {
+    for rule in table::rules(form) {
         let listed: Vec<(&'static str, Value)> = match rule.check {
             Check::Strict(keys) | Check::Partial(keys) => keys.to_vec(),
             Check::Every(kind, name) => vec![(name, kind)],
@@ -148,7 +134,7 @@ pub fn keys() -> Vec<Key> {
         };
         for subsection in rule.names.examples() {
             // A subsection an earlier rule takes is that rule's to try.
-            if !self::rule(rule.section, subsection.as_deref())
+            if !self::rule(form, rule.section, subsection.as_deref())
                 .is_some_and(|r| std::ptr::eq(r, rule))
             {
                 continue;
@@ -168,9 +154,19 @@ pub fn keys() -> Vec<Key> {
 mod tests {
     use super::*;
 
+    fn log() -> Form {
+        Form::Log(gitd_proto::form::Log {
+            max_count: 1,
+            ending: gitd_proto::form::Ending::Terminator,
+            nul: false,
+            template: vec![gitd_proto::form::Part::Hash],
+            utf8_output: false,
+        })
+    }
+
     fn check(text: &str) -> bool {
         let config = gix::config::File::try_from(text).unwrap();
-        supported(&config)
+        supported(&log(), &config)
     }
 
     #[test]
@@ -226,8 +222,18 @@ mod tests {
     }
 
     #[test]
+    fn only_submodule_status_selects_submodule_keys_and_index_threads() {
+        let extra = |key: &Key| {
+            key.section == "submodule" || key.section == "index" && key.name == "threads"
+        };
+        for (form, _) in gitd_proto::form::examples() {
+            assert_eq!(keys(&form).iter().any(extra), form == Form::SubmoduleStatus);
+        }
+    }
+
+    #[test]
     fn keys_are_tried_under_the_rule_that_checks_them() {
-        let keys: Vec<_> = keys()
+        let keys: Vec<_> = keys(&log())
             .into_iter()
             .map(|key| (key.section, key.subsection, key.name))
             .collect();
