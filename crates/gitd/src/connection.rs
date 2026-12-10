@@ -108,7 +108,7 @@ impl io::Write for &PipeIo<'_> {
                 let handle = OwnedHandle::try_from(pipe)
                     .map_err(|_| io::Error::other("named pipe handle is shared"))?;
                 let _entered = self.runtime.enter();
-                *state = Some(Pipe::Async(handle.try_into().map_err(io::Error::other)?));
+                *state = Some(Pipe::Async(handle.try_into()?));
             }
         }
         let Some(Pipe::Async(pipe)) = state.as_ref() else {
