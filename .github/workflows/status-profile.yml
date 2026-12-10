@@ -1,31 +1,88 @@
 name: Windows status profile
-on: workflow_dispatch
+
+on:
+  workflow_dispatch:
+    inputs:
+      baseline:
+        description: Optional gitd-lab branch, tag or full commit SHA to measure on the same runner
+        type: string
+
 permissions:
   contents: read
+
+env:
+  CARGO_BUILD_JOBS: 6
+
 jobs:
-  parity:
+  profile:
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
-      - uses: Swatinem/rust-cache@v2
+      - uses: ./.github/actions/setup
         with:
-          shared-key: check
-          save-if: false
-      - run: cargo build --locked -p gitd
-      - run: |
-          $ErrorActionPreference = 'Stop'
-          New-Item -Type Directory -Force .scratch | Out-Null
-          Invoke-WebRequest -OutFile .scratch/mingit.zip -Uri 'https://github.com/git-for-windows/git/releases/download/v2.44.0.windows.1/MinGit-2.44.0-64-bit.zip'
-          if ((Get-FileHash .scratch/mingit.zip).Hash -ne 'ed4e74e171c59c9c9d418743c7109aa595e0cc0d1c80cac574d69ed5e571ae59') { throw 'MinGit checksum' }
-          Expand-Archive .scratch/mingit.zip .scratch/mingit
-          foreach ($version in '2.56', '2.44') {
-            if ($version -eq '2.44') { $env:PATH = "$PWD\.scratch\mingit\cmd;$env:PATH" }
-            $actual = git --version
-            Write-Host $actual
-            if (-not $actual.StartsWith("git version $version.")) { throw "Unexpected Git $actual" }
-            cargo test --locked -p gitc --test native_status_submodule
-            if ($LASTEXITCODE) { throw "gitc $version" }
-            cargo test --locked -p gitd --test status_states settled_windows_links_are_answered_in_process
-            if ($LASTEXITCODE) { throw "gitd $version" }
+          target-sha: 63f1979ed782bd3b910ea8c9488db8ff1d472b59
+          build-workspace: 'false'
+      - uses: actions/checkout@v7
+        with:
+          repository: git/git
+          ref: dbf0ae4b031f87a2770f0f1c1d9c7db24354236f
+          path: .scratch/git
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        if: inputs.baseline != ''
+        with:
+          ref: ${{ inputs.baseline }}
+          path: .scratch/baseline
+          persist-credentials: false
+      - name: Build the baseline profiling binary
+        if: inputs.baseline != ''
+        run: |
+          git -C .scratch/baseline remote set-url --push origin DISABLED_no_push
+          cargo build --manifest-path .scratch/baseline/Cargo.toml --target-dir .scratch/baseline/target --locked --release -p gitd-bench --example status-profile --features status-profile
+          if ($LASTEXITCODE) { throw 'Baseline build failed' }
+          Copy-Item .scratch/baseline/target/release/examples/status-profile.exe .scratch/status-profile-before.exe
+      - name: Build the profiling binary and settle Git
+        run: |
+          git -C .scratch/git remote set-url --push origin DISABLED_no_push
+          git -C .scratch/cargo switch -c status-profile
+          git -C .scratch/git switch -c status-profile
+          git --version
+          cargo build --locked --release -p gitd-bench --example status-profile --features status-profile
+          if ($LASTEXITCODE) { throw 'Profile build failed' }
+          if (Test-Path .scratch/status-profile-before.exe) {
+            Get-FileHash .scratch/status-profile-before.exe, target/release/examples/status-profile.exe
           }
+          python bench/prepare-repo.py .scratch/git out/git-preparation.json
+      - name: Run paired profiles in both protection states
+        run: |
+          $env:PATH = "$(Split-Path $env:GITD_BENCH_GIT);$env:PATH"
+          foreach ($condition in 'default', 'defender') {
+            if ($condition -eq 'defender') {
+              if ($env:DEFENDER_ON -ne 'True') { throw 'Defender could not be re-enabled without exclusions' }
+              Set-MpPreference -DisableRealtimeMonitoring $false
+              $exclusions = (Get-MpPreference).ExclusionPath
+              if ($exclusions) { Remove-MpPreference -ExclusionPath $exclusions }
+              for ($attempt = 0; $attempt -lt 6; $attempt++) {
+                Start-Sleep 5
+                $active = (Get-MpComputerStatus).RealTimeProtectionEnabled
+                $remaining = (Get-MpPreference).ExclusionPath
+                if ($active -and !$remaining) { break }
+              }
+              "Defender real-time protection: $active; path exclusions: $remaining"
+              if (!$active -or $remaining) { throw 'Defender did not re-enable without exclusions' }
+            }
+            foreach ($repo in 'cargo', 'git') {
+              if (Test-Path .scratch/status-profile-before.exe) {
+                python bench/status-profile.py ".scratch/$repo" .scratch/status-profile-before.exe "out/before/$condition/$repo"
+                if ($LASTEXITCODE) { throw "Baseline profile failed for $condition/$repo" }
+              }
+              python bench/status-profile.py ".scratch/$repo" target/release/examples/status-profile.exe "out/$condition/$repo"
+              if ($LASTEXITCODE) { throw "Profile failed for $condition/$repo" }
+            }
+          }
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: status-profile
+          path: out/

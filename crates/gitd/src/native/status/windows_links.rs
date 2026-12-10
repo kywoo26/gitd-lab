@@ -40,7 +40,7 @@ pub(super) fn checked<'a>(
         }
         if now.is_racy(index.timestamp(), stat_options) {
             #[cfg(feature = "status-profile")]
-            gix::trace::info!(?path, "compare racy Windows link");
+            gix::trace::info!({ ?path }, "compare racy Windows link");
             // ce_modified_check_fs reads the target of a real link, or
             // converts the file as a blob for a core.symlinks=false checkout.
             let bytes = match target {
