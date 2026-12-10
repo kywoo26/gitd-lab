@@ -15,6 +15,7 @@ mod commit_graph;
 pub(crate) mod config;
 mod config_files;
 mod config_get;
+mod diff;
 mod environment;
 mod for_each_ref;
 mod gitdir;
@@ -64,6 +65,7 @@ pub(crate) fn answer(request: &Request) -> Answer {
                 Form::ForEachRef(form) => for_each_ref::answer(&form, &repo),
                 Form::Log(log) => log::answer(&log, &repo),
                 Form::Status(status) => status::answer(&status, &repo, request),
+                Form::DiffNameStatus => diff::answer(&repo),
                 Form::SubmoduleStatus => submodule_status::answer(&repo, Path::new(&request.cwd)),
                 Form::ConfigGet(key) => return config_get::answer(&key, &repo),
             };
@@ -113,7 +115,7 @@ fn open(cwd: &Path, form: &Form) -> Option<gix::Repository> {
 /// Whether git runs the command only in a work tree (`NEED_WORK_TREE` in
 /// `git.c`, or the command's own `setup_work_tree`).
 const fn needs_work_tree(form: &Form) -> bool {
-    matches!(form, Form::Status(_))
+    matches!(form, Form::Status(_) | Form::DiffNameStatus)
 }
 
 /// Whether `cwd` is in a directory git takes for a repository itself

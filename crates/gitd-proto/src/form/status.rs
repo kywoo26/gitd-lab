@@ -1,5 +1,14 @@
 //! `git status --porcelain=v2`, with or without `-b`, `-z` and an untracked
-//! mode.
+//! mode, and `git status -z`, which is the first porcelain format.
+
+/// The lines git prints.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Format {
+    /// `XY path`, what `-z` means when no format is named.
+    V1,
+    /// `--porcelain=v2`.
+    V2,
+}
 
 /// Which untracked files are listed (`-u<mode>`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -13,6 +22,7 @@ pub enum Untracked {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Status {
+    pub format: Format,
     /// `-b`: the `# branch.*` lines.
     pub branch: bool,
     /// `-z`: NUL ends every line and paths are not quoted.
@@ -22,8 +32,10 @@ pub struct Status {
 }
 
 /// One `--porcelain=v2` and, at most once each and in any order, a branch
-/// switch, `-z` and an untracked mode. The spellings are the ones the
-/// parity tests run against git:
+/// switch, `-z` and an untracked mode. Or no format, `-z`, and at most one
+/// untracked mode: without a format `-z` selects the first porcelain
+/// format, whose branch line is not written here. The spellings are the
+/// ones the parity tests run against git:
 ///
 /// - format: `--porcelain=v2`, `--porcelain=2`
 /// - branch: `-b`, `--branch`
@@ -54,8 +66,13 @@ pub(super) fn parse(args: &[String]) -> Option<Status> {
         };
         fresh.then_some(())?;
     }
-    format?;
+    let format = match format {
+        Some(()) => Format::V2,
+        None if nul.is_some() && branch.is_none() => Format::V1,
+        None => return None,
+    };
     Some(Status {
+        format,
         branch: branch.is_some(),
         nul: nul.is_some(),
         untracked,
@@ -73,6 +90,7 @@ mod tests {
 
     const fn status(branch: bool, nul: bool, untracked: Option<Untracked>) -> Status {
         Status {
+            format: Format::V2,
             branch,
             nul,
             untracked,
@@ -116,10 +134,41 @@ mod tests {
     }
 
     #[test]
+    fn nul_without_a_format_is_the_first_format() {
+        let v1 = |untracked| Status {
+            format: Format::V1,
+            ..status(false, true, untracked)
+        };
+        let cases: &[(&[&str], Status)] = &[
+            (&["-z"], v1(None)),
+            (&["-z", "-uall"], v1(Some(Untracked::All))),
+            (&["-uno", "-z"], v1(Some(Untracked::No))),
+            (
+                &["--untracked-files=normal", "-z"],
+                v1(Some(Untracked::Normal)),
+            ),
+        ];
+        for (args, expected) in cases {
+            assert_eq!(parsed(args).as_ref(), Some(expected), "{args:?}");
+        }
+    }
+
+    #[test]
     fn anything_else_stays_with_git() {
         let cases: &[&[&str]] = &[
             &[],
             &["-b"],
+            &["-uall"],
+            &["-z", "-b"],
+            &["-z", "--branch"],
+            &["-z", "-z"],
+            &["-z", "--porcelain"],
+            &["-z", "--porcelain=v1"],
+            &["-z", "-s"],
+            &["-z", "--short"],
+            &["-z", "--long"],
+            &["-z", "--"],
+            &["--null"],
             &["--porcelain"],
             &["--porcelain=v1"],
             &["--porcelain=1"],

@@ -59,11 +59,18 @@ fn forms_match_git_in_every_fixture() {
         &["status", "--porcelain=v2", "-uall"],
         &["status", "--porcelain=v2", "--untracked-files=no"],
         &["status", "--porcelain=v2", "--untracked-files=normal"],
+        // Without a format, `-z` is the first porcelain format.
+        &["status", "-z"],
+        &["status", "-z", "-uall"],
+        &["status", "-uno", "-z"],
+        &["status", "--untracked-files=normal", "-z"],
     ];
     // Not forms. git also accepts these; the daemon hands them back.
     let others: &[&[&str]] = &[
         &["status"],
         &["status", "--porcelain"],
+        &["status", "--porcelain", "-z"],
+        &["status", "-z", "-b"],
         &["status", "--porcelain=v2", "--show-stash"],
         &["status", "--porcelain=v2", "-u"],
         &["status", "--porcelain=v2", "--", "."],
@@ -342,7 +349,7 @@ const STATES: &[Case] = &[
 
 #[test]
 fn states_and_conditions_match_git() {
-    run(STATES);
+    run(STATES, |_| {});
 }
 
 /// `status` parses sections the other forms do not read. A key in them
@@ -350,6 +357,9 @@ fn states_and_conditions_match_git() {
 #[test]
 fn unknown_keys_in_the_sections_of_status_cost_no_form_its_answer() {
     let harness = Harness::new(Fixture::Modified);
+    // With the system-wide `core.autocrlf` of Git for Windows, `git diff`
+    // warns about the changed file and the call is git's.
+    config(&harness, "core.autocrlf", "false");
     for key in [
         "status.somethingNew",
         "status.color.somethingNew",

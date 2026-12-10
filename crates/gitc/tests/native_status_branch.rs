@@ -249,5 +249,5 @@ const BRANCHES: &[Case] = &[
 
 #[test]
 fn branch_lines_match_git() {
-    run(BRANCHES);
+    run(BRANCHES, |_| {});
 }

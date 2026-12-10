@@ -549,14 +549,16 @@ pub(super) fn rules(form: &Form) -> impl Iterator<Item = &'static Rule> {
     );
     // `status` reads the index, the submodules and, for its branch lines,
     // the remotes; its diff settings are those of `diff`.
+    // `diff` reads the first two as well.
     let status = matches!(form, Form::Status(_));
-    let submodule = status || matches!(form, Form::SubmoduleStatus);
+    let diff = matches!(form, Form::DiffNameStatus);
+    let submodule = status || diff || matches!(form, Form::SubmoduleStatus);
     let upstream = matches!(form, Form::Status(status) if status.branch)
         || matches!(form, Form::ForEachRef(refs) if refs.atoms.contains(&Atom::Track));
     (STATUS_RULES.iter().filter(move |_| status))
         .chain(SUBMODULE_RULES.iter().filter(move |_| submodule))
         .chain(RULES.iter().filter(move |rule| match rule.section {
-            "diff" => log || status,
+            "diff" => log || status || diff,
             "log" | "grep" | "format" | "pretty" | "notes" => log,
             _ => true,
         }))

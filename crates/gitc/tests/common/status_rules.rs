@@ -242,5 +242,5 @@ const STATES: &[Case] = &[
 
 #[test]
 fn rule_files_and_surroundings_match_git() {
-    run(STATES);
+    run(STATES, |_| {});
 }
