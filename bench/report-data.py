@@ -183,13 +183,12 @@ def session_images(samples):
     return {image: count / 2 for image, count in (middle[0] + middle[1]).items()}
 
 
-def session_process(row, source, total, images, **conditions):
+def session_process(row, source, images):
     return dict(os=row["os"], source=source, subject=session_subject(row), mode=row["mode"],
-                defender=row["defender"], n_calls=row["n_calls"], total=total, by_image=images,
-                concurrency=row["concurrency"], helpers=row["helpers"], **conditions)
+                defender=row["defender"], n_calls=row["n_calls"], total=sum(images.values()), by_image=images)
 
 
-def simulations(directory, context, process_rows):
+def simulations(directory, context):
     condition = load(directory / "matrix.json")["condition"]
     delay = int(condition[6:-2]) if condition.startswith("delay-") else None
     profile = condition if delay is not None else {"p0x": "P0′", "p1": "P1", "p1b": "P1b", "p2": "P2"}[condition]
@@ -219,8 +218,6 @@ def simulations(directory, context, process_rows):
         yield dict(**spec, subject={**session_subject(row), "mode": mode}, ms=row["session_ms"],
                    baseline_ms=base[mode], processes=total if data["valid"] else None,
                    first_ms=row["first_call_ms"], route=row["routes"], mismatches=row["mismatches"])
-        if data["valid"] and total is not None:
-            process_rows.append(session_process(row, "shim", total, images, profile=profile))
 
 
 def baseline_sessions(directory, context, kind, events, data):
@@ -228,14 +225,14 @@ def baseline_sessions(directory, context, kind, events, data):
     for node in session_directories(directory):
         rows = list(session_rows(node, context, kind))
         data["sessions"].extend(rows)
-        if not load(node/"results.json")["valid"]:
+        if node.name != "node" or not load(node/"results.json")["valid"]:
             continue
         audit = node_audit(node.with_name(node.name+"-audit") if os_name == "ubuntu" else node, events)
         for row in rows:
             images = session_images(audit.get((None, row["mode"]), []))
             if images is not None:
                 source = "audit_4688" if os_name == "windows" else "shim"
-                data["processes"].append(session_process(row, source, sum(images.values()), images))
+                data["processes"].append(session_process(row, source, images))
 
 
 def build(run, artifacts):
@@ -274,7 +271,7 @@ def build(run, artifacts):
                                            for key in ("probe", "calibrate")}
                 data["probe"][os_name]["ab"] = probe_ab(directory/"probe-ab.json")
         elif kind == "sim":
-            data["simulator"].extend(simulations(directory, context, data["processes"]))
+            data["simulator"].extend(simulations(directory, context))
         else:
             baseline_sessions(directory, context, "read-loop" if kind.startswith("read-loop") else kind, events, data)
     return data
