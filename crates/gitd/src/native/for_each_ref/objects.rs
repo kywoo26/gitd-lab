@@ -2,6 +2,8 @@
 
 use gix::{ObjectId, Repository, objs::Kind, odb::Header as _};
 
+use super::check_kind;
+
 pub(super) fn peeled(repo: &Repository, id: ObjectId, hint: Option<ObjectId>) -> Option<String> {
     let (mut current, mut expected_kind) = (id, None);
     // Bound work on malformed cycles, long chains and unusually large objects.
@@ -25,6 +27,8 @@ pub(super) fn peeled(repo: &Repository, id: ObjectId, hint: Option<ObjectId>) ->
             Kind::Commit => {
                 let commit = object.try_into_commit().ok()?;
                 let decoded = commit.decode().ok()?;
+                // Git 2.44 and 2.56 disagree when a blob is declared as a tree.
+                // Check the on-disk kinds before Git's object-cache order matters.
                 check_kind(repo, decoded.tree(), Kind::Tree)?;
                 for parent in decoded.parents() {
                     check_kind(repo, parent, Kind::Commit)?;
@@ -45,11 +49,4 @@ pub(super) fn peeled(repo: &Repository, id: ObjectId, hint: Option<ObjectId>) ->
         });
     }
     None
-}
-
-// Git can diagnose a type conflict between parse_object_buffer's cached
-// declarations and objects read earlier or later in the same invocation.
-// In particular 2.44 and 2.56 disagree for a blob declared as a tree.
-fn check_kind(repo: &Repository, id: ObjectId, kind: Kind) -> Option<()> {
-    (repo.objects.try_header(&id).ok()??.kind() == kind).then_some(())
 }
