@@ -123,3 +123,28 @@ fn symbolic_head_combinations_match_git() {
     h.assert(&["rev-parse", PATHS[0], "HEAD"], Expect::Fallback);
     h.assert(&SYMBOLIC, Expect::Fallback);
 }
+
+#[test]
+fn symbolic_head_leaves_worktree_qualified_names_to_git() {
+    for (fixture, branch, stdout) in [
+        (
+            Fixture::Clean,
+            "main-worktree/HEAD",
+            "heads/main-worktree/HEAD\n",
+        ),
+        (
+            Fixture::LinkedWorktree,
+            "worktrees/linked/HEAD",
+            "heads/worktrees/linked/HEAD\n",
+        ),
+    ] {
+        let h = Harness::new(fixture);
+        let rename = h.git(&["branch", "-m", branch]);
+        assert!(rename.status.success(), "{rename:?}");
+        let expected = h.git(&SYMBOLIC);
+        assert!(expected.status.success());
+        assert!(expected.stderr.is_empty());
+        assert_eq!(expected.stdout, stdout.as_bytes());
+        h.assert_route(&SYMBOLIC, Expect::Fallback, Some(expected));
+    }
+}
