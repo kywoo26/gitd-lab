@@ -9,6 +9,10 @@ macro_rules! gitd_commands {
             (args, encoding, repo, cwd, request)
             rev_parse "rev-parse" => rev_parse::parse(args);
                 RevParseHead => rev_parse::answer(repo);
+            merge_base "merge-base" => merge_base::parse(args).map(Form::MergeBase);
+                MergeBase(revs: [String; 2]) => merge_base::answer(revs, repo);
+            rev_list "rev-list" => rev_list::parse(args).map(Form::RevList);
+                RevList(revs: [String; 2]) => rev_list::answer(revs, repo, cwd);
             cat_file "cat-file" => cat_file::parse(args);
                 CatFileSize(target: TreePath) => cat_file::answer(target, repo);
             show "show" => show::parse(args);

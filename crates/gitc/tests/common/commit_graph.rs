@@ -23,6 +23,8 @@ fn check(harness: &Harness, expected: Expect) {
             | gitd_proto::form::Form::LsFilesStage(_)
             | gitd_proto::form::Form::DiffNameStatus => Expect::Native,
             gitd_proto::form::Form::Log(_)
+            | gitd_proto::form::Form::MergeBase(_)
+            | gitd_proto::form::Form::RevList(_)
             | gitd_proto::form::Form::ForEachRef(_)
             | gitd_proto::form::Form::Status(_)
             | gitd_proto::form::Form::Show(_) => expected,

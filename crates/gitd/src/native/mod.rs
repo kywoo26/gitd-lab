@@ -19,6 +19,7 @@ mod mailmap_files;
 mod pack_index;
 mod packed_refs;
 mod quote;
+mod revision_walk;
 mod tree_path;
 
 use std::path::Path;
