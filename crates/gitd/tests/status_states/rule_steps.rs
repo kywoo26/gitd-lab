@@ -115,26 +115,25 @@ pub(crate) fn driver(lab: &mut Lab, rng: &mut Rng) -> String {
 }
 
 /// An upstream whose name is not UTF-8, where a file may be called that.
+/// Elsewhere the branch is left with an upstream that is not there.
 pub(crate) fn upstream_in_bytes(lab: &mut Lab, _: &mut Rng) -> String {
+    lab.git(&["config", "remote.origin.url", "https://example.invalid/x"]);
+    let fetch = "+refs/heads/*:refs/remotes/origin/*";
+    lab.git(&["config", "remote.origin.fetch", fetch]);
+    lab.git(&["config", "branch.main.remote", "origin"]);
+    lab.git(&["config", "branch.main.merge", "refs/heads/topic"]);
     #[cfg(unix)]
     {
         use std::ffi::OsStr;
         use std::os::unix::ffi::OsStrExt as _;
-        lab.git(&["config", "remote.origin.url", "https://example.invalid/x"]);
-        let fetch = "+refs/heads/*:refs/remotes/origin/*";
-        lab.git(&["config", "remote.origin.fetch", fetch]);
-        lab.git(&["config", "branch.main.remote", "origin"]);
-        let with = |args: &[&str], last: &[u8]| {
-            let mut git = lab.command(args);
-            let _ = git.arg(OsStr::from_bytes(last)).output();
-        };
-        with(&["config", "branch.main.merge"], b"refs/heads/topic\xff");
+        let mut merge = lab.command(&["config", "branch.main.merge"]);
+        let _ = merge
+            .arg(OsStr::from_bytes(b"refs/heads/topic\xff"))
+            .output();
         let mut update = lab.command(&["update-ref"]);
         update.arg(OsStr::from_bytes(b"refs/remotes/origin/topic\xff"));
         let _ = update.arg("HEAD").output();
     }
-    #[cfg(not(unix))]
-    drop(lab);
     String::new()
 }
 

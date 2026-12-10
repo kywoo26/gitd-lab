@@ -62,11 +62,17 @@ const STATES: &[Case] = &[
             Native,
         )
     },
-    // git opens the directory, reads nothing and says nothing.
+    // Whether git can open the directory, and says so if not, depends on
+    // the system.
     case(
         "ignore file is an empty directory",
         |h| fs::create_dir(h.repo.path().join(".gitignore")).unwrap(),
-        Native,
+        Fallback,
+    ),
+    case(
+        "ignore file is a directory with a file",
+        |h| write(h, "dir/.gitignore/inside.txt", "x\n"),
+        Fallback,
     ),
     case(
         "ignore files git reads",
