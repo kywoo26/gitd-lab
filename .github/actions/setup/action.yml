@@ -10,6 +10,9 @@ inputs:
   checkout-status:
     description: Record the Linux status-only comparison before settling the index.
     default: 'false'
+  build-workspace:
+    description: Build the release workspace before settling the checkout.
+    default: 'true'
 runs:
   using: composite
   steps:
@@ -35,6 +38,7 @@ runs:
         shell: bash
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release --workspace
+        if: inputs.build-workspace == 'true'
         shell: bash
       - name: Status immediately after checkout
         if: inputs.checkout-status == 'true'
