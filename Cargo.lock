@@ -383,7 +383,7 @@ dependencies = [
 
 [[package]]
 name = "gitc"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "gitd-proto",
  "sha1",
@@ -393,7 +393,7 @@ dependencies = [
 
 [[package]]
 name = "gitd"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "filetime",
  "gitd-proto",
@@ -408,7 +408,7 @@ dependencies = [
 
 [[package]]
 name = "gitd-bench"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "clap",
  "gitd",
@@ -422,7 +422,7 @@ dependencies = [
 
 [[package]]
 name = "gitd-probe"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "gitd-proto",
  "serde_json",
@@ -431,7 +431,7 @@ dependencies = [
 
 [[package]]
 name = "gitd-proto"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "interprocess",
  "rustix",
@@ -1780,7 +1780,7 @@ dependencies = [
 
 [[package]]
 name = "spawn-tax"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "libc",
  "serde_json",
@@ -1789,7 +1789,7 @@ dependencies = [
 
 [[package]]
 name = "spawn-tax-agent"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "lru",
  "rustix",
@@ -1803,7 +1803,7 @@ dependencies = [
 
 [[package]]
 name = "spawn-tax-wire"
-version = "0.0.0"
+version = "0.1.0"
 
 [[package]]
 name = "strsim"
@@ -1837,7 +1837,7 @@ dependencies = [
 
 [[package]]
 name = "testkit"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "tempfile",
 ]
@@ -2090,7 +2090,7 @@ checksum = "9ef0ffc427f045c0cc9ebffd6f4f91153dcd2a1547b5c3c29ee3f541e16e95c6"
 
 [[package]]
 name = "xtask"
-version = "0.0.0"
+version = "0.1.0"
 
 [[package]]
 name = "zlib-rs"
