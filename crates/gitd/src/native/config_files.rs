@@ -30,7 +30,7 @@ pub(super) fn read_as_git(repo: &gix::Repository) -> bool {
     let sections: Vec<SectionRef<'_>> = config.plumbing().sections().collect();
     let worktree_config = config.boolean("extensions.worktreeConfig").unwrap_or(false);
     sections.iter().all(include_spelled_for_gix)
-        && conditional_paths_agree(repo, &sections)
+        && gitdir_conditions_agree(repo, &sections)
         && base_files_distinct()
         && base_files().iter().all(|path| readable_or_missing(path))
         && readable_or_missing(&repo.common_dir().join("config"))
@@ -38,29 +38,17 @@ pub(super) fn read_as_git(repo: &gix::Repository) -> bool {
         && includes_readable(repo, &sections)
 }
 
-/// Git matches gitdir conditions against the real path. For onbranch, its
-/// resolved branch must agree with the immediate HEAD target used by gix.
-fn conditional_paths_agree(repo: &gix::Repository, sections: &[SectionRef<'_>]) -> bool {
-    let has_condition = |prefix: &[u8]| {
-        sections.iter().any(|section| {
-            let header = section.header();
-            header.name() == "includeIf"
-                && header
-                    .subsection_name()
-                    .is_some_and(|condition| condition.starts_with(prefix))
-        })
-    };
-    (!has_condition(b"gitdir") || is_real_path(repo.git_dir()))
-        && (!has_condition(b"onbranch:") || single_step_head(repo) == Some(true))
-}
-
-fn single_step_head(repo: &gix::Repository) -> Option<bool> {
-    let head = repo.find_reference("HEAD").ok()?;
-    let gix::refs::TargetRef::Symbolic(name) = head.target() else {
-        return Some(true);
-    };
-    let target = repo.try_find_reference(name).ok()?;
-    Some(target.is_none_or(|reference| reference.target().try_id().is_some()))
+/// Without `includeIf "gitdir…"` nothing to agree on; with one, the git dir
+/// gix found must be its own real path, so both match the same text.
+fn gitdir_conditions_agree(repo: &gix::Repository, sections: &[SectionRef<'_>]) -> bool {
+    let conditional = sections.iter().any(|section| {
+        let header = section.header();
+        header.name() == "includeIf"
+            && header
+                .subsection_name()
+                .is_some_and(|condition| condition.starts_with(b"gitdir"))
+    });
+    !conditional || is_real_path(repo.git_dir())
 }
 
 /// `path` is absolute and is what resolving its links and short names
@@ -114,6 +102,14 @@ fn active_includes(repo: &gix::Repository) -> Option<Vec<PathBuf>> {
     file.resolve_includes_with_observer(options, |path| paths.push(path.to_owned()))
         .ok()?;
     Some(paths)
+}
+
+/// Git and gix apply multiple paths from a single include section in opposite order.
+pub(super) fn includes_more_than_one(section: &SectionRef<'_>) -> bool {
+    let header = section.header();
+    let name = header.name();
+    let includes = name.eq_ignore_ascii_case(b"include") || name.eq_ignore_ascii_case(b"includeif");
+    includes && section.values("path").len() > 1
 }
 
 /// A section git includes from is one gix includes from too.

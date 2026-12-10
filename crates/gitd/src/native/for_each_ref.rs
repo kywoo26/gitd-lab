@@ -75,7 +75,8 @@ pub(super) fn answer(form: &ForEachRef, repo: &Repository) -> Option<Vec<u8>> {
     } else {
         ""
     };
-    let strict = config.try_boolean("core.warnAmbiguousRefs").ok()?.unwrap_or(true);
+    let strict = (form.atoms.contains(&Atom::RefShort) || form.atoms.contains(&Atom::SymShort))
+        && names::strict(repo, &refs)?;
     let history = history::History::new(repo);
     let mut out = Vec::new();
     for (&name, &(id, peeled_hint)) in &direct {

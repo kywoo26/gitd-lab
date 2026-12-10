@@ -97,7 +97,7 @@ fn root_refs_and_chained_targets_delegate_before_output() {
 }
 
 #[test]
-fn branch_conditional_config_controls_both_short_atoms() {
+fn included_config_controls_both_short_atoms() {
     let harness = Harness::new(Fixture::Clean);
     git_ok(&harness, &["tag", "main"]);
     git_ok(
@@ -109,21 +109,44 @@ fn branch_conditional_config_controls_both_short_atoms() {
         &["symbolic-ref", "refs/remotes/chain/HEAD", "refs/tags/main"],
     );
     git_ok(&harness, &["config", "core.warnAmbiguousRefs", "false"]);
-    git_ok(
-        &harness,
-        &[
-            "config",
-            "--file",
-            ".git/strict.cfg",
-            "core.warnAmbiguousRefs",
-            "true",
-        ],
-    );
+    for (file, value) in [(".git/strict.cfg", "true"), (".git/loose.cfg", "false")] {
+        git_ok(
+            &harness,
+            &["config", "--file", file, "core.warnAmbiguousRefs", value],
+        );
+    }
 
-    for condition in ["main", "alias"] {
-        let key = format!("includeIf.onbranch:{condition}.path");
-        git_ok(&harness, &["config", &key, "strict.cfg"]);
-        for (target, route) in [("refs/heads/main", Native), ("refs/heads/alias", Fallback)] {
+    for (key, paths, direct, chained) in [
+        (
+            "includeIf.onbranch:main.path",
+            &["strict.cfg"][..],
+            Native,
+            Fallback,
+        ),
+        (
+            "includeIf.onbranch:alias.path",
+            &["strict.cfg"][..],
+            Native,
+            Fallback,
+        ),
+        (
+            "includeIf.onbranch:main.path",
+            &["strict.cfg", "loose.cfg"][..],
+            Fallback,
+            Fallback,
+        ),
+        (
+            "include.path",
+            &["strict.cfg", "loose.cfg"][..],
+            Fallback,
+            Fallback,
+        ),
+        ("include.path", &["strict.cfg"][..], Native, Native),
+    ] {
+        for path in paths {
+            git_ok(&harness, &["config", "--add", key, path]);
+        }
+        for (target, route) in [("refs/heads/main", direct), ("refs/heads/alias", chained)] {
             git_ok(&harness, &["symbolic-ref", "HEAD", target]);
             for args in [
                 &[
@@ -142,6 +165,6 @@ fn branch_conditional_config_controls_both_short_atoms() {
                 harness.assert(args, route);
             }
         }
-        git_ok(&harness, &["config", "--unset", &key]);
+        git_ok(&harness, &["config", "--unset-all", key]);
     }
 }

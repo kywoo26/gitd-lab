@@ -12,6 +12,23 @@ const RULES: &[(&str, &str)] = &[
     ("refs/remotes/", "/HEAD"),
 ];
 
+pub(super) fn strict(repo: &Repository, refs: &Refs<'_>) -> Option<bool> {
+    let config = repo.config_snapshot();
+    for section in config.plumbing().sections() {
+        if super::super::config_files::includes_more_than_one(&section) {
+            return None;
+        }
+        let header = section.header();
+        if header.name() == "includeIf"
+            && header.subsection_name().is_some_and(|c| c.starts_with(b"onbranch:"))
+        {
+            // Git tests the resolved branch, gix tests the immediate HEAD target.
+            head(repo, refs)?;
+        }
+    }
+    Some(config.try_boolean("core.warnAmbiguousRefs").ok()?.unwrap_or(true))
+}
+
 pub(super) fn short<'a>(
     repo: &Repository,
     refs: &Refs<'_>,
