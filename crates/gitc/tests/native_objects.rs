@@ -1531,10 +1531,12 @@ mod show {
             for call in calls("HEAD:w.txt") {
                 probe.expect(&argv(&call), *txt);
             }
+            // Git for Windows' own attributes give `*.doc` to `astextplain`.
+            let doc = if cfg!(windows) { Fallback } else { *doc };
             for call in calls("HEAD:w.doc") {
-                probe.expect(&argv(&call), *doc);
+                probe.expect(&argv(&call), doc);
             }
-            if *place == "info" && *doc == Fallback && !content.contains("**") {
+            if *place == "info" && doc == Fallback && !content.contains("**") {
                 // The same file name in a directory.
                 probe.expect(&["show", "--textconv", "HEAD:dir/w.doc"], Fallback);
             }

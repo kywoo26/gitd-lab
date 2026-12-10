@@ -41,10 +41,15 @@ pub(super) fn answer(target: &TreePath, repo: &gix::Repository, cwd: &Path) -> O
         return None;
     }
     let drivers = textconv_drivers(config.plumbing());
-    // git dies on an argument that is also the name of a file.
-    match cwd.join(target.name()).symlink_metadata() {
-        Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {}
-        _ => return None,
+    // git dies on an argument that is also the name of a file. On Windows a
+    // name with a colon is not one (a path with a slash after it is not even
+    // a valid name, which git reads as a missing file).
+    if !cfg!(windows) {
+        match cwd.join(target.name()).symlink_metadata() {
+            Err(error)
+                if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {}
+            _ => return None,
+        }
     }
     attributes::quiet(repo, &target.path, &drivers)?;
     let id = super::tree_path::blob(repo, target)?;
