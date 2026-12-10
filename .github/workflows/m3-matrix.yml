@@ -27,25 +27,7 @@ jobs:
           serial = [[1,1]]
           parallel = [[4,2],[8,4]]
           helper_limits = [[1,4],[4,1],[4,4],[8,1]]
-          rows = []
-          for os_name, condition in (("ubuntu","plain"),("windows","off"),("windows","on")):
-              for repo in repos:
-                  rows.append(cell(os_name, repo, "forms", condition, parallel=serial))
-                  if repo == "git":
-                      continue
-                  windows_rust = os_name == "windows" and repo == "rust"
-                  rows.append(cell(os_name, repo, "dev-loop", condition, parallel=serial))
-                  levels = serial if windows_rust else serial + parallel
-                  if repo == "cargo":
-                      levels += helper_limits
-                  rows.append(cell(os_name, repo, "read-loop", condition, parallel=levels))
-                  if repo == "rust":
-                      rows.append(cell(os_name, repo, "read-loop-helper-limits", condition, parallel=helper_limits))
-                  if windows_rust:
-                      rows.append(cell(os_name, repo, "submodules", condition, parallel=serial))
-                      rows.append(cell(os_name, repo, "read-loop-parallel", condition, parallel=parallel))
-          rows += [cell("ubuntu","cargo","sim",condition,parallel=serial)
-                   for condition in ("delay-0ms","delay-100ms","delay-300ms","delay-1000ms","p0x","p1","p1b","p2")]
+          rows = [cell("windows", "rust", "read-loop-helper-limits", "on", parallel=helper_limits)]
           with open(os.environ["GITHUB_OUTPUT"], "a") as output:
               print("matrix=" + json.dumps({"include": rows}, separators=(",",":")), file=output)
 
@@ -56,14 +38,18 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}-latest
-    # Checkout and build, audit, measurement, and cache save can exceed 20 min for this cell.
-    timeout-minutes: ${{ matrix.os == 'windows' && matrix.repo == 'rust' && matrix.kind == 'submodules' && matrix.condition == 'on' && 30 || 20 }}
+    timeout-minutes: 40
     env:
       CARGO_BUILD_JOBS: 6
       MATRIX_DEFENDER: ${{ matrix.condition }}
       MATRIX_PARALLEL: ${{ toJSON(matrix.parallel) }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: e26c5d5155fdaaa27239c5a9a5fa09dedbb1b038
+      - name: Verify measured checkout
+        shell: bash
+        run: test "$(git rev-parse HEAD)" = e26c5d5155fdaaa27239c5a9a5fa09dedbb1b038
       - uses: ./.github/actions/setup
         with:
           target-repo: ${{ matrix.url }}
@@ -79,6 +65,9 @@ jobs:
       - if: runner.os == 'Windows' && always() && env.MATRIX_AUDIT_START != ''
         shell: pwsh
         run: ./bench/windows/matrix-audit.ps1 -Read
+      - name: Record measured checkout SHA
+        shell: bash
+        run: git rev-parse HEAD > out/measurement-commit.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
