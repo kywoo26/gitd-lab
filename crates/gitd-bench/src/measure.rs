@@ -13,7 +13,7 @@ pub(crate) struct Bench<'a> {
 }
 
 impl Bench<'_> {
-    fn command(&self, prefix: &[String], args: &[String]) -> Result<Command> {
+    pub(crate) fn command(&self, prefix: &[String], args: &[String]) -> Result<Command> {
         let (program, flags) = prefix.split_first().ok_or("empty variant command")?;
         let override_path = match program.as_str() {
             "git" => env::var_os("GITD_BENCH_GIT"),
@@ -43,6 +43,8 @@ impl Bench<'_> {
         for args in commands {
             let status = self
                 .command(self.git, args)?
+                .env_remove("LD_PRELOAD")
+                .env_remove("LD_AUDIT")
                 .stdin(Stdio::null())
                 .status()?;
             if !status.success() {
@@ -64,7 +66,7 @@ impl Bench<'_> {
     fn invocation(&self, variant: &str, prefix: &[String], scenario: &Scenario) -> Result<Command> {
         let mut command = self.command(prefix, &scenario.args)?;
         command.env_remove("SPAWN_TAX_LOG");
-        if Self::forced(variant, prefix, scenario) {
+        if self.args.profile.is_none() && Self::forced(variant, prefix, scenario) {
             command
                 .env("GITC_FORCE_DAEMON", "1")
                 .env_remove("GITD_DISABLE")
@@ -91,8 +93,36 @@ impl Bench<'_> {
         prefix: &[String],
         scenario: &Scenario,
     ) -> Result<(Output, Sample)> {
+        let command = self.invocation(variant, prefix, scenario)?;
+        self.timed(command, scenario)
+    }
+
+    pub(crate) fn profiled_command(
+        &self,
+        prefix: &[String],
+        scenario: &Scenario,
+        socket: &std::path::Path,
+    ) -> Result<Command> {
+        let mut command = self.invocation("", prefix, scenario)?;
+        command
+            .env_remove("LD_AUDIT")
+            .env_remove("GITC_FORCE_DAEMON")
+            .env_remove("GITD_DISABLE")
+            .env_remove("GITD_RUN_GIT")
+            .env("SPAWN_TAX_STAT_US", "0")
+            .env("SPAWN_TAX_AGENT", socket)
+            .env("SPAWN_TAX_LOG", &self.log)
+            .env("GITD_SOCKET", socket.with_extension("gitd"))
+            .env("GITD_IDLE_MS", "1000");
+        Ok(command)
+    }
+
+    pub(crate) fn timed(
+        &self,
+        mut command: Command,
+        scenario: &Scenario,
+    ) -> Result<(Output, Sample)> {
         let measured = self.fixture(&scenario.prepare).and_then(|()| {
-            let mut command = self.invocation(variant, prefix, scenario)?;
             let start = Instant::now();
             let output = command.output()?;
             Ok((

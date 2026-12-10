@@ -1,0 +1,13 @@
+# P1: Defender L1 (R11b calibration).
+# Omitting async telemetry understates CPU contention under load.
+workers = 2                     # [러너] E5 throughput saturates at two threads.
+req_fixed_us = 30               # [러너] E2 cached open delta 2–49 µs.
+proc_sync_us = 4000             # [러너] E6 small executable delta 3–4.7 ms.
+scan_fixed_us = 6000            # [러너] E2/E4 first open and written close.
+image_fixed_us = 28000          # [러너] E3 first execution premium.
+scan_mbps = 0                   # [러너] E2 found no measurable size slope.
+untrusted_image_ms = 0          # [러너] E3, cloud disabled.
+untrusted_exec_policy = "cached" # [러너] E3 repeated executions.
+write_scan = "on_close"         # [러너] E4.
+pipe_us = 30                    # [추정] Same as req_fixed_us, unmeasured.
+cache_entries = 1000000         # [추정] Avoid eviction.
