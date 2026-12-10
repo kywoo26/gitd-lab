@@ -153,8 +153,6 @@ fn only_the_upstream_format_validates_remote_config() {
     ];
     for (key, value) in [
         ("gh-resolved", "base"),
-        ("promisor", "true"),
-        ("partialclonefilter", "blob:none"),
         ("push", "refs/heads/*:refs/heads/*"),
         ("pushurl", "file:///unused"),
         ("lfsurl", "https://example.invalid/lfs"),

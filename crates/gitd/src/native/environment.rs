@@ -1,9 +1,30 @@
-//! Whether the daemon's environment, which a request must match, is one
-//! under which gix finds and reads the same configuration git does.
+//! Which caller variables must match, and whether the resulting environment
+//! lets gix find and read the same configuration git does.
 
 use gitd_proto::env::Env;
 
-/// Checks `env`, the compared part of the daemon's environment.
+/// The caller still sends all `GIT_*` variables. These five are only read
+/// when Git connects over SSH (`connect.c`) or prompts for credentials
+/// (`prompt.c`). The native forms neither connect nor prompt. `open`
+/// excludes repositories that could fetch missing objects during a read.
+fn irrelevant_to_local_reads(name: &str) -> bool {
+    matches!(
+        name,
+        "GIT_ASKPASS" | "GIT_TERMINAL_PROMPT" | "GIT_SSH" | "GIT_SSH_COMMAND" | "GIT_SSH_VARIANT"
+    )
+}
+
+pub(super) fn same_for_local_reads(caller: &Env, daemon: &Env) -> bool {
+    caller
+        .iter()
+        .filter(|(name, _)| !irrelevant_to_local_reads(name))
+        .eq(daemon
+            .iter()
+            .filter(|(name, _)| !irrelevant_to_local_reads(name)))
+}
+
+/// Checks the compared part of the daemon's environment. Every caller
+/// variable outside the local read exceptions must match this environment.
 pub(super) fn reproducible(env: &Env) -> bool {
     env.keys().all(|name| reproduced(name))
         && LOCATIONS
@@ -20,12 +41,12 @@ pub(super) fn reproducible(env: &Env) -> bool {
 /// ones, those that move the repository, add configuration gix does not
 /// read (`GIT_CONFIG_PARAMETERS`), or make git trace to stderr are not here.
 fn reproduced(name: &str) -> bool {
-    const GIT: [&str; 14] = [
+    const GIT: [&str; 12] = [
         // Configuration files, which gix finds as git does.
         "GIT_CONFIG_GLOBAL",
         "GIT_CONFIG_SYSTEM",
         "GIT_CONFIG_NOSYSTEM",
-        // Only for commands that write, prompt, page or lock.
+        // Only for commands that write, page or lock.
         "GIT_AUTHOR_NAME",
         "GIT_AUTHOR_EMAIL",
         "GIT_AUTHOR_DATE",
@@ -34,11 +55,9 @@ fn reproduced(name: &str) -> bool {
         "GIT_COMMITTER_DATE",
         "GIT_EDITOR",
         "GIT_PAGER",
-        "GIT_ASKPASS",
-        "GIT_TERMINAL_PROMPT",
         "GIT_OPTIONAL_LOCKS",
     ];
-    !name.starts_with("GIT_") || GIT.contains(&name)
+    !name.starts_with("GIT_") || GIT.contains(&name) || irrelevant_to_local_reads(name)
 }
 
 /// Variables that say where configuration files are. A relative path, or an
@@ -90,7 +109,14 @@ mod tests {
 
     #[test]
     fn git_variables_are_reproduced_only_when_listed() {
-        for name in ["HOME", "TZ", "LC_ALL", "GIT_CONFIG_GLOBAL", "GIT_PAGER"] {
+        for name in [
+            "HOME",
+            "TZ",
+            "LC_ALL",
+            "GIT_CONFIG_GLOBAL",
+            "GIT_PAGER",
+            "GIT_SSH_COMMAND",
+        ] {
             assert!(reproduced(name), "{name}");
         }
         for name in [
@@ -99,6 +125,7 @@ mod tests {
             "GIT_CONFIG_COUNT",
             "GIT_TRACE",
             "GIT_TRACE2",
+            "GIT_SSH_UNKNOWN",
             "GIT_REPLACE_REF_BASE",
             "GIT_NO_REPLACE_OBJECTS",
             "GIT_SHALLOW_FILE",
