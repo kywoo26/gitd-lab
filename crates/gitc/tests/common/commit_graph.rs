@@ -15,10 +15,12 @@ fn git(harness: &Harness, args: &[&str]) {
 fn check(harness: &Harness, expected: Expect) {
     for (form, argv) in gitd_proto::form::examples() {
         let route = match form {
-            // `cat-file -s` reads one object by name and does not open it.
+            // `cat-file -s` and `ls-files` read one object by name and the
+            // index, and do not open it.
             gitd_proto::form::Form::RevParseHead
             | gitd_proto::form::Form::ConfigGet(_)
-            | gitd_proto::form::Form::CatFileSize(_) => Expect::Native,
+            | gitd_proto::form::Form::CatFileSize(_)
+            | gitd_proto::form::Form::LsFilesStage(_) => Expect::Native,
             gitd_proto::form::Form::Log(_) | gitd_proto::form::Form::ForEachRef(_) => expected,
             gitd_proto::form::Form::SubmoduleStatus => continue,
         };
