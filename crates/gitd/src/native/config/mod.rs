@@ -159,6 +159,7 @@ mod tests {
 
     fn log() -> Form {
         Form::Log(gitd_proto::form::Log {
+            reference: None,
             max_count: 1,
             ending: gitd_proto::form::Ending::Terminator,
             nul: false,

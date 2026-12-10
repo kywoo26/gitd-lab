@@ -10,13 +10,14 @@
 //!    the work tree only (`mailmap`). A template that reads more than ids
 //!    also needs commits git reads as written (`commit`) and the default
 //!    decoration set (`decorations`).
-//! 3. output: git's walk from HEAD (`walk`), each commit's template
+//! 3. output: git's walk from the starting ref (`walk`), each commit's template
 //!    expanded (`expand`), each followed by, or separated by, the line
 //!    ending.
 
 mod commit;
 mod decorations;
 mod mailmap;
+mod start;
 mod walk;
 
 // `status` counts ahead and behind over the same reading of a commit.
@@ -43,7 +44,7 @@ pub(super) fn answer(log: &Log, repo: &gix::Repository) -> Option<Vec<u8>> {
     if replaced || repo.is_shallow().ok()? || grafts.exists() || set(repo, "log.showSignature") {
         return None;
     }
-    let start = super::head(repo)?;
+    let start = start::resolve(repo, log.reference.as_deref())?;
     let graph = super::commit_graph::load(repo).ok()?;
     let packs = OnceCell::new();
     let check_packs = || *packs.get_or_init(|| super::pack_index::check(repo));
@@ -57,6 +58,7 @@ pub(super) fn answer(log: &Log, repo: &gix::Repository) -> Option<Vec<u8>> {
                 | Part::AuthorEmail
                 | Part::AuthorTime
                 | Part::CommitterTime
+                | Part::Subject
                 | Part::Body
         )
     });
@@ -238,6 +240,7 @@ fn expand(
             Part::AuthorTime => out.extend_from_slice(text.as_ref()?.author.time),
             Part::CommitterTime => out.extend_from_slice(text.as_ref()?.committer.time),
             Part::Decorations => readers.decorations.as_ref()?.write(out, id),
+            Part::Subject => commit::subject(out, text.as_ref()?.message),
             Part::Body => out.extend_from_slice(text.as_ref()?.message),
         }
     }

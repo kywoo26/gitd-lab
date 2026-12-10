@@ -77,6 +77,7 @@ pub fn parse(argv: &[String]) -> Option<Form> {
 /// the daemon.
 pub fn examples() -> Vec<(Form, &'static [&'static str])> {
     let log = Log {
+        reference: None,
         max_count: 1,
         ending: Ending::Terminator,
         nul: false,
@@ -91,6 +92,7 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
         paths: vec!["tracked.txt".to_owned()],
     };
     let log_template = Log {
+        reference: None,
         max_count: 1,
         ending: Ending::Terminator,
         nul: true,
@@ -249,6 +251,7 @@ mod tests {
     fn commands_are_told_apart() {
         let log = |utf8_output| {
             Form::Log(Log {
+                reference: None,
                 max_count: 1,
                 ending: Ending::Terminator,
                 nul: false,
