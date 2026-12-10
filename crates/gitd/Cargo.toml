@@ -17,10 +17,12 @@ interprocess = "2.4.11"
 unicode-bom = "2.0.3"
 
 [target.'cfg(unix)'.dependencies]
+process-wrap = { version = "11.1.0", default-features = false, features = ["std", "process-session"] }
 rustix = { version = "1.1.6", features = ["fs", "process"] }
 
 [target.'cfg(windows)'.dependencies]
 interprocess = { version = "2.4.11", features = ["tokio"] }
+process-wrap = { version = "11.1.0", default-features = false, features = ["std", "creation-flags", "job-object"] }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "time", "io-util"] }
 widestring = "1.2.1"
 

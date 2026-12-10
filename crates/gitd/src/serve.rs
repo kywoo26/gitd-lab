@@ -81,11 +81,7 @@ pub(crate) fn respond(
 /// Runs the real git and streams its output back as frames. git's stdin is
 /// closed: requests carry no input.
 fn run_git(request: &Request, out: &mut impl Write) -> io::Result<()> {
-    let spawned = git::command()
-        .args(&request.argv)
-        .current_dir(&request.cwd)
-        .spawn();
-    let mut child = match spawned {
+    let mut child = match git::spawn_test_git(request) {
         Ok(child) => child,
         // Nothing ran and nothing was sent, so the caller can still run git.
         // The error return ends the stream, as after every error frame.
@@ -95,11 +91,10 @@ fn run_git(request: &Request, out: &mut impl Write) -> io::Result<()> {
             return Err(error);
         }
     };
-    // Bound queued output and let the writer stop waiting for readers on
-    // failure. A descendant can still have one of git's output pipes open.
+    // Bound queued output and stop waiting for readers on write failure.
     let (send, receive) = sync_channel(2);
-    let stdout = child.stdout.take();
-    let stderr = child.stderr.take();
+    let stdout = child.stdout().take();
+    let stderr = child.stderr().take();
     let stdout_send = send.clone();
     thread::spawn(move || pump(stdout, Stream::Stdout, &stdout_send));
     thread::spawn(move || pump(stderr, Stream::Stderr, &send));
@@ -110,9 +105,14 @@ fn run_git(request: &Request, out: &mut impl Write) -> io::Result<()> {
         out.flush()
     });
     if pumped.is_err() {
-        let _ = child.kill();
+        // On Unix, signal the group before reaping its leader so the ID
+        // cannot be reused. On Windows, terminate the owned job by handle.
+        if child.start_kill().is_err() {
+            let _ = child.inner_mut().start_kill();
+        }
     }
-    let status = child.wait();
+    // Preserve Git's own status and only wait for the child we can reap.
+    let status = child.inner_mut().wait();
     pumped?;
     frame::write_exit(out, exit_code(status?), Route::Git)
 }

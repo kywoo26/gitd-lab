@@ -11,6 +11,9 @@ use gitd_proto::frame::{Frame, Route, Stream, read_frame};
 use gitd_proto::request::Request;
 use gitd_proto::socket::{self, Conn};
 
+#[path = "daemon/process_tree.rs"]
+mod process_tree;
+
 /// A fresh socket path in `dir`.
 fn socket_in(dir: &Path, test: &str) -> PathBuf {
     if cfg!(windows) {
@@ -219,42 +222,6 @@ fn a_connection_open_at_idle_exit_can_fall_back() {
         &mut std::io::sink(),
     );
     assert!(outcome.unwrap_err().can_fallback);
-}
-
-#[test]
-fn a_stalled_or_disconnected_reader_does_not_keep_the_daemon_alive() {
-    let dir = tempfile::tempdir().unwrap();
-    let git = |args: &[&str]| {
-        let output = Command::new("git")
-            .args(args)
-            .current_dir(dir.path())
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{output:?}");
-        String::from_utf8(output.stdout).unwrap()
-    };
-    git(&["init", "-q"]);
-    std::fs::write(dir.path().join("blob"), vec![b'x'; 8 << 20]).unwrap();
-    let oid = git(&["hash-object", "-w", "blob"]);
-    let request = request(dir.path(), &["cat-file", "blob", oid.trim()]);
-
-    for (name, disconnect) in [("stalled", false), ("disconnected", true)] {
-        let mut daemon = Daemon::start(name, "1000");
-        let conn = daemon.connect();
-        (&conn).write_all(&request).unwrap();
-        let mut reader = BufReader::new(conn);
-        assert!(matches!(
-            read_frame(&mut reader).unwrap(),
-            Frame::Data(Stream::Stdout, _)
-        ));
-        if disconnect {
-            drop(reader);
-            daemon.wait_for_idle(Duration::from_secs(20));
-        } else {
-            daemon.wait_for_idle(Duration::from_secs(20));
-            drop(reader);
-        }
-    }
 }
 
 /// Starts eight daemons on one socket at once. Exactly one may stay, and it
