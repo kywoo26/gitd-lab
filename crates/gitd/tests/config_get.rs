@@ -451,7 +451,7 @@ impl Worker {
             Broken::NoPermission => {
                 use std::os::unix::fs::PermissionsExt as _;
                 std::fs::write(&path, "[o]\n\tk = hidden\n").unwrap();
-                std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0)).unwrap();
+                std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
                 true
             }
             #[cfg(not(unix))]
