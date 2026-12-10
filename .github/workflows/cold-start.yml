@@ -32,14 +32,23 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          workspaces: |
+            . -> target
+            .scratch/before -> target
       - name: Build both releases
         shell: bash
         run: |
           ext=
           if [ "$RUNNER_OS" = Windows ]; then ext=.exe; fi
-          cargo build --locked --release -p gitd --manifest-path .scratch/before/Cargo.toml --target-dir target
-          cp "target/release/gitd$ext" ".scratch/gitd-before$ext"
+          before=".scratch/before/target"
+          cargo build --locked --release -p gitd --manifest-path .scratch/before/Cargo.toml --target-dir "$before"
+          cp "$before/release/gitd$ext" ".scratch/gitd-before$ext"
           cargo build --locked --release -p gitd --target-dir target
+          if cmp -s ".scratch/gitd-before$ext" "target/release/gitd$ext"; then
+            echo "Expected distinct binaries for the startup comparison"
+            exit 1
+          fi
       - name: Compare startup on Linux
         if: runner.os == 'Linux'
         run: python3 bench/cold-start.py .scratch/gitd-before target/release/gitd
