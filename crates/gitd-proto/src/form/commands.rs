@@ -8,7 +8,10 @@ macro_rules! gitd_commands {
         $consumer! {
             (args, encoding, repo, cwd, request)
             rev_parse "rev-parse" => rev_parse::parse(args);
-                RevParseHead => rev_parse::answer(repo);
+                RevParseHead => rev_parse::head(repo);
+                | RevParse(parts: Vec<RevParsePart>) => rev_parse::answer(parts, repo, cwd);
+            symbolic_ref "symbolic-ref" => symbolic_ref::parse(args);
+                SymbolicRef => symbolic_ref::answer(repo);
             merge_base "merge-base" => merge_base::parse(args).map(Form::MergeBase);
                 MergeBase(revs: [String; 2]) => merge_base::answer(revs, repo);
             rev_list "rev-list" => rev_list::parse(args).map(Form::RevList);
