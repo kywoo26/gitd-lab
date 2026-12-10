@@ -27,13 +27,18 @@ fn main() {
 
 fn run() -> io::Result<i32> {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
+    let trace = std::env::var_os("GITC_PROBE_ROUTE").is_some_and(|value| value == "1");
     let Some((request, plan)) = daemon_request(&args) else {
+        report_route(trace, "git");
         return git::run(&args);
     };
     let conn = match launch::connect_or_start(&socket::path()?) {
         Ok(conn) => conn,
         Err(error) if plan == Plan::DaemonOrFail => return Err(error),
-        Err(_) => return git::run(&args),
+        Err(_) => {
+            report_route(trace, "fallback");
+            return git::run(&args);
+        }
     };
     let (mut stdout, mut stderr) = (io::stdout().lock(), io::stderr().lock());
     let mut from_daemon = BufReader::new(&conn);
@@ -44,8 +49,24 @@ fn run() -> io::Result<i32> {
         &mut stdout,
         &mut stderr,
     )? {
-        Outcome::Exit { code, .. } => Ok(code),
-        Outcome::Fallback | Outcome::Refused(_) => git::run(&args),
+        Outcome::Exit { code, route } => {
+            let route = match route {
+                gitd_proto::frame::Route::Native => "native",
+                gitd_proto::frame::Route::Git => "daemon git",
+            };
+            report_route(trace, route);
+            Ok(code)
+        }
+        Outcome::Fallback | Outcome::Refused(_) => {
+            report_route(trace, "fallback");
+            git::run(&args)
+        }
+    }
+}
+
+fn report_route(enabled: bool, route: &str) {
+    if enabled {
+        let _ = writeln!(io::stderr().lock(), "gitc-probe: {route}");
     }
 }
 

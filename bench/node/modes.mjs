@@ -4,6 +4,7 @@ import { createClient, runGit } from '../../clients/node/gitd-client.mjs';
 import { connectSocket } from '../../clients/node/socket.mjs';
 import { connectStdio } from '../../clients/node/stdio.mjs';
 import { connectUnverifiedPipe } from './unverified-pipe.mjs';
+import { snapshotDaemon } from './profile.mjs';
 
 export function modes(gits, { allowUnverifiedPipe = false } = {}) {
   return [
@@ -19,7 +20,7 @@ export function modes(gits, { allowUnverifiedPipe = false } = {}) {
   ];
 }
 
-export async function withMode({ git, connect }, { gitd, env }, replay) {
+export async function withMode({ git, connect }, { gitd, env, profile }, replay) {
   if (!connect) return replay((args, cwd) => runGit(args, { cwd, env, git }));
 
   // The client runs a git other than `git` itself and never sends it to the
@@ -37,7 +38,7 @@ export async function withMode({ git, connect }, { gitd, env }, replay) {
     if (socket) {
       await mkdir('.scratch', { recursive: true });
       endpoint = await mkdtemp(resolve('.scratch/n-'));
-      env = { ...env, GITD_IDLE_MS: '10000', GITD_SOCKET: resolve(endpoint, 's') };
+      env = { ...env, GITD_IDLE_MS: profile ? '2400000' : '10000', GITD_SOCKET: resolve(endpoint, 's') };
     }
     const unsafeBenchUnverifiedPipe = connect === connectUnverifiedPipe;
     client = createClient({ env, gitd,
@@ -45,12 +46,19 @@ export async function withMode({ git, connect }, { gitd, env }, replay) {
     return await replay((args, cwd) => client.run(args, { cwd }));
   } finally {
     client?.close();
-    for (const { child, closed } of children) {
-      child.ref();
-      if (connect !== connectStdio) child.kill();
-      await closed;
+    try {
+      for (const { child, closed } of children) {
+        child.ref();
+        try {
+          if (socket && profile) await snapshotDaemon(child, env.SPAWN_TAX_LOG);
+        } finally {
+          if (connect !== connectStdio) child.kill();
+          await closed;
+        }
+      }
+    } finally {
+      if (endpoint) await rm(endpoint, { recursive: true, force: true });
     }
-    if (endpoint) await rm(endpoint, { recursive: true, force: true });
   }
 }
 

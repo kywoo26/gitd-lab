@@ -9,12 +9,14 @@
 
 mod cat_file;
 mod config_get;
+mod for_each_ref;
 mod log;
 mod rev_parse;
 mod submodule_status;
 mod tree_path;
 
 pub use config_get::ConfigGet;
+pub use for_each_ref::{Atom, ForEachRef};
 pub use log::{Ending, Log, Part};
 pub use tree_path::{Rev, TreePath};
 
@@ -28,6 +30,7 @@ pub enum Form {
     Log(Log),
     /// `git cat-file -s <rev>:<path>`
     CatFileSize(TreePath),
+    ForEachRef(ForEachRef),
     /// `git config --get <key>`
     ConfigGet(ConfigGet),
     /// `git submodule status`
@@ -52,6 +55,7 @@ pub fn parse(argv: &[String]) -> Option<Form> {
     let (command, rest) = argv.split_first()?;
     match command.as_str() {
         "rev-parse" => rev_parse::parse(rest),
+        "for-each-ref" => for_each_ref::parse(rest).map(Form::ForEachRef),
         "log" => log::parse(rest, false).map(Form::Log),
         "cat-file" => cat_file::parse(rest),
         "config" => config_get::parse(rest).map(Form::ConfigGet),
@@ -62,8 +66,7 @@ pub fn parse(argv: &[String]) -> Option<Form> {
 
 /// One call for every form, with the form it must parse to. Tests use it to
 /// check that each form is registered in `parse` and reaches its answer in
-/// the daemon. The match makes a new variant a build error here until it
-/// has an example.
+/// the daemon.
 pub fn examples() -> Vec<(Form, &'static [&'static str])> {
     let log = Log {
         max_count: 1,
@@ -76,26 +79,62 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
         rev: Rev::Head,
         path: "tracked.txt".to_owned(),
     };
+    let log_template = Log {
+        max_count: 1,
+        ending: Ending::Terminator,
+        nul: true,
+        template: vec![
+            Part::Hash,
+            Part::Literal("\n".into()),
+            Part::AuthorName,
+            Part::Literal("\n".into()),
+            Part::AuthorEmail,
+            Part::Literal("\n".into()),
+            Part::AuthorTime,
+            Part::Literal("\n".into()),
+            Part::CommitterTime,
+            Part::Literal("\n".into()),
+            Part::Parents,
+            Part::Literal("\n".into()),
+            Part::Decorations,
+            Part::Literal("\n".into()),
+            Part::Body,
+        ],
+        utf8_output: true,
+    };
     let config_get = ConfigGet {
         section: "core".to_owned(),
         subsection: None,
         name: "bare".to_owned(),
     };
+    let (refs, tracking) = for_each_ref::example();
     [
         Form::RevParseHead,
         Form::Log(log),
         Form::CatFileSize(size),
+        Form::Log(log_template),
         Form::ConfigGet(config_get),
+        Form::ForEachRef(refs),
         Form::SubmoduleStatus,
     ]
     .into_iter()
     .map(|form| {
-        let argv: &'static [&'static str] = match form {
+        let argv: &'static [&'static str] = match &form {
             Form::RevParseHead => &["rev-parse", "HEAD"],
+            Form::Log(log) if log.utf8_output => &[
+                "-c",
+                "i18n.logOutputEncoding=UTF-8",
+                "log",
+                "-n",
+                "1",
+                "--format=%H%n%aN%n%aE%n%at%n%ct%n%P%n%D%n%B",
+                "-z",
+            ],
             Form::Log(_) => &["log", "-n", "1", "--format=%H"],
             Form::CatFileSize(_) => &["cat-file", "-s", "HEAD:tracked.txt"],
             Form::ConfigGet(_) => &["config", "--get", "core.bare"],
             Form::SubmoduleStatus => &["submodule", "status"],
+            Form::ForEachRef(_) => tracking,
         };
         (form, argv)
     })
