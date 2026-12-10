@@ -76,12 +76,16 @@ try {
   }
   await git('reset', '-q', '--mixed', base);
   await rm(resolve(repo, 'sim-fixture'));
-  const args = ['status', '--porcelain=v2', '-b'];
+  const args = ['status', '--porcelain=v2', '-b', '-uno'];
+  const paths = (await git('ls-files', '-z')).stdout;
   const reference = await git(...args);
   const status = {};
-  for (const kind of ['normal', 'assume-unchanged']) {
-    if (kind === 'assume-unchanged') await git('ls-files', '-z').then(result =>
-      git('update-index', '--assume-unchanged', ...result.stdout.toString().split('\0').slice(0, -1)));
+  // Both modes suppress tracked-file content checks. Adding skip-worktree
+  // also removes the existence checks while keeping the output identical.
+  for (const kind of ['assume-unchanged', 'skip-worktree']) {
+    const update = await runGit(['update-index', `--${kind}`, '-z', '--stdin'],
+      { cwd: repo, env, input: paths });
+    if (update.code !== 0) throw new Error(update.stderr.toString());
     status[kind] = await sample(async measuredEnv => {
       const ms = [];
       for (let round = 0; round < 16; round++) {
