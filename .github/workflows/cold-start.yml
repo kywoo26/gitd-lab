@@ -1,0 +1,69 @@
+name: Cold start comparison
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/cold-start.yml
+      - bench/cold-start.py
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: .scratch/before
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2.9.3
+      - name: Build both releases
+        shell: bash
+        run: |
+          cargo build --locked --release -p gitd
+          cargo build --locked --release -p gitd --manifest-path .scratch/before/Cargo.toml
+      - name: Compare startup on Linux
+        if: runner.os == 'Linux'
+        run: python3 bench/cold-start.py .scratch/before/target/release/gitd target/release/gitd
+      - name: Compare startup and audit direct children on Windows
+        if: runner.os == 'Windows'
+        run: |
+          auditpol /set /subcategory:"Process Creation" /success:enable
+          if ($LASTEXITCODE) { throw 'Could not enable process auditing' }
+          $start = Get-Date
+          python bench/cold-start.py .scratch/before/target/release/gitd.exe target/release/gitd.exe
+          if ($LASTEXITCODE) { throw 'Comparison failed' }
+          $samples = Get-Content .scratch/cold-start.json -Raw | ConvertFrom-Json
+          Start-Sleep -Seconds 3
+          $events = Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4688; StartTime=$start}
+          $counts = @{}
+          foreach ($event in $events) {
+            $parent = $event.Properties[7].Value
+            if ($parent -is [string]) { $parent = [Convert]::ToInt64($parent, 16) }
+            $counts[[long]$parent]++
+          }
+          $withPid = $samples | Where-Object { $_.pid }
+          if (($withPid.pid | Sort-Object -Unique).Count -ne $withPid.Count) {
+            throw 'Process IDs were reused during measurement'
+          }
+          foreach ($group in ($withPid | Group-Object binary, case)) {
+            $histogram = $group.Group | ForEach-Object { [int]$counts[[long]$_.pid] } | Group-Object
+            Write-Host "$($group.Name) direct children (children: samples)"
+            $histogram | ForEach-Object { Write-Host "$($_.Name): $($_.Count)" }
+            if ($group.Name -eq 'after, fallback') {
+              if ($histogram.Count -ne 1 -or $histogram.Name -ne '0') { throw 'Fallback spawned a child' }
+            } elseif ($histogram.Name -contains '0') {
+              throw 'Expected a version probe'
+            }
+          }
