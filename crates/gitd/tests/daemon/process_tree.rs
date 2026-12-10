@@ -68,6 +68,7 @@ fn interrupted_response_stops_git_descendants() {
         (&conn).write_all(&request).unwrap();
         let mut reader = Some(BufReader::new(conn));
         let mut witness = accept_witness(&listener);
+        witness.set_nonblocking(false).unwrap();
         witness.set_read_timeout(Some(CLEANUP_TIMEOUT)).unwrap();
         assert!(matches!(
             read_frame(reader.as_mut().unwrap()).unwrap(),
@@ -79,7 +80,6 @@ fn interrupted_response_stops_git_descendants() {
         let observed = witness.read(&mut [0]);
         assert!(matches!(observed, Ok(0)), "{name}: {observed:?}");
         daemon.wait_for_idle(CLEANUP_TIMEOUT);
-        drop(reader);
     }
 }
 

@@ -310,6 +310,12 @@ fn stdin_eof_finishes_in_flight_request_and_exits_cleanly() {
 #[test]
 fn stdin_eof_mid_request_does_not_run_command() {
     let dir = tempfile::tempdir().unwrap();
+    let init = Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(dir.path())
+        .output()
+        .unwrap();
+    assert!(init.status.success(), "{init:?}");
     let marker = dir.path().join("marker");
     let mut line = request_line(dir.path(), &["-c", "alias.mark=!echo ran >marker", "mark"]);
 
