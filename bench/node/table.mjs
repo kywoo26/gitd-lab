@@ -18,7 +18,9 @@ for (const name of (await readdir(dir)).sort((a, b) => a.localeCompare(b, 'en', 
     if (id === 'C1u') unverified = true;
     const runs = results.rounds.flat().filter(run => run.id === id);
     const c = results.counts[id];
-    lines.push(`| ${name} | ${id} | ${fmt(median(runs.map(run => run.ms).filter(Number.isFinite)))} | ` +
+    const condition = name === 'files-20us' && (id === 'C1' || id === 'C2')
+      ? `${name} (gitd gix stat에 지연 미적용)` : name;
+    lines.push(`| ${condition} | ${id} | ${fmt(median(runs.map(run => run.ms).filter(Number.isFinite)))} | ` +
       `${fmt(median(runs.map(run => run.calls[0].ms).filter(Number.isFinite)))} | ` +
       `${fmt(median(runs.flatMap(run => run.calls.slice(1).map(call => call.ms)).filter(Number.isFinite)))} | ` +
       `${c.spawn} | ${c.git} | ${c.native} | ${c.fallback} | ${c.mismatches} |`);

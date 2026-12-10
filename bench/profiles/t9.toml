@@ -1,0 +1,6 @@
+# R11 §5.12 T9: 100 ms per-process, nominal 100 µs per-open, no scans or cache.
+workers = 8       # [추정] Avoid worker contention in this serial experiment.
+cache_entries = 0 # [추정] T9 disables the cache.
+proc_sync_us = 100000 # [추정] Match the v1 control.
+req_fixed_us = 100    # [추정] Match the v1 nominal open tax; v2 also charges image requests.
+write_scan = "off"    # [추정] Compare read workloads.

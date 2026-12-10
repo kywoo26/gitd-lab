@@ -1,6 +1,7 @@
 mod args;
 mod config;
 mod measure;
+mod profile;
 mod report;
 mod stats;
 
@@ -21,7 +22,7 @@ pub fn run(mut args: Args) -> Result<()> {
         }
         *preload = fs::canonicalize(&*preload)?;
     }
-    let (variants, scenarios, counts) = config::read(args.proc_counts.as_deref())?;
+    let (variants, scenarios, counts) = config::read(&args.scenarios, args.proc_counts.as_deref())?;
     let git = variants.get("a0").ok_or("missing a0 variant")?;
     let mut names: Vec<_> = args.variants.iter().map(String::as_str).collect();
     let baseline = names
@@ -41,7 +42,10 @@ pub fn run(mut args: Args) -> Result<()> {
         .collect::<std::result::Result<Vec<_>, _>>()?;
 
     fs::create_dir_all(&args.out)?;
-    let scratch = tempfile::tempdir_in(path::absolute(&args.out)?)?;
+    fs::create_dir_all(".scratch")?;
+    let scratch = tempfile::Builder::new()
+        .prefix("gb-")
+        .tempdir_in(path::absolute(".scratch")?)?;
     let bench = Bench {
         args: &args,
         config: scratch.path().join("gitconfig"),
@@ -54,19 +58,13 @@ pub fn run(mut args: Args) -> Result<()> {
     for scenario in &scenarios.scenario {
         let mut row: Vec<_> = names
             .iter()
-            .map(|variant| Cell {
-                variant,
-                scenario: &scenario.name,
-                mismatch: false,
-                first_ms: 0.0,
-                runs: Vec::new(),
-                repeat_median_ms: None,
-                repeat_p90_ms: None,
-                proc_count: 0,
-                proc_count_source: "",
-                route: None,
-            })
+            .map(|variant| Cell::new(variant, &scenario.name))
             .collect();
+        if let Some(path) = &args.profile {
+            profile::measure(&bench, path, scratch.path(), scenario, &selected, &mut row)?;
+            cells.extend(row.into_iter().take(args.variants.len()));
+            continue;
+        }
         let mut verified = None;
         for round in 0..args.runs.get() {
             let start = (baseline + round % row.len()) % row.len();
@@ -83,7 +81,7 @@ pub fn run(mut args: Args) -> Result<()> {
                 let cell = &mut row[index];
                 cell.mismatch |= !sample.matches_a0;
                 if round == 0 {
-                    cell.first_ms = sample.seconds * 1000.0;
+                    cell.first_ms = Some(sample.seconds * 1000.0);
                 }
                 cell.runs.push(sample);
             }

@@ -1,10 +1,10 @@
 use std::io;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use spawn_tax_wire::{ProcConfig, WriteScan};
 use toml::Value;
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(default)]
 pub struct Profile {
     pub workers: usize,
@@ -21,11 +21,11 @@ pub struct Profile {
     pub pipe_us: u64,
     pub stat_us: u64,
     pub rename_us: u64,
-    #[serde(flatten)]
+    #[serde(flatten, skip_serializing)]
     deferred: toml::Table,
 }
 
-#[derive(Clone, Copy, Default, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum ExecPolicy {
     #[default]
@@ -33,7 +33,7 @@ pub enum ExecPolicy {
     EveryLaunch,
 }
 
-#[derive(Clone, Copy, Default, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum WriteMode {
     #[default]
