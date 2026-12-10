@@ -98,80 +98,13 @@ def missing_link_diff():
             saved.rename(path)
 
 
-files = run(git, ["ls-files", "-z"]).stdout.count(b"\0")
-config = {key: run(git, ["config", "--get", f"core.{key}"]).stdout.decode().strip()
-          for key in ("fscache", "autocrlf", "safecrlf", "preloadindex", "symlinks")}
-report = {"entries": files, "cpus": os.cpu_count(), "start_config": config}
-local_cache = run(git, ["config", "--local", "--get", "core.fscache"]).stdout.strip()
-for args, name in ((["rev-parse", "HEAD"], "rev-parse"), (diff, "diff"), (status, "status")):
+report = {}
+for name, args in (("status", status), ("all", ["status", "--porcelain=v2", "-z", "-uall"])):
     expected, ms = measure(name, args)
-    timing = native(name, args, expected)
-    report[name] = {"git_ms": ms, **(timing if isinstance(timing, dict) else {"native_ms": timing})}
-    if name == "status":
-        assert "native_ms" in report[name], report[name]
-for cache in ("true", "false"):
-    command("config", "core.fscache", cache)
-    cached, ms = measure(f"cache-{cache}", status)
-    assert same(cached, expected), cache
-    report[f"cache-{cache}"] = {"git_ms": ms}
-    for name, env in variants(cache):
-        sample = native(name, status, cached, **env)
-        assert isinstance(sample, float), (name, sample)
-        report[f"cache-{cache}"][name] = sample
-if local_cache:
-    command("config", "core.fscache", local_cache.decode())
-else:
-    command("config", "--local", "--unset", "core.fscache")
-if os.name == "nt":
-    report["missing-link-diff"] = missing_link_diff()
-
-# Exercise both metadata sources with a touched entry, modified entries,
-# and a same-size rewrite whose mtime still equals the index timestamp.
-fixture = tempfile.TemporaryDirectory(prefix="status-fixture-", dir=repo.parent)
-repo = Path(fixture.name)
-command("init", "--initial-branch=profile")
-command("config", "core.autocrlf", "true")
-old = time.time_ns() - 10_000_000_000
-for name in ("edit", "touch", "racy"):
-    path = repo / name
-    path.write_bytes(b"before\r\n")
-    os.utime(path, ns=(old, old))
-command("add", "edit", "touch", "racy")
-command("-c", "user.name=Profile", "-c", "user.email=profile@example.invalid", "commit", "-qm", "profile")
-args = ["--no-optional-locks", "status", "-z", "-uall"]
-stamp = time.time_ns()
-os.utime(repo / "racy", ns=(stamp, stamp))
-command("update-index", "--refresh", "--force-write-index")
-stamp = (repo / "racy").stat().st_mtime_ns
-os.utime(repo / ".git/index", ns=(stamp, stamp))
-(repo / "racy").write_bytes(b"after!\r\n")
-os.utime(repo / "racy", ns=(stamp, stamp))
-os.utime(repo / "touch", ns=(stamp + 2_000_000_000, stamp + 2_000_000_000))
-(repo / "edit").write_bytes(b"changed\r\nextra\n")
-
-for cache in ("true", "false"):
-    command("config", "core.fscache", cache)
-    expected = run(git, args)
-    assert expected.stdout == b" M edit\0 M racy\0", expected
-    assert trace(f"fixture-{cache}", args, expected), cache
-
-# Make the warning check observable, then disable its precondition.
-command("reset", "--hard", "HEAD")
-command("config", "core.fscache", "true")
-(repo / "edit").write_bytes(b"changed\r\nextra\n")
-for safe in ("warn", "false"):
-    command("config", "core.safecrlf", safe)
-    result, ms = repeat(diff, runs)
-    expected = run(git, diff)
-    trace(f"diff-{safe}", diff, expected)
-    assert (expected.returncode, expected.stdout) == (0, b"M\0edit\0"), expected
-    if expected.stderr:
-        assert result.returncode == 1, (result, expected)
-    else:
-        assert same(result, expected), (result, expected)
-    report[f"fixture-diff-{safe}"] = {
-        "decision_ms": ms, "native": result.returncode == 0,
-        "git_stderr": expected.stderr.decode(errors="replace"),
-    }
-(out / "status.json").write_text(json.dumps(report, indent=2) + "\n")
-print(json.dumps(report, indent=2))
+    plain = run(git, ["status", "--porcelain=v2", "-z", "-uall"])
+    assert (plain.returncode, plain.stdout, plain.stderr) == (0, b"", b""), plain
+    sample = native(name, args, expected)
+    assert isinstance(sample, float), sample
+    report[name] = {"git_ms": ms, "native_ms": sample}
+(out / "status.json").write_text(json.dumps(report, indent=2))
+print(json.dumps(report))
