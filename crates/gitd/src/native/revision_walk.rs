@@ -31,23 +31,18 @@ impl<'repo> History<'repo> {
     }
 
     pub(super) fn endpoints(&self, [left, right]: &[String; 2]) -> Option<[ObjectId; 2]> {
-        let commit = |name: &str| {
-            let id = resolve(self.0, name)?;
-            let commit = self.0.find_commit(id).ok()?;
-            // Loading the object in gix does not validate its content hash.
-            let actual = gix::objs::compute_hash(
-                self.0.object_hash(),
-                gix::objs::Kind::Commit,
-                &commit.data,
-            )
-            .ok()?;
-            (actual == id).then_some(id)
-        };
-        Some([commit(left)?, commit(right)?])
+        Some([resolve(self.0, left)?, resolve(self.0, right)?])
     }
 
     fn commit(&self, id: ObjectId) -> Option<super::log::Commit<ObjectId>> {
-        super::log::parse(&self.0.find_commit(id).ok()?.data)
+        let loose = super::loose_commit::open(self.0, id).ok()?;
+        let commit = self.0.find_commit(id).ok()?;
+        if let Some(file) = loose {
+            super::loose_commit::check(file, &commit.data)?;
+        }
+        let actual =
+            gix::objs::compute_hash(id.kind(), gix::objs::Kind::Commit, &commit.data).ok()?;
+        (actual == id).then(|| super::log::parse(&commit.data))?
     }
 
     pub(super) fn walk(&self, tip: ObjectId) -> Walk<'_> {

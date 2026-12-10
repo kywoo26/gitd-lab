@@ -15,6 +15,7 @@ pub(crate) mod config;
 mod config_files;
 mod environment;
 mod gitdir;
+mod loose_commit;
 mod mailmap_files;
 mod pack_index;
 mod packed_refs;
