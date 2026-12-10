@@ -7,6 +7,7 @@
 //! (`native`); every other request is handed back to the caller, who runs
 //! the real git. See `docs/DESIGN.md`.
 
+mod connection;
 mod idle;
 mod listener;
 mod native;
@@ -18,7 +19,7 @@ pub mod config_rules {
     pub use crate::native::config::{Key, Value, keys};
 }
 
-use std::io::{self, BufReader, Write};
+use std::io::{self, Write};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -44,9 +45,7 @@ pub fn run() -> io::Result<()> {
             Ok(client) => {
                 let activity = Arc::clone(&activity);
                 // A failed connection only ends that client.
-                thread::spawn(move || {
-                    serve::stream(BufReader::new(&client), &client, Some(&activity))
-                });
+                thread::spawn(move || connection::serve(&client, &activity));
             }
             Err(_) => thread::sleep(Duration::from_millis(10)),
         }
@@ -57,7 +56,7 @@ pub fn run() -> io::Result<()> {
 /// Serves requests from stdin and writes response frames to stdout until
 /// stdin ends. Does not open a socket or run an idle timer.
 pub fn run_stdio() -> io::Result<()> {
-    serve::stream(io::stdin().lock(), io::stdout(), None)
+    serve::stream(io::stdin().lock(), io::stdout())
 }
 
 /// Answers `argv` in the current directory `count` times in this process,

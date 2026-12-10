@@ -104,6 +104,21 @@ fn commands_match_git() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn gitc_receives_the_signal_exit_code_of_daemon_git() {
+    use std::os::unix::process::ExitStatusExt as _;
+
+    let harness = Harness::new("signalled");
+    let args = ["-c", "alias.terminate=!kill -TERM \"$PPID\"", "terminate"];
+    let git = harness.repo.git(&args).unwrap();
+    assert_eq!(git.status.signal(), Some(15), "{git:?}");
+    let gitc = harness.gitc(&args).output().unwrap();
+    assert_eq!(gitc.status.code(), Some(143), "{gitc:?}");
+    assert_eq!(gitc.stdout, git.stdout);
+    assert_eq!(gitc.stderr, git.stderr);
+}
+
 #[test]
 fn starts_the_daemon_when_none_is_running() {
     let harness = Harness::new("start");
