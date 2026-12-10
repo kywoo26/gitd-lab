@@ -30,6 +30,17 @@ use gitd_proto::request::Request;
 #[cfg(unix)]
 use interprocess::local_socket::traits::Listener as _;
 
+/// Resolve the process-wide gix path caches before serving either transport.
+/// Unknown Git layouts may run Git (and MSYS path conversion) on first use.
+fn prepare_native() -> bool {
+    if !git::supports_native() {
+        return false;
+    }
+    let _ = gix::path::env::installation_config();
+    let _ = gix::path::env::system_prefix();
+    true
+}
+
 /// Serves until idle. Returns at once if another daemon already owns the socket.
 pub fn run() -> io::Result<()> {
     let path = gitd_proto::socket::path()?;
@@ -43,7 +54,7 @@ pub fn run() -> io::Result<()> {
     let Some(bound) = listener::open(&path)? else {
         return Ok(());
     };
-    let supports_native = git::supports_native();
+    let supports_native = prepare_native();
     let activity = Arc::new(idle::Activity::new());
     {
         let activity = Arc::clone(&activity);
@@ -72,7 +83,7 @@ pub fn run() -> io::Result<()> {
 /// Serves requests from stdin and writes response frames to stdout until
 /// stdin ends. Does not open a socket or run an idle timer.
 pub fn run_stdio() -> io::Result<()> {
-    let supports_native = git::supports_native();
+    let supports_native = prepare_native();
     serve::stream(io::stdin().lock(), io::stdout(), supports_native)
 }
 
