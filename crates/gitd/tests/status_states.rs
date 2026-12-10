@@ -22,6 +22,8 @@ mod lab;
 mod rule_steps;
 #[path = "status_states/steps.rs"]
 mod steps;
+#[path = "status_states/submodule_init.rs"]
+mod submodule_init;
 
 use std::time::Instant;
 

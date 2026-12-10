@@ -452,7 +452,11 @@ const SUBMODULE_RULES: &[Rule] = &[
     rule(
         "submodule",
         Names::Any,
-        Check::Partial(&[("active", Bool), ("url", Text)]),
+        Check::Partial(&[
+            ("active", Bool),
+            ("url", Text),
+            ("ignore", OneOf(&["none", "untracked", "dirty", "all"])),
+        ]),
     ),
     rule(
         "index",
