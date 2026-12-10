@@ -9,8 +9,10 @@
 
 mod log;
 mod rev_parse;
+mod status;
 
 pub use log::{Ending, Log};
+pub use status::{Status, Untracked};
 
 /// A call the daemon may answer in-process.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -19,19 +21,24 @@ pub enum Form {
     RevParseHead,
     /// `git log -n <N> --format=%H` and its spellings.
     Log(Log),
+    /// `git status --porcelain=v2` and its switches.
+    Status(Status),
 }
 
 /// Recognizes `argv`, the arguments after `git`. `None` means the call is
 /// not one the daemon answers; the real git has to run.
 ///
 /// A leading `--no-pager` is accepted: requests never go to a terminal, so
-/// it changes nothing.
+/// it changes nothing. So is `--no-optional-locks`: it keeps git from
+/// writing the index it refreshed, which the daemon never does.
 pub fn parse(argv: &[String]) -> Option<Form> {
-    let start = argv.iter().take_while(|arg| *arg == "--no-pager").count();
+    let global = |arg: &&String| *arg == "--no-pager" || *arg == "--no-optional-locks";
+    let start = argv.iter().take_while(global).count();
     let (command, rest) = argv[start..].split_first()?;
     match command.as_str() {
         "rev-parse" => rev_parse::parse(rest),
         "log" => log::parse(rest).map(Form::Log),
+        "status" => status::parse(rest).map(Form::Status),
         _ => None,
     }
 }
@@ -45,12 +52,18 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
         max_count: 1,
         ending: Ending::Terminator,
     };
-    [Form::RevParseHead, Form::Log(log)]
+    let status = Status {
+        branch: true,
+        nul: false,
+        untracked: None,
+    };
+    [Form::RevParseHead, Form::Log(log), Form::Status(status)]
         .into_iter()
         .map(|form| {
             let argv: &'static [&'static str] = match form {
                 Form::RevParseHead => &["rev-parse", "HEAD"],
                 Form::Log(_) => &["log", "-n", "1", "--format=%H"],
+                Form::Status(_) => &["status", "--porcelain=v2", "-b"],
             };
             (form, argv)
         })
@@ -90,8 +103,22 @@ mod tests {
                 &["--no-pager", "--no-pager", "log", "-1", "--format=%H"],
                 Some(log),
             ),
+            (
+                &["--no-optional-locks", "rev-parse", "HEAD"],
+                Some(Form::RevParseHead),
+            ),
+            (
+                &["--no-optional-locks", "status", "--porcelain=2", "-z"],
+                Some(Form::Status(Status {
+                    branch: false,
+                    nul: true,
+                    untracked: None,
+                })),
+            ),
             (&[], None),
             (&["--no-pager"], None),
+            (&["--no-optional-locks"], None),
+            (&["status", "--no-optional-locks", "--porcelain=v2"], None),
             (&["-c", "x.y=z", "rev-parse", "HEAD"], None),
             (&["--git-dir=.git", "rev-parse", "HEAD"], None),
             (&["status"], None),

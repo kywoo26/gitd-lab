@@ -1,0 +1,218 @@
+//! Work tree states against git, generated.
+//!
+//! Every case is a fresh repository put through a seeded sequence of the
+//! things that happen to a work tree (`steps::STEPS`): edits within the
+//! second of the commit, deletions, mode and type changes, untracked files
+//! and directories, ignore rules, attributes, staging, commits, upstreams,
+//! settings. Then every status form is sent to `gitd --stdio`. A fallback
+//! is always right; an in-process answer must be git's stdout to the
+//! byte, with nothing on stderr and exit code 0. A case that differs is
+//! reported with its seed and steps.
+
+#![expect(clippy::unwrap_used, reason = "test helpers fail by panicking")]
+
+#[path = "status_states/git_steps.rs"]
+mod git_steps;
+#[path = "status_states/lab.rs"]
+mod lab;
+#[path = "status_states/steps.rs"]
+mod steps;
+
+use std::time::Instant;
+
+use lab::Lab;
+use steps::{Rng, STEPS, Step};
+
+/// The forms, those that leave the index alone first: a plain `status`
+/// lets git write the index it refreshed, which the later ones would see.
+const FORMS: &[&[&str]] = &[
+    &["--no-optional-locks", "status", "--porcelain=v2", "-b"],
+    &[
+        "--no-optional-locks",
+        "status",
+        "--untracked-files=all",
+        "--branch",
+        "--porcelain=2",
+        "-z",
+    ],
+    &["--no-optional-locks", "status", "--porcelain=v2", "-uno"],
+    &["status", "--porcelain=v2", "-b"],
+    &["status", "--porcelain=v2", "-z", "-unormal"],
+];
+
+/// How many cases a run generates; `STATUS_CASES` asks for more.
+fn cases() -> u64 {
+    let asked = std::env::var("STATUS_CASES").ok();
+    asked.and_then(|count| count.parse().ok()).unwrap_or(240)
+}
+
+/// Runs the forms in the repository's current state. Returns how many were
+/// answered in-process and what differed from git.
+fn compare(lab: &mut Lab, what: &str) -> (usize, Vec<String>) {
+    let (mut native, mut wrong) = (0, Vec::new());
+    for argv in FORMS {
+        let Some(stdout) = lab.ask(argv) else {
+            continue;
+        };
+        native += 1;
+        let git = lab.git_asked(argv);
+        if git.status.code() != Some(0) || !git.stderr.is_empty() || git.stdout != stdout {
+            wrong.push(format!(
+                "{what}\n  git {}: code {:?}\n  git:    {:?}\n  daemon: {:?}\n  stderr: {:?}",
+                argv.join(" "),
+                git.status.code(),
+                String::from_utf8_lossy(&git.stdout),
+                String::from_utf8_lossy(&stdout),
+                String::from_utf8_lossy(&git.stderr),
+            ));
+        }
+    }
+    (native, wrong)
+}
+
+/// One generated case: up to seven steps, compared after the last and, to
+/// catch a state on the way, after the first half.
+fn case(lab: &mut Lab, seed: u64) -> (usize, usize, Vec<String>) {
+    let mut rng = Rng::new(seed);
+    lab.fresh();
+    let count = rng.below(8);
+    let mut done: Vec<String> = Vec::new();
+    let (mut asked, mut native, mut wrong) = (0, 0, Vec::new());
+    for index in 0..count {
+        let step = &STEPS[rng.below(STEPS.len())];
+        done.push(format!("{}#{}", step.name, (step.run)(lab, &mut rng)));
+        if index + 1 == count / 2 || index + 1 == count {
+            let (answered, differed) = compare(lab, &format!("seed {seed}: {}", done.join(", ")));
+            asked += FORMS.len();
+            native += answered;
+            wrong.extend(differed);
+        }
+    }
+    if count == 0 {
+        let (answered, differed) = compare(lab, &format!("seed {seed}: untouched"));
+        asked += FORMS.len();
+        native += answered;
+        wrong.extend(differed);
+    }
+    (asked, native, wrong)
+}
+
+#[test]
+#[expect(
+    clippy::print_stderr,
+    reason = "the counts and the time are the test's report"
+)]
+fn generated_states_match_git_or_fall_back() {
+    let start = Instant::now();
+    let workers = std::thread::available_parallelism()
+        .map_or(4, usize::from)
+        .min(8) as u64;
+    let results: Vec<(usize, usize, Vec<String>)> = std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..workers)
+            .map(|worker| {
+                scope.spawn(move || {
+                    let mut lab = Lab::new();
+                    let mut total = (0, 0, Vec::new());
+                    for seed in (worker..cases()).step_by(workers as usize) {
+                        let (asked, native, wrong) = case(&mut lab, seed);
+                        total.0 += asked;
+                        total.1 += native;
+                        total.2.extend(wrong);
+                    }
+                    total
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|handle| handle.join().unwrap())
+            .collect()
+    });
+    let asked: usize = results.iter().map(|r| r.0).sum();
+    let native: usize = results.iter().map(|r| r.1).sum();
+    let wrong: Vec<&String> = results.iter().flat_map(|r| &r.2).collect();
+    eprintln!(
+        "{} cases, {asked} requests, {native} answered in-process and run by git, {:.1?}",
+        cases(),
+        start.elapsed()
+    );
+    assert!(
+        wrong.is_empty(),
+        "{} differ from git:\n{}",
+        wrong.len(),
+        wrong
+            .iter()
+            .map(|w| w.as_str())
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+    // Too many fallbacks would mean the generator no longer reaches the
+    // states the daemon is for.
+    assert!(native * 3 > asked, "{native} of {asked} in-process");
+}
+
+/// Common states, which must be answered in-process by every form: a
+/// fallback here would make the daemon useless where it matters.
+#[test]
+fn common_states_are_answered_in_process() {
+    let by_name = |name: &str| STEPS.iter().find(|step| step.name == name).unwrap();
+    let states: &[(&str, &[&str])] = &[
+        ("clean", &[]),
+        ("modified", &["append", "append", "same size"]),
+        ("deleted", &["delete"]),
+        ("untracked", &["untracked", "untracked", "untracked"]),
+        ("ignored", &["ignore", "untracked", "untracked"]),
+        ("staged", &["append", "untracked", "add all"]),
+        ("staged and modified", &["append", "add all", "append"]),
+        ("staged deletion", &["rm"]),
+        ("ahead", &["upstream", "append", "add all", "commit"]),
+        ("behind", &["upstream", "upstream moves"]),
+        (
+            "ahead and behind",
+            &["upstream", "append", "add all", "commit", "upstream moves"],
+        ),
+        ("mixed", &["append", "untracked", "delete", "chmod", "eol"]),
+        ("settled", &["settle", "append", "untracked"]),
+    ];
+    let mut lab = Lab::new();
+    for (name, steps) in states {
+        for seed in 0..4 {
+            let mut rng = Rng::new(seed);
+            lab.fresh();
+            let done: Vec<String> = steps
+                .iter()
+                .map(|step| format!("{step}#{}", (by_name(step).run)(&mut lab, &mut rng)))
+                .collect();
+            let what = format!("{name}, seed {seed}: {}", done.join(", "));
+            let (native, wrong) = compare(&mut lab, &what);
+            assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+            assert_eq!(native, FORMS.len(), "{what}: not answered in-process");
+        }
+    }
+    // Every step is known by name above, and every name is a step.
+    let _: Vec<&Step> = states
+        .iter()
+        .flat_map(|(_, steps)| steps.iter().map(|step| by_name(step)))
+        .collect();
+}
+
+/// An unchanged file whose time is not the index's: a git that may write
+/// the index refreshes it, so the call is git's. A caller that keeps git
+/// from writing gets the answer in-process, compared by content.
+#[test]
+fn stale_stat_data_is_left_to_a_git_that_refreshes() {
+    let mut lab = Lab::new();
+    lab.fresh();
+    let file = std::fs::File::options().write(true).open(lab.path("a.txt"));
+    let before = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+    file.unwrap().set_modified(before).unwrap();
+    let quiet = ["--no-optional-locks", "status", "--porcelain=v2", "-b"];
+    let plain = &quiet[1..];
+    for _ in 0..2 {
+        assert_eq!(lab.ask(&quiet), Some(lab.git(&quiet).stdout));
+        assert_eq!(lab.ask(plain), None);
+    }
+    // git refreshes the index, and the next call is the daemon's.
+    let refreshed = lab.git(plain).stdout;
+    assert_eq!(lab.ask(plain), Some(refreshed));
+}

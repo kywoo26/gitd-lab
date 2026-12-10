@@ -38,10 +38,10 @@ pub(super) fn answer(log: &Log, repo: &gix::Repository) -> Option<Vec<u8>> {
 
 /// What the walk needs of a commit.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Commit<Id> {
+pub(super) struct Commit<Id> {
     /// The committer timestamp, as git's `parse_commit_date` reads it.
-    date: u64,
-    parents: Vec<Id>,
+    pub(super) date: u64,
+    pub(super) parents: Vec<Id>,
 }
 
 /// The first `count` commits of git's default walk from `start` (revision.c,
@@ -90,7 +90,7 @@ fn walk<Id: Copy + Eq + Hash + Ord>(
 /// git reads some malformed commits leniently (a date it cannot find counts
 /// as 0, and the commit-graph keeps only 34 bits of it). Those, upper-case
 /// hex and anything else unusual are `None` here: the caller falls back.
-fn parse(raw: &[u8]) -> Option<Commit<ObjectId>> {
+pub(super) fn parse(raw: &[u8]) -> Option<Commit<ObjectId>> {
     let (_tree, mut rest) = hex_line(raw.strip_prefix(b"tree ")?)?;
     let mut parents = Vec::new();
     while let Some(line) = rest.strip_prefix(b"parent ") {

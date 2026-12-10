@@ -14,7 +14,9 @@
 pub(crate) mod config;
 mod environment;
 mod log;
+mod quote;
 mod rev_parse;
+mod status;
 
 use std::path::Path;
 use std::sync::OnceLock;
@@ -42,6 +44,7 @@ pub(crate) fn answer(request: &Request) -> Answer {
             match form {
                 Form::RevParseHead => rev_parse::answer(&repo),
                 Form::Log(log) => log::answer(&log, &repo),
+                Form::Status(status) => status::answer(&status, &repo, request),
             }
         });
     stdout.map_or(Answer::Fallback, Answer::Native)

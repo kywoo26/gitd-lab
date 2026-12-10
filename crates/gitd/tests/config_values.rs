@@ -160,6 +160,10 @@ impl Worker {
             assert!(status.success(), "git {args:?}");
         };
         git(&["init", "-q"]);
+        // A file to change and one to find, for the forms that look at the
+        // work tree.
+        std::fs::write(repo.join("tracked.txt"), "one\r\ntwo\n").unwrap();
+        git(&["add", "tracked.txt"]);
         git(&[
             "-c",
             "user.name=T",
@@ -171,6 +175,9 @@ impl Worker {
             "-m",
             "base",
         ]);
+        std::fs::write(repo.join("tracked.txt"), "one\r\ntwo\nthree\r\n").unwrap();
+        std::fs::create_dir(repo.join("new")).unwrap();
+        std::fs::write(repo.join("new/\u{d55c}.txt"), "untracked\n").unwrap();
         let config = repo.join(".git/config");
         let base = std::fs::read(&config).unwrap();
         let env = env::compared(vars.clone()).unwrap();

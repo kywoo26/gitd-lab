@@ -5,6 +5,11 @@
 //! `advice.c`, `repo-settings.c`, `setup.c`, `config.c`). Where these paths
 //! read a key or two of another command's section, those keys are listed
 //! and the rest pass. Sections not listed pass.
+//!
+//! `status` also parses `status.*`, `column.*` and the status colors
+//! (`builtin/commit.c`, `git_status_config`). The keys it parses are
+//! listed and the rest of those sections pass, so that a key only another
+//! command knows costs no command its answer.
 
 use super::Value::{self, Abbrev, Bool, BoolOr, Color, ColorBool, Date, Int, OneOf, Path, Text};
 use super::{Check, Names, Rule};
@@ -176,7 +181,8 @@ const COLOR: &[(&str, Value)] = &[
     ("advice", ColorBool),
     ("pager", Bool),
     ("branch", Text),
-    ("status", Text),
+    // `status` reads it.
+    ("status", ColorBool),
     ("interactive", Text),
     ("showbranch", Text),
     ("remote", Text),
@@ -232,6 +238,40 @@ const FORMAT: &[(&str, Value)] = &[
     ("from", Text),
 ];
 
+/// What `status` does with a value of these is in `native::status`.
+const STATUS: &[(&str, Value)] = &[
+    ("showuntrackedfiles", OneOf(&["no", "normal", "all"])),
+    ("showstash", Bool),
+    ("relativepaths", Bool),
+    ("renames", BoolOr(&["copy", "copies"])),
+    ("renamelimit", INT),
+    ("branch", Bool),
+    ("short", Bool),
+    ("aheadbehind", Bool),
+    ("displaycommentprefix", Bool),
+    ("submodulesummary", Bool),
+    ("color", ColorBool),
+];
+
+/// The slots `parse_status_slot` knows; git skips any other.
+const STATUS_COLORS: &[(&str, Value)] = &[
+    ("header", Color),
+    ("branch", Color),
+    ("added", Color),
+    ("updated", Color),
+    ("changed", Color),
+    ("untracked", Color),
+    ("nobranch", Color),
+    ("unmerged", Color),
+    ("localbranch", Color),
+    ("remotebranch", Color),
+];
+
+/// One layout word; git also takes several.
+const COLUMN: Value = OneOf(&[
+    "always", "never", "auto", "column", "row", "plain", "dense", "nodense",
+]);
+
 const NOTES: &[(&str, Value)] = &[
     ("displayref", Text),
     ("rewriteref", Text),
@@ -285,6 +325,22 @@ pub(super) const RULES: &[Rule] = &[
         "color",
         Names::These(&["advice"]),
         Check::Every(Color, "hint"),
+    ),
+    rule(
+        "color",
+        Names::These(&["status"]),
+        Check::Partial(STATUS_COLORS),
+    ),
+    rule(
+        "status",
+        Names::These(&["color"]),
+        Check::Partial(STATUS_COLORS),
+    ),
+    rule("status", Names::None, Check::Partial(STATUS)),
+    rule(
+        "column",
+        Names::None,
+        Check::Partial(&[("ui", COLUMN), ("status", COLUMN)]),
     ),
     // `[diff "<driver>"]`, read by `userdiff.c`.
     rule("diff", Names::Any, Check::Strict(DIFF_DRIVER)),
