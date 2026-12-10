@@ -70,7 +70,7 @@ pub(super) fn compared(
 ) -> Option<Compared> {
     let workdir = repo.workdir()?;
     #[cfg(windows)]
-    let checked = super::windows_links::checked(repo, index)?;
+    let checked = super::windows_links::checked(repo, index).or_else(|| { use std::io::Write as _; let _ = writeln!(std::io::stderr().lock(), "diag {}:{} {:?}", file!(), line!(), workdir); None })?;
     #[cfg(windows)]
     let index = checked.as_ref();
     let links = index.entries().iter().any(|e| e.mode == Mode::COMMIT);
@@ -131,7 +131,7 @@ pub(super) fn compared(
                 ..Default::default()
             },
         )
-        .ok()?;
+        .map_err(|err| {use std::io::Write as _; let _ = writeln!(std::io::stderr().lock(),"diag {:?} {err:?}",workdir);}).ok()?;
     #[cfg(feature = "status-profile")]
     gix::trace::info!(
         live_stat = outcome.tracked_file_modification.symlink_metadata_calls,
@@ -144,15 +144,17 @@ pub(super) fn compared(
     // about the status inside a submodule then.
     let refresh = matches!(compare, Compare::Content) || look.refresh?;
     if seen.refused || unreadable || (refresh && seen.stale) {
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr().lock(),"diag {:?} refused={} unreadable={} refresh={} stale={}", workdir, seen.refused, unreadable, refresh, seen.stale);
         return None;
     }
-    super::rules::converted_as_stored(repo, index, &seen.read).then_some(())?;
-    super::rules::attribute_files_quiet(repo, index, &seen.read)?;
+    super::rules::converted_as_stored(repo, index, &seen.read).then_some(()).or_else(|| { use std::io::Write as _; let _ = writeln!(std::io::stderr().lock(), "diag {}:{} {:?}", file!(), line!(), workdir); None })?;
+    super::rules::attribute_files_quiet(repo, index, &seen.read).or_else(|| { use std::io::Write as _; let _ = writeln!(std::io::stderr().lock(), "diag {}:{} {:?}", file!(), line!(), workdir); None })?;
     if untracked != Untracked::No {
         let tracked = index.entries().iter().map(|entry| entry.path(index));
         let found = seen.untracked.iter().chain(&seen.ignored);
         let found = found.map(|path| path.as_bstr());
-        super::rules::ignore_files_quiet(repo, tracked.chain(found))?;
+        super::rules::ignore_files_quiet(repo, tracked.chain(found)).or_else(|| { use std::io::Write as _; let _ = writeln!(std::io::stderr().lock(), "diag {}:{} {:?}", file!(), line!(), workdir); None })?;
     }
     for (path, _, _, state) in &seen.changed {
         // git calls a tracked path that is now a directory with a `.git`

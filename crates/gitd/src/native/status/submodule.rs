@@ -77,7 +77,7 @@ impl Submodules {
             // Not checked out, and so not modified.
             return Some(Dirty::default());
         }
-        self.plain.then_some(())?;
+        self.plain.then_some(()).or_else(|| { use std::io::Write as _; let _ = writeln!(std::io::stderr().lock(), "diag {}:{} {:?}", file!(), line!(), dir); None })?;
         let untracked = (!self.look.untracked).then_some(Untracked::No);
         let status = Status {
             format: Format::V2,
@@ -85,16 +85,16 @@ impl Submodules {
             nul: false,
             untracked,
         };
-        let repo = crate::native::open(&dir, &Form::Status(status.clone()))?;
-        (repo.workdir() == Some(dir.as_path())).then_some(())?;
+        let repo = crate::native::open(&dir, &Form::Status(status.clone())).or_else(|| { use std::io::Write as _; let _ = writeln!(std::io::stderr().lock(), "diag {}:{} {:?}", file!(), line!(), dir); None })?;
+        (repo.workdir() == Some(dir.as_path())).then_some(()).or_else(|| { use std::io::Write as _; let _ = writeln!(std::io::stderr().lock(), "diag {}:{} {:?}", file!(), line!(), dir); None })?;
         let mut dirty = Dirty {
-            new_commits: crate::native::head(&repo)? != recorded,
+            new_commits: crate::native::head(&repo).or_else(|| { use std::io::Write as _; let _ = writeln!(std::io::stderr().lock(), "diag {}:{} {:?}", file!(), line!(), dir); None })? != recorded,
             ..Default::default()
         };
         // Even when diff already knows the gitlink changed, establish that
         // the checkout satisfies the same repository conditions as its parent.
-        crate::native::pack_index::check(&repo)?;
-        let changes = super::inside(&status, &repo, self.look.refresh?)?;
+        crate::native::pack_index::check(&repo).or_else(|| { use std::io::Write as _; let _ = writeln!(std::io::stderr().lock(), "diag {}:{} {:?}", file!(), line!(), dir); None })?;
+        let changes = super::inside(&status, &repo, self.look.refresh?).or_else(|| { use std::io::Write as _; let _ = writeln!(std::io::stderr().lock(), "diag {}:{} {:?}", file!(), line!(), dir); None })?;
         dirty.untracked = !changes.untracked.is_empty();
         for entry in changes.tracked.values() {
             // As git reads the lines: a submodule inside that has untracked

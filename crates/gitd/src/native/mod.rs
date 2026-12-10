@@ -122,6 +122,10 @@ fn open(cwd: &Path, form: &Form) -> Option<gix::Repository> {
         && packed_refs::supported(repo.common_dir())
         && config::supported(form, config.plumbing())
         && config_files::read_as_git(&repo);
+    if !supported {
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr().lock(),"diag open {:?} workdir {:?} gitdir={} config={} cfgfiles={} packed={}",cwd,repo.workdir(),gitdir::supported(&repo),config::supported(form,config.plumbing()),config_files::read_as_git(&repo),packed_refs::supported(repo.common_dir()));
+    }
     supported.then_some(repo)
 }
 
