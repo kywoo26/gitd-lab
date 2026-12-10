@@ -18,6 +18,7 @@ use gitd_proto::form::Untracked;
 use gix::bstr::BString;
 use gix::index::entry::{Flags, Mode};
 
+use super::submodule::{Dirty, Look};
 use super::worktree::{Compare, compared};
 
 /// A blob as a tree or the index records it.
@@ -30,6 +31,8 @@ pub(super) enum Worktree {
     Deleted,
     /// Content, mode or type differ; the mode is the one the file has now.
     Changed(Mode),
+    /// A checked-out submodule that is not as the index records it.
+    Submodule(Dirty),
 }
 
 /// A path that differs between HEAD and the index, or between the index
@@ -54,11 +57,12 @@ pub(super) struct Changes {
 ///
 /// - the index is sparse, or has unmerged, intent-to-add, skip-worktree
 ///   or assume-unchanged entries;
-/// - a submodule is checked out, or its directory is gone, or the index
-///   has one and `.gitmodules` is not a file git reads without a word;
-/// - HEAD and the index differ in a submodule, or by an addition together
-///   with a deletion (or with anything, when copies are looked for): git
-///   would look for renames;
+/// - the index has a submodule and `.gitmodules` is not a file git reads
+///   without a word, or a checked-out submodule is not one to look into
+///   (`submodule`);
+/// - HEAD and the index differ by an addition together with a deletion
+///   (or with anything, when copies are looked for): git would look for
+///   renames;
 /// - a tracked path is now a directory with a repository in it, or neither
 ///   a file nor a symbolic link;
 /// - a file that had to be read has a configured filter, `ident` or an
@@ -74,10 +78,19 @@ pub(super) fn changes(
     untracked: Untracked,
     copies: bool,
     refresh: bool,
+    v2: bool,
 ) -> Option<Changes> {
     let index = plain_index(repo)?;
     let mut tracked = super::staged::staged(repo, &head_tree, &index, copies)?;
-    let seen = compared(repo, &index, untracked, Compare::SizeFirst, refresh)?;
+    // git runs a status in every checked-out submodule, without the
+    // untracked files when it lists none itself (`wt-status.c`,
+    // `wt_status_collect_changes_worktree`).
+    let look = Look {
+        untracked: untracked != Untracked::No,
+        inspect: v2,
+        refresh: Some(refresh),
+    };
+    let seen = compared(repo, &index, untracked, Compare::SizeFirst, look)?;
     for (path, mode, id, state) in seen.changed {
         let same = Some((mode, id));
         let entry = tracked.entry(path).or_insert(Entry {
@@ -99,9 +112,21 @@ pub(super) fn changes(
 /// stale stat data is always one, since `git diff` writes the index it
 /// refreshed whatever it is told about locks (`builtin/diff.c`,
 /// `refresh_index_quietly`).
+///
+/// A submodule is `M` when its commit is not the index's, and otherwise
+/// when the status git runs in it, without the untracked files, lists a
+/// change (`diff.c`, `repo_diff_setup`; `diff-lib.c`,
+/// `match_stat_with_submodule`). That status heeds the locks: `refresh` is
+/// whether it may write the submodule's index, `None` if git would die of
+/// the setting.
 pub(in crate::native) fn unstaged(repo: &gix::Repository) -> Option<Vec<(BString, u8)>> {
     let index = plain_index(repo)?;
-    let seen = compared(repo, &index, Untracked::No, Compare::Content, true)?;
+    let look = Look {
+        untracked: false,
+        inspect: false,
+        refresh: Some(true),
+    };
+    let seen = compared(repo, &index, Untracked::No, Compare::Content, look)?;
     let mut changed: Vec<(BString, u8)> = seen
         .changed
         .into_iter()
@@ -109,19 +134,22 @@ pub(in crate::native) fn unstaged(repo: &gix::Repository) -> Option<Vec<(BString
             Worktree::Unchanged => None,
             Worktree::Deleted => Some((path, b'D')),
             Worktree::Changed(now) => Some((path, change(mode, now))),
+            Worktree::Submodule(_) => Some((path, b'M')),
         })
         .collect();
     changed.sort();
     Some(changed)
 }
 
-/// `T` when a file became a link or the reverse, `M` otherwise.
+/// `T` when the path is of another type, of file, link and submodule; `M`
+/// otherwise.
 pub(super) fn change(from: Mode, to: Mode) -> u8 {
-    if (from == Mode::SYMLINK) == (to == Mode::SYMLINK) {
-        b'M'
-    } else {
-        b'T'
-    }
+    let kind = |mode: Mode| {
+        [Mode::SYMLINK, Mode::COMMIT]
+            .iter()
+            .position(|m| *m == mode)
+    };
+    if kind(from) == kind(to) { b'M' } else { b'T' }
 }
 
 /// The index, unless it is sparse or has an entry that is unmerged,

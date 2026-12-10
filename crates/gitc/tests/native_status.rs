@@ -39,8 +39,8 @@ const FIXTURES: &[(Fixture, Expect)] = &[
     (Fixture::Renamed, Fallback),
     (Fixture::Unborn, Fallback),
     (Fixture::MergeConflict, Fallback),
-    (Fixture::SubmoduleClean, Fallback),
-    (Fixture::SubmoduleModified, Fallback),
+    (Fixture::SubmoduleClean, Native),
+    (Fixture::SubmoduleModified, Native),
     (Fixture::SparseIndex, Fallback),
     (Fixture::Reftable, Fallback),
     (Fixture::AmbiguousHead, Fallback),
@@ -81,7 +81,11 @@ fn forms_match_git_in_every_fixture() {
         }
         let harness = Harness::new(fixture);
         for args in spellings {
-            harness.assert(args, expect);
+            let v1_module = matches!(
+                fixture,
+                Fixture::SubmoduleClean | Fixture::SubmoduleModified
+            ) && !args.iter().any(|arg| arg.starts_with("--porcelain"));
+            harness.assert(args, if v1_module { Fallback } else { expect });
         }
         for args in others {
             harness.assert(args, Fallback);
@@ -372,4 +376,22 @@ fn unknown_keys_in_the_sections_of_status_cost_no_form_its_answer() {
         harness.assert(args, Native);
     }
     harness.assert(DESKTOP, Native);
+}
+
+#[test]
+fn v2_reports_each_submodule_dirty_bit() {
+    let h = Harness::new(Fixture::SubmoduleClean);
+    for state in ["clean", "untracked", "modified", "new commit"] {
+        match state {
+            "untracked" => write(&h, "module/new.txt", "untracked\n"),
+            "modified" => write(&h, "module/tracked.txt", "modified\n"),
+            "new commit" => git(
+                &h,
+                &["-C", "module", "commit", "--allow-empty", "-qm", "next"],
+            ),
+            _ => {}
+        }
+        h.assert(V2_BRANCH, Native);
+        h.assert(DESKTOP, Native);
+    }
 }

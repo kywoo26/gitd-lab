@@ -181,6 +181,21 @@ fn lines_quiet(lines: &[u8], macros: bool) -> bool {
         })
 }
 
+pub(super) fn without_drivers(repo: &gix::Repository) -> Option<gix::Repository> {
+    let mut inert = repo.clone();
+    let config = repo.config_snapshot();
+    let drivers = config.plumbing().sections_and_ids_by_name("filter");
+    let drivers: Vec<_> = drivers.into_iter().flatten().map(|(_, id)| id).collect();
+    if !drivers.is_empty() {
+        let mut config = inert.config_snapshot_mut();
+        for id in drivers {
+            config.remove_section_by_id(id);
+        }
+        config.commit().ok()?;
+    }
+    Some(inert)
+}
+
 /// Whether the `read` files went through no conversion but that of line
 /// endings: no `ident`, no `working-tree-encoding`, and no `filter` whose
 /// driver the configuration has anything about. git passes a file through
