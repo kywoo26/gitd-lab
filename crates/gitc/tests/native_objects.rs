@@ -1887,7 +1887,7 @@ mod ls_files_extensions {
                 };
                 assert_eq!(
                     &written[4..8],
-                    &u32::from_str_radix(expected, 10).unwrap().to_be_bytes()
+                    &expected.parse::<u32>().unwrap().to_be_bytes()
                 );
                 {
                     let mut probe = Probe::new(&harness);
@@ -1903,7 +1903,7 @@ mod ls_files_extensions {
                     .extensions
                     .iter()
                     .position(|(signature, _)| signature == b"IEOT")
-                    .unwrap_or_else(|| panic!("no IEOT in {}", harness.name));
+                    .expect("an IEOT");
                 if version != "4" {
                     continue;
                 }
