@@ -170,7 +170,11 @@ impl Lab {
         loop {
             match read_frame(&mut self.output).unwrap() {
                 Frame::Data(Stream::Stdout, bytes) => stdout.extend_from_slice(&bytes),
-                Frame::Fallback => return None,
+                Frame::Fallback => {
+                    // A fallback comes before any byte of an answer.
+                    assert!(stdout.is_empty(), "stdout before a fallback");
+                    return None;
+                }
                 other => {
                     let native = Frame::Exit {
                         code: 0,

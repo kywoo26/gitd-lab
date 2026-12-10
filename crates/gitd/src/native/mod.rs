@@ -50,7 +50,11 @@ pub(crate) fn answer(request: &Request) -> Answer {
         .then(|| form::parse(&request.argv))
         .flatten()
         .and_then(|form| {
-            let repo = open(Path::new(&request.cwd))?;
+            let cwd = Path::new(&request.cwd);
+            let repo = open(cwd)?;
+            if needs_work_tree(&form) && in_git_directory(cwd, repo.workdir()?) {
+                return None;
+            }
             // Commands that print and exit with 0 give their stdout.
             let stdout = match form {
                 Form::RevParseHead => rev_parse::answer(&repo),
@@ -99,6 +103,26 @@ fn open(cwd: &Path) -> Option<gix::Repository> {
         && config::supported(config.plumbing())
         && config_files::read_as_git(&repo);
     supported.then_some(repo)
+}
+
+/// Whether git runs the command only in a work tree (`NEED_WORK_TREE` in
+/// `git.c`, or the command's own `setup_work_tree`).
+const fn needs_work_tree(form: &Form) -> bool {
+    matches!(form, Form::Status(_))
+}
+
+/// Whether `cwd` is in a directory git takes for a repository itself
+/// before it looks further up (`setup.c`, `is_git_directory`): inside
+/// `.git` there is no work tree to git, and a command that needs one dies,
+/// while gix finds the work tree above. A directory with a `HEAD` and with
+/// `objects` or `commondir` counts, which is less than git asks of one.
+fn in_git_directory(cwd: &Path, workdir: &Path) -> bool {
+    let repository = |dir: &Path| {
+        let has = |name: &str| dir.join(name).symlink_metadata().is_ok();
+        has("HEAD") && (has("objects") || has("commondir"))
+    };
+    let below = cwd.ancestors().take_while(|dir| *dir != workdir);
+    below.into_iter().any(repository)
 }
 
 /// git stops at the first `.git` on the way up from `cwd` and dies there if

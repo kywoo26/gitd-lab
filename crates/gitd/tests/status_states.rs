@@ -15,6 +15,8 @@
 mod git_steps;
 #[path = "status_states/lab.rs"]
 mod lab;
+#[path = "status_states/rule_steps.rs"]
+mod rule_steps;
 #[path = "status_states/steps.rs"]
 mod steps;
 

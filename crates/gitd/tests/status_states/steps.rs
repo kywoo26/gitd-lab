@@ -11,6 +11,9 @@ use super::git_steps::{
     upstream_gone, upstream_moves, upstream_moves_in_time,
 };
 use super::lab::{Lab, TRACKED};
+use super::rule_steps::{
+    driver, enter_git, loud_attributes, modules, rule_file, upstream_in_bytes,
+};
 
 /// xorshift: the same cases on every run and platform.
 pub(crate) struct Rng(u64);
@@ -401,4 +404,12 @@ pub(crate) const STEPS: &[Step] = &[
     step("case", case),
     step("enter", enter),
     step("add ignored", add_ignored),
+    step("rule file", rule_file),
+    step("rule file", rule_file),
+    step("loud attributes", loud_attributes),
+    step("modules", modules),
+    step("modules", modules),
+    step("driver", driver),
+    step("upstream in bytes", upstream_in_bytes),
+    step("enter git", enter_git),
 ];

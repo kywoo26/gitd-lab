@@ -31,7 +31,9 @@ pub(super) fn header(head: gix::ObjectId, branch: &Branch, layout: Layout, out: 
     let Some(upstream) = &branch.upstream else {
         return;
     };
-    let _ = write!(out, "# branch.upstream {}{end}", upstream.name);
+    out.extend_from_slice(b"# branch.upstream ");
+    out.extend_from_slice(&upstream.name);
+    out.push(end as u8);
     if let Some((ahead, behind)) = upstream.ahead_behind {
         let _ = write!(out, "# branch.ab +{ahead} -{behind}{end}");
     }

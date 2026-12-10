@@ -27,6 +27,8 @@ pub(crate) struct Case {
     /// Where the calls run, relative to the repository.
     pub(crate) cwd: &'static str,
     pub(crate) args: &'static [&'static str],
+    /// Variables on top of the fixture's, for git and for the daemon.
+    pub(crate) env: &'static [(&'static str, &'static str)],
     pub(crate) expect: Expect,
 }
 
@@ -37,6 +39,7 @@ pub(crate) const fn case(name: &'static str, setup: fn(&Harness), expect: Expect
         setup,
         cwd: "",
         args: V2_BRANCH,
+        env: &[],
         expect,
     }
 }
@@ -69,6 +72,8 @@ pub(crate) fn run(cases: &[Case]) {
     for case in cases {
         let mut harness = Harness::new(case.fixture);
         case.name.clone_into(&mut harness.name);
+        let env = case.env.iter();
+        harness.env = env.map(|&(k, v)| (k.to_owned(), v.to_owned())).collect();
         (case.setup)(&harness);
         harness.cwd = harness.repo.path().join(case.cwd);
         harness.assert(case.args, case.expect);

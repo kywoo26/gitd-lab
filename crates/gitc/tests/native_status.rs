@@ -8,6 +8,8 @@
 #[path = "common/status_cases.rs"]
 mod cases;
 mod common;
+#[path = "common/status_rules.rs"]
+mod rules;
 
 use std::fs;
 

@@ -264,11 +264,22 @@ impl Worker {
     }
 
     /// Tries every value of `key`. Returns what was tried and what differed.
+    ///
+    /// Every value meets every form where a git process is cheap. On
+    /// Windows one costs some twenty times more, and the whole product no
+    /// longer fits the time CI gives a job; there every value meets one
+    /// form, each in turn. Values are checked by the same code on both.
     fn try_key(&mut self, key: &Key) -> (usize, usize, Vec<String>) {
         let (mut tried, mut native, mut wrong) = (0, 0, Vec::new());
-        for value in corpus(key.value) {
+        let examples = form::examples().into_iter().map(|(_, argv)| argv);
+        let forms: Vec<&[&str]> = examples.collect();
+        // Keys with few values start at different forms.
+        let first = key.section.len() + key.name.len();
+        for (turn, value) in corpus(key.value).into_iter().enumerate() {
             self.set(key, value.as_deref());
-            for (_, argv) in form::examples() {
+            let one = [forms[(first + turn) % forms.len()]];
+            let chosen = if cfg!(windows) { &one[..] } else { &forms[..] };
+            for &argv in chosen {
                 tried += 1;
                 let Some(stdout) = self.ask(argv) else {
                     continue;
