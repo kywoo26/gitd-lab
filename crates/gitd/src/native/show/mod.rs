@@ -1,0 +1,96 @@
+//! `git show --textconv <rev>:<path>`.
+//!
+//! 1. arguments: `form::TreePath`, with the `--textconv` and, if the caller
+//!    sets it, `-c i18n.logOutputEncoding=UTF-8`, which `show` does not use
+//!    for a blob.
+//! 2. repository: `show` of a blob prints its bytes, unless a driver of the
+//!    path has a `textconv` (`diff.<driver>.textconv`; Git for Windows sets
+//!    one for `astextplain`), so no attribute file may name such a driver for
+//!    the path. What git reads to find a driver (the attribute files on the
+//!    way) must not make it write to stderr (`attributes`). `show` loads
+//!    the default notes ref too, so there is none, and the mailmap, so no file
+//!    of it may be one git cannot open (`mailmap_files`), and the commit-graph (`commit_graph`) loads. `show` reads its argument as a
+//!    revision first, so no file may have the name of the argument (git
+//!    would refuse the call as ambiguous). The path names a blob
+//!    (`tree_path`) of a size that is held in memory.
+//! 3. output: the bytes of the blob.
+
+mod attributes;
+
+use std::io::ErrorKind;
+use std::path::Path;
+
+use gitd_proto::form::TreePath;
+use gix::object::Kind;
+
+/// The largest blob answered. A larger one is read from the object
+/// database by git, which streams it.
+const LIMIT: u64 = 16 << 20;
+
+pub(super) fn answer(target: &TreePath, repo: &gix::Repository, cwd: &Path) -> Option<Vec<u8>> {
+    let config = repo.config_snapshot();
+    // `log.showSignature` is `log`'s, `core.attributesFile` and `attr.tree`
+    // move the attribute files to places `attributes` does not look at, and
+    // git warns on stderr of a notes ref that it cannot resolve
+    // (`notes.displayRef`), which `show` reads even for a blob.
+    let moved = [
+        "log.showSignature",
+        "core.attributesFile",
+        "attr.tree",
+        "notes.displayRef",
+    ];
+    if moved.iter().any(|key| config.string(*key).is_some()) {
+        return None;
+    }
+    // `show` loads the notes of the default ref, even for a blob (the ref
+    // `core.notesRef` names, `GIT_NOTES_REF` is not an accepted variable):
+    // git dies on one that is not a notes tree, and warns on stderr of one
+    // that is broken or dangling. Any such ref is a ref git reads.
+    if config.string("core.notesRef").is_some()
+        || !matches!(repo.try_find_reference("refs/notes/commits"), Ok(None))
+    {
+        return None;
+    }
+    // And it reads the mailmap, whatever the blob is, and says on stderr of
+    // a file it cannot open.
+    if super::mailmap_files::on(repo) {
+        super::mailmap_files::opens(repo)?;
+    }
+    // `show` resolves `HEAD` as a commit, which opens the commit-graph and
+    // tells on stderr of one it cannot read.
+    super::commit_graph::load(repo).ok()?;
+    let drivers = textconv_drivers(config.plumbing());
+    // git dies on an argument that is also the name of a file. On Windows a
+    // name with a colon is not one (a path with a slash after it is not even
+    // a valid name, which git reads as a missing file).
+    if !cfg!(windows) {
+        match cwd.join(target.name()).symlink_metadata() {
+            Err(error)
+                if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {}
+            _ => return None,
+        }
+    }
+    attributes::quiet(repo, &target.path, &drivers)?;
+    let id = super::tree_path::blob(repo, target)?;
+    let header = repo.find_header(id).ok()?;
+    if header.kind() != Kind::Blob || header.size() > LIMIT {
+        return None;
+    }
+    Some(repo.find_object(id).ok()?.detach().data)
+}
+
+/// The diff drivers with a `textconv`. With `show --textconv` git runs it
+/// for a path whose `diff` attribute names one, and prints what it writes.
+fn textconv_drivers(config: &gix::config::File) -> Vec<String> {
+    config
+        .sections()
+        .filter(|section| {
+            section.header().name().eq_ignore_ascii_case(b"diff")
+                && section
+                    .body()
+                    .value_names()
+                    .any(|key| key.eq_ignore_ascii_case("textconv"))
+        })
+        .filter_map(|section| section.header().subsection_name().map(ToString::to_string))
+        .collect()
+}
