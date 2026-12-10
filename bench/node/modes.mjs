@@ -45,7 +45,7 @@ export async function auditMode(mode, env, run) {
   }
 }
 
-async function measureMode({ git, connect }, { gitd, env, profile }, replay) {
+async function measureMode({ git, connect }, { gitd, env, profile, maxConnections }, replay) {
   if (!connect) return replay((args, cwd) => runGit(args, { cwd, env, git }));
 
   // The client runs a git other than `git` itself and never sends it to the
@@ -66,7 +66,9 @@ async function measureMode({ git, connect }, { gitd, env, profile }, replay) {
       env = { ...env, GITD_IDLE_MS: profile ? '2400000' : '10000', GITD_SOCKET: resolve(endpoint, 's') };
     }
     const unsafeBenchUnverifiedPipe = connect === connectUnverifiedPipe;
-    client = createClient({ env, gitd,
+    // The bench-only pipe transport launches a private daemon for each
+    // connection. Keep its existing single-daemon comparison.
+    client = createClient({ env, gitd, maxConnections: unsafeBenchUnverifiedPipe ? 1 : maxConnections,
       connect: options => connect({ ...options, onLaunch, unsafeBenchUnverifiedPipe }) });
     return await replay((args, cwd) => client.run(args, { cwd }));
   } finally {
