@@ -5,6 +5,7 @@ use std::io::{self, BufWriter, Write as _};
 use std::path::Path;
 use std::time::Instant;
 
+use crate::profile::Profile;
 use serde::Serialize;
 use spawn_tax_wire::{Identity, Response, Status};
 
@@ -97,7 +98,7 @@ impl Log {
         })
     }
 
-    pub(crate) fn finish(&mut self, workers: usize) -> io::Result<()> {
+    pub(crate) fn finish(&mut self, profile: &Profile) -> io::Result<()> {
         self.waits.sort_unstable();
         let percentile = |p: usize| {
             let index = (self.waits.len() * p).div_ceil(100).saturating_sub(1);
@@ -108,11 +109,12 @@ impl Log {
         #[expect(clippy::cast_precision_loss, reason = "summary rates are approximate")]
         let (hit_rate, utilization) = (
             hits as f64 / (hits + misses).max(1) as f64,
-            (self.service_us as f64 / (self.start.elapsed().as_secs_f64() * 1e6 * workers as f64))
+            (self.service_us as f64
+                / (self.start.elapsed().as_secs_f64() * 1e6 * profile.workers as f64))
                 .min(1.0),
         );
         self.write(&serde_json::json!({
-            "kind": "summary", "counts_by_kind": self.kinds, "hit_rate": hit_rate,
+            "kind": "summary", "parameters": profile, "counts_by_kind": self.kinds, "hit_rate": hit_rate,
             "queue_wait_p50_us": percentile(50), "queue_wait_p90_us": percentile(90),
             "queue_wait_max_us": percentile(100), "worker_utilization": utilization, "telemetry_lost": 0,
         }))?;
