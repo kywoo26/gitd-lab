@@ -174,8 +174,9 @@ fn pack_indexes_match_git_at_load_time() {
 #[test]
 fn diff_reads_pack_indexes_when_attributes_come_from_the_index() {
     let h = Harness::new(Fixture::Clean);
+    git(&h, &["config", "core.autocrlf", "false"]);
     let attrs = h.repo.path().join(".gitattributes");
-    fs::write(&attrs, "tracked.txt text\n").unwrap();
+    fs::write(&attrs, "tracked.txt text eol=lf\n").unwrap();
     git(&h, &["add", ".gitattributes"]);
     git(&h, &["commit", "-qm", "attributes"]);
     git(&h, &["gc"]);
