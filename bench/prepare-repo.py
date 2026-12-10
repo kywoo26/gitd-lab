@@ -37,7 +37,7 @@ git("update-index", "--refresh", "--force-write-index")
 after = index_state()
 report.parent.mkdir(parents=True, exist_ok=True)
 report.write_text(json.dumps({"before": before, "after": after}, indent=2) + "\n")
-message = f"Potentially racy index entries: {before['potentially_racy']} → {after['potentially_racy']} of {after['entries']}"
+message = f"Potentially racy index entries: {before['potentially_racy']} -> {after['potentially_racy']} of {after['entries']}"
 print(message)
 if os.environ.get("GITHUB_STEP_SUMMARY"):
     with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as summary:
