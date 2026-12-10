@@ -13,10 +13,10 @@ use crate::{idle::Activity, serve};
 const WRITE_TIMEOUT: Duration = Duration::from_secs(2);
 
 #[cfg(unix)]
-pub(crate) fn serve(client: &Stream, activity: &Activity) -> io::Result<()> {
+pub(crate) fn serve(client: &Stream, activity: &Activity, supports_native: bool) -> io::Result<()> {
     client.set_send_timeout(Some(WRITE_TIMEOUT))?;
     serve::requests(BufReader::new(client), Some(activity), |request| {
-        serve::respond(request, &mut &*client)
+        serve::respond(request, &mut &*client, supports_native)
     })
 }
 
@@ -32,6 +32,7 @@ use tokio::{
 pub(crate) fn serve(
     client: named_pipe::DuplexPipeStream<Bytes>,
     activity: &Activity,
+    supports_native: bool,
     runtime: &Handle,
 ) -> io::Result<()> {
     let io = PipeIo {
@@ -40,7 +41,7 @@ pub(crate) fn serve(
     };
     let result = serve::requests(BufReader::new(&io), Some(activity), |request| {
         io.set_nonblocking(true)?;
-        serve::respond(request, &mut &io)?;
+        serve::respond(request, &mut &io, supports_native)?;
         io.set_nonblocking(false)
     });
     if result.is_err() {
