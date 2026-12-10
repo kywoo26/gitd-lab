@@ -39,9 +39,9 @@ jobs:
         if: inputs.baseline != ''
         run: |
           git -C .scratch/baseline remote set-url --push origin DISABLED_no_push
-          cargo build --manifest-path .scratch/baseline/Cargo.toml --target-dir target --locked --release -p gitd-bench --example status-profile --features status-profile
+          cargo build --manifest-path .scratch/baseline/Cargo.toml --target-dir .scratch/baseline/target --locked --release -p gitd-bench --example status-profile --features status-profile
           if ($LASTEXITCODE) { throw 'Baseline build failed' }
-          Copy-Item target/release/examples/status-profile.exe .scratch/status-profile-before.exe
+          Copy-Item .scratch/baseline/target/release/examples/status-profile.exe .scratch/status-profile-before.exe
       - name: Build the profiling binary and settle Git
         run: |
           git -C .scratch/git remote set-url --push origin DISABLED_no_push
@@ -49,6 +49,10 @@ jobs:
           git -C .scratch/git switch -c status-profile
           git --version
           cargo build --locked --release -p gitd-bench --example status-profile --features status-profile
+          if ($LASTEXITCODE) { throw 'Profile build failed' }
+          if (Test-Path .scratch/status-profile-before.exe) {
+            Get-FileHash .scratch/status-profile-before.exe, target/release/examples/status-profile.exe
+          }
           python bench/prepare-repo.py .scratch/git out/git-preparation.json
       - name: Run paired profiles in both protection states
         run: |
