@@ -1,10 +1,38 @@
-//! How far HEAD and its upstream are apart: the two numbers of
-//! `# branch.ab` (`remote.c`, `stat_branch_pair`).
+//! Tracking counts shared by status and ref formatting (Git’s
+//! `remote.c:stat_branch_pair`).
 
+mod cut;
+
+use std::cell::OnceCell;
 use std::cmp::Reverse;
 use std::collections::hash_map::Entry;
 use std::collections::{BinaryHeap, HashMap};
 use std::hash::Hash;
+
+use gix::{ObjectId, Repository, objs::Kind, odb::Header as _};
+
+pub(super) struct History<'repo> {
+    repo: &'repo Repository,
+    storage: OnceCell<Option<()>>,
+}
+
+impl<'repo> History<'repo> {
+    pub(super) fn new(repo: &'repo Repository) -> Self {
+        Self {
+            repo,
+            storage: OnceCell::new(),
+        }
+    }
+
+    pub(super) fn counts(&self, ours: ObjectId, theirs: ObjectId) -> Option<(usize, usize)> {
+        (*self.storage.get_or_init(|| {
+            super::commit_graph::load(self.repo).ok()?;
+            super::pack_index::check(self.repo)
+        }))?;
+        let counts = between(self.repo, ours, theirs, Some(16_384))?;
+        (counts.0 + counts.1 <= 4096).then_some(counts)
+    }
+}
 
 /// Commits only `ours` reaches and commits only `theirs` reaches, or
 /// `None` if history is not what the objects say (shallow, grafts, replace
@@ -13,6 +41,7 @@ pub(super) fn between(
     repo: &gix::Repository,
     ours: gix::ObjectId,
     theirs: gix::ObjectId,
+    budget: Option<usize>,
 ) -> Option<(usize, usize)> {
     let replaced = repo.references().ok()?;
     let replaced = replaced.prefixed("refs/replace/").ok()?.next().is_some();
@@ -20,12 +49,18 @@ pub(super) fn between(
     if replaced || repo.is_shallow().ok()? || grafts.exists() {
         return None;
     }
-    ahead_behind(ours, theirs, |id| {
+    ahead_behind(ours, theirs, budget, |id| {
         let object = repo.try_find_object(*id).ok()??;
-        (object.kind == gix::object::Kind::Commit)
-            .then(|| crate::native::log::parse(&object.data))
-            .flatten()
-            .map(|commit| (commit.date, commit.parents))
+        let commit = object.try_into_commit().ok()?;
+        let parsed = super::log::parse(&commit.data)?;
+        let tree = commit.tree_id().ok()?.detach();
+        let kind =
+            |id: ObjectId, kind| (repo.objects.try_header(&id).ok()??.kind() == kind).then_some(());
+        kind(tree, Kind::Tree)?;
+        for &parent in &parsed.parents {
+            kind(parent, Kind::Commit)?;
+        }
+        Some((parsed.date, parsed.parents))
     })
 }
 
@@ -50,18 +85,14 @@ struct Walked<Id> {
 /// reverse, counted as `git rev-list --left-right ours...theirs` counts
 /// them. `read` gives a commit's date and parents.
 ///
-/// Commits are walked newest first and marked with the sides that reach
-/// them; a commit whose marks grow is walked again. When every commit
-/// still to walk is reached from both sides and is older than every
-/// commit counted, nothing counted can change, provided no commit is
-/// older than its parent. git stops on the same assumption and, where it
-/// does not hold, on a heuristic. So the walk goes on for `SLOP` commits
-/// more, and a parent newer than its child anywhere is `None`: git's
-/// count is then not this one to predict. So is a commit `read` cannot
-/// give.
+/// Walk newest first, passing the sides that reach a commit to its parents.
+/// Git's date-ordered `limit_list` can stop after five uninteresting
+/// commits older than its last interesting commit. Check whole date groups
+/// beyond that point so ties and skew cannot change what Git sees there.
 fn ahead_behind<Id: Copy + Eq + Hash + Ord>(
     ours: Id,
     theirs: Id,
+    budget: Option<usize>,
     mut read: impl FnMut(&Id) -> Option<(u64, Vec<Id>)>,
 ) -> Option<(usize, usize)> {
     let mut walked: HashMap<Id, Walked<Id>> = HashMap::new();
@@ -90,7 +121,12 @@ fn ahead_behind<Id: Copy + Eq + Hash + Ord>(
     }
     let mut oldest_counted = u64::MAX;
     let mut slop = SLOP;
+    let mut slop_date = u64::MAX;
     while let Some((date, _, id)) = queue.pop() {
+        if slop == 0 && date < slop_date {
+            cut::verify(&walked)?;
+            break;
+        }
         let commit = walked.get_mut(&id)?;
         if commit.passed == commit.reached {
             continue;
@@ -101,12 +137,14 @@ fn ahead_behind<Id: Copy + Eq + Hash + Ord>(
             one_sided -= 1;
             oldest_counted = date;
         } else if one_sided == 0 && date < oldest_counted {
-            slop -= 1;
-            if slop == 0 {
-                break;
-            }
+            slop = slop.saturating_sub(1);
+            slop_date = date;
         }
-        for parent in commit.parents.clone() {
+        let parents = commit.parents.clone();
+        for parent in parents {
+            if budget.is_some_and(|limit| walked.len() >= limit) && !walked.contains_key(&parent) {
+                return None;
+            }
             let known = match walked.entry(parent) {
                 Entry::Occupied(known) => known.into_mut(),
                 Entry::Vacant(new) => {
@@ -147,7 +185,7 @@ mod tests {
 
     /// Counts over a made-up history given as `(id, date, parents)`.
     fn counted(history: &[(u32, u64, &[u32])], ours: u32, theirs: u32) -> Option<(usize, usize)> {
-        ahead_behind(ours, theirs, |id| {
+        ahead_behind(ours, theirs, None, |id| {
             let &(_, date, parents) = history.iter().find(|(known, ..)| known == id)?;
             Some((date, parents.to_vec()))
         })

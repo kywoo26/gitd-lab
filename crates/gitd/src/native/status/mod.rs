@@ -12,7 +12,6 @@
 
 mod branch;
 mod collect;
-mod distance;
 mod lines;
 mod rules;
 mod staged;

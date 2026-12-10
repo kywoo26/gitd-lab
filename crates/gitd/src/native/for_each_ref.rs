@@ -13,7 +13,6 @@ use gix::{
     refs::TargetRef,
 };
 
-mod history;
 mod names;
 mod objects;
 mod upstream;
@@ -77,7 +76,7 @@ pub(super) fn answer(form: &ForEachRef, repo: &Repository) -> Option<Vec<u8>> {
     };
     let strict = (form.atoms.contains(&Atom::RefShort) || form.atoms.contains(&Atom::SymShort))
         && names::strict(repo, &refs)?;
-    let history = history::History::new(repo);
+    let history = super::history::History::new(repo);
     let mut out = Vec::new();
     for (&name, &(id, peeled_hint)) in &direct {
         if !form.patterns.is_empty() && !form.patterns.iter().any(|p| matches(p, name)) {

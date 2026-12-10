@@ -4,7 +4,8 @@ use std::collections::{BTreeMap, HashSet};
 
 use gix::{ObjectId, Repository, bstr::ByteSlice};
 
-use super::{history::History, valid_name};
+use super::super::history::History;
+use super::valid_name;
 
 pub(in crate::native) fn check_remotes(repo: &Repository) -> Option<()> {
     let config = repo.config_snapshot();
