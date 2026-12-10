@@ -474,7 +474,7 @@ gitd-probe.exe ab --repo C:\path\to\repo --gitd gitd.exe --gitc gitc.exe
   <li><strong>다른 저장소로 쓰기 요청이 나갈 뻔했다.</strong> 조사 에이전트가 <code>gh api</code>에 <code>-f</code>를 붙여 조회하려다 요청이 POST로 나갔고 GitHub이 거부했다. 조회에는 <code>-X GET</code>을 쓰는 규칙을 더했다.</li>
   <li><strong>제공자의 안전 장치에 두 번 막혔다.</strong> 손상된 저장소로 대조하는 검토 지시 하나와, 손상된 pack 색인을 다루던 수정 작업 하나가 한 제공자의 필터에 걸렸다. 같은 제공자에 다시 넣지 않고 검토는 다른 벤더에, 수정은 조율 세션이 직접 맡았다.</li>
   <li><strong>시험 하나가 폴더 위치에 따라 실패했다.</strong> 깨진 index 확장에 git이 오류를 내는지 확인하던 시험이 어떤 작업 폴더에서만 실패했다. git이 오류를 낸 것이 아니라 죽은 것이었고, 죽는지 여부가 작업 트리 경로의 길이에 달려 있었다. 그 단정을 뺐다.</li>
-  <li><strong>모델 배분을 도중에 바꿨다.</strong> 처음에는 일의 난이도에 따라 세 회사의 모델을 섞어 썼다. 사용량 한도에 가까워지면서 후반에는 구현과 검토를 한 회사의 모델 위주로 돌렸다.</li>
+  <li><strong>모델 배분을 도중에 바꿨다.</strong> 처음에는 일의 난이도에 따라 세 회사의 모델을 섞어 썼다. 후반에는 의뢰인의 지시로 구현과 검토를 한 회사의 모델 위주로 돌렸고, 그 무렵 다른 한 회사의 모델은 할당량이 떨어졌다.</li>
   <li><strong>쌓은 PR을 잘못 닫았다.</strong> 아래 PR을 병합하면서 브랜치가 지워져 위 PR이 닫혔다. 새 PR로 다시 올렸고 병합 순서 규칙을 더했다.</li>
 </ul>
 <p class="meta">전체 기록은 <a href="https://github.com/kywoo26/gitd-lab/issues/1">이슈 #1</a>과 각 PR의 검토 댓글에 있다.</p>
