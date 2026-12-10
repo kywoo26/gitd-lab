@@ -1,0 +1,241 @@
+--- a/gix-status-0.38.0/src/fscache.rs
++++ b/gix-status-0.38.0/src/fscache.rs
+@@ -31,7 +31,9 @@
+ /// keeps the cache independent from pathspecs and excludes while avoiding a
+ /// live `lstat` for every tracked file in directories that have already been
+ /// enumerated.
+-pub struct FsCache {
++pub struct FsCache<'a> {
++    listing: Option<&'a gix_dir::walk::shared::Directories>,
++    precompose: bool,
+     /// Absolute worktree root used to turn repository-relative directory keys
+     /// into filesystem paths for Windows directory enumeration.
+     ///
+@@ -59,10 +61,11 @@
+     directories: hashbrown::HashMap<BString, Option<DirectoryEntries>>,
+ }
+ 
+-impl FsCache {
++impl<'a> FsCache<'a> {
+     /// Create an empty cache rooted at `worktree`.
+-    pub fn new(worktree: &Path) -> Self {
++    pub fn new(worktree: &Path, listing: Option<&'a gix_dir::walk::shared::Directories>, precompose: bool) -> Self {
+         FsCache {
++            listing, precompose,
+             worktree: worktree.to_owned(),
+             directories: Default::default(),
+         }
+@@ -82,7 +85,7 @@
+ 
+         self.directories
+             .entry_ref(dir)
+-            .or_insert_with(|| directory_entries(&self.worktree, dir))
++            .or_insert_with(|| directory_entries(&self.worktree, dir, self.listing, self.precompose))
+             .as_ref()?
+             .get(filename)
+     }
+@@ -90,13 +93,25 @@
+ 
+ /// Read direct entries, retaining usable results even if individual entries fail.
+ /// Missing names always fall through to live metadata in the status worker.
+-fn directory_entries(worktree: &Path, rel_dir: &BStr) -> Option<DirectoryEntries> {
++fn directory_entries(worktree: &Path, rel_dir: &BStr, listing: Option<&gix_dir::walk::shared::Directories>, precompose: bool) -> Option<DirectoryEntries> {
+     let dir = if rel_dir.is_empty() {
+         worktree.to_owned()
+     } else {
+         worktree.join(gix_path::from_bstr(rel_dir).ok()?)
+     };
+     let mut entries = DirectoryEntries::default();
++    if let Some(shared) = listing {
++        let rows = shared.read(&dir, precompose);
++        for entry in rows.as_ref().as_ref().ok()?.iter().flatten() {
++            let Some(name) = entry.name.to_str() else { continue };
++            let Some(meta) = entry.metadata.clone() else { continue };
++            let meta = gix_index::fs::Metadata::from(meta);
++            if gix_index::entry::Stat::from_fs(&meta).is_ok() {
++                entries.insert(name.as_bytes().into(), meta);
++            }
++        }
++        return Some(entries);
++    }
+     for entry in std::fs::read_dir(dir).ok()? {
+         let Ok(entry) = entry else { continue };
+         let filename = entry.file_name();
+--- a/gix-status-0.38.0/src/index_as_worktree/function.rs
++++ b/gix-status-0.38.0/src/index_as_worktree/function.rs
+@@ -62,7 +62,7 @@
+     objects: Find,
+     progress: &mut dyn gix_utils::progress::Progress,
+     Context {
+-        pathspec,
++        listing, precompose, pathspec,
+         stack,
+         filter,
+         should_interrupt,
+@@ -125,7 +125,7 @@
+                     filter,
+                     options,
+                     #[cfg(windows)]
+-                    fscache: options.fscache.then(|| FsCache::new(worktree)),
++                    fscache: options.fscache.then(|| FsCache::new(worktree, listing, precompose)),
+ 
+                     skipped_by_pathspec,
+                     skipped_by_entry_flags,
+@@ -243,7 +243,7 @@
+     /// Optional lazy worktree stats cache for faster status checks on Windows.
+     /// Lookups happen before falling back to per-file syscalls.
+     #[cfg(windows)]
+-    fscache: Option<FsCache>,
++    fscache: Option<FsCache<'a>>,
+ 
+     skipped_by_pathspec: &'a AtomicUsize,
+     skipped_by_entry_flags: &'a AtomicUsize,
+--- a/gix-status-0.38.0/src/index_as_worktree/types.rs
++++ b/gix-status-0.38.0/src/index_as_worktree/types.rs
+@@ -38,6 +38,10 @@
+ /// The context for [index_as_worktree()`](crate::index_as_worktree()).
+ #[derive(Clone)]
+ pub struct Context<'a> {
++    /// Directory entries shared with the walk.
++    pub listing: Option<&'a gix_dir::walk::shared::Directories>,
++    /// Unicode setting used by the walk.
++    pub precompose: bool,
+     /// The pathspec to limit the amount of paths that are checked. Can be empty to allow all paths.
+     ///
+     /// Note that these are expected to have a [common_prefix()](gix_pathspec::Search::common_prefix()) according
+--- a/gix-status-0.38.0/src/index_as_worktree_with_renames/mod.rs
++++ b/gix-status-0.38.0/src/index_as_worktree_with_renames/mod.rs
+@@ -62,6 +62,10 @@
+         U: Send + Clone,
+         Find: gix_object::Find + gix_object::FindHeader + Send + Clone,
+     {
++        let listing = (options.fscache && options.dirwalk.is_some())
++            .then(gix_dir::walk::shared::Directories::default);
++        let listing = listing.as_ref();
++        let precompose = options.dirwalk.is_some_and(|opts| opts.precompose_unicode);
+         let mut tracked_file_modifications = options.tracked_file_modifications;
+         tracked_file_modifications.fscache = options.fscache;
+         let mut excludes = options
+@@ -95,6 +99,7 @@
+                             gix_trace::in_thread({
+                                 let tx = tx.clone();
+                                 let mut collect = dirwalk::Delegate {
++                                    listing,
+                                     tx,
+                                     should_interrupt: ctx.should_interrupt,
+                                 };
+@@ -169,6 +174,7 @@
+                                 objects,
+                                 progress,
+                                 crate::index_as_worktree::Context {
++                                    listing, precompose,
+                                     pathspec: ctx.pathspec,
+                                     stack,
+                                     filter,
+@@ -416,9 +422,11 @@
+         pub(super) struct Delegate<'index, 'a, T, U> {
+             pub(super) tx: std::sync::mpsc::Sender<Event<'index, T, U>>,
+             pub(super) should_interrupt: &'a AtomicBool,
++            pub(super) listing: Option<&'a gix_dir::walk::shared::Directories>,
+         }
+ 
+         impl<T, U> gix_dir::walk::Delegate for Delegate<'_, '_, T, U> {
++            fn directories(&self) -> Option<&gix_dir::walk::shared::Directories> { self.listing }
+             fn emit(&mut self, entry: EntryRef<'_>, collapsed_directory_status: Option<Status>) -> Action {
+                 // Status never shows untracked entries of untrackable type
+                 if entry.disk_kind != Some(gix_dir::entry::Kind::Untrackable) {
+--- a/gix-dir-0.33.0/src/walk/mod.rs
++++ b/gix-dir-0.33.0/src/walk/mod.rs
+@@ -41,8 +41,14 @@
+     }
+ }
+ 
++/// Request-local directory listings.
++pub mod shared;
++
+ /// A way for the caller to control the traversal based on provided data.
+ pub trait Delegate {
++    /// Directory data when shared with the tracked worker.
++    fn directories(&self) -> Option<&shared::Directories> { None }
++
+     /// Called for each observed `entry` *inside* a directory, or the directory itself if the traversal is configured
+     /// to simplify the result (i.e. if every file in a directory is ignored, emit the containing directory instead
+     /// of each file), or if the root of the traversal passes through a directory that can't be traversed.
+--- a/gix-dir-0.33.0/src/walk/readdir.rs
++++ b/gix-dir-0.33.0/src/walk/readdir.rs
+@@ -45,8 +45,20 @@
+         bail!(cancelled("Interrupted"));
+     }
+     out.read_dir_calls += 1;
++    type Entries = Box<dyn Iterator<Item = io::Result<std::sync::Arc<gix_fs::read_dir::DirEntry>>>>;
++    let entries: io::Result<Entries> = match delegate.directories() {
++        None => gix_fs::read_dir(current, opts.precompose_unicode).map(|it| {
++            Box::new(it.map(|e| e.map(std::sync::Arc::new))) as Entries
++        }),
++        Some(dirs) => dirs.read(current, opts.precompose_unicode).as_ref().as_ref()
++            .map(|entries| {
++                let entries: Vec<_> = entries.iter().map(|e| e.as_ref().map(|e| e.dirent.clone())
++                    .map_err(|kind| io::Error::from(*kind))).collect();
++                Box::new(entries.into_iter()) as Entries
++            }).map_err(|kind| io::Error::from(*kind)),
++    };
+     let Some(entries) = read_dir_result(
+-        gix_fs::read_dir(current, opts.precompose_unicode),
++        entries,
+         current,
+         opts.for_deletion,
+         out,
+--- /dev/null
++++ b/gix-dir-0.33.0/src/walk/shared.rs
+@@ -0,0 +1,51 @@
++//! One enumeration for both workers of a single profiled status.
++use std::{
++    collections::HashMap, ffi::OsString, fs, io,
++    path::{Path, PathBuf},
++    sync::{Arc, Mutex, OnceLock, atomic::{AtomicUsize, Ordering}},
++};
++
++/// Entry facts retained from the same enumeration.
++#[derive(Debug)]
++pub struct Entry {
++    /// Raw name for the metadata cache.
++    pub name: OsString,
++    /// Metadata from the Windows enumeration.
++    pub metadata: Option<fs::Metadata>,
++    /// Entry used by the normal dirwalk classifier.
++    pub dirent: Arc<gix_fs::read_dir::DirEntry>,
++}
++
++type Listing = Result<Vec<Result<Entry, io::ErrorKind>>, io::ErrorKind>;
++
++/// Request-owned directory entries.
++#[derive(Default, Debug)]
++pub struct Directories {
++    paths: Mutex<HashMap<PathBuf, Arc<OnceLock<Arc<Listing>>>>>,
++    requests: AtomicUsize,
++}
++
++impl Directories {
++    /// Read once per path, including failures. Different paths can load concurrently.
++    pub fn read(&self, path: &Path, precompose: bool) -> Arc<Listing> {
++        self.requests.fetch_add(1, Ordering::Relaxed);
++        let mut paths = self.paths.lock().unwrap_or_else(|p| p.into_inner());
++        let slot = paths.entry(path.to_owned()).or_default().clone();
++        drop(paths);
++        slot.get_or_init(|| Arc::new(fs::read_dir(path).map(|entries| {
++            entries.map(|result| result.map(|entry| Entry {
++                name: entry.file_name(),
++                metadata: entry.metadata().ok(),
++                dirent: Arc::new(gix_fs::read_dir::DirEntry::new(entry, precompose)),
++            }).map_err(|err| err.kind())).collect()
++        }).map_err(|err| err.kind()))).clone()
++    }
++}
++
++impl Drop for Directories {
++    fn drop(&mut self) {
++        let unique = self.paths.get_mut().unwrap_or_else(|p| p.into_inner()).len();
++        let requests = self.requests.load(Ordering::Relaxed);
++        gix_trace::info!(requests, unique, "directory sharing");
++    }
++}

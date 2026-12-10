@@ -29,7 +29,7 @@ jobs:
           ref: dbf0ae4b031f87a2770f0f1c1d9c7db24354236f
           path: .scratch/git
           persist-credentials: false
-      - name: Build baseline and clean-only diagnostic on this runner
+      - name: Build baseline and request-local shared enumeration
         shell: bash
         run: |
           set -eu
@@ -42,19 +42,16 @@ jobs:
           build
           cp target/release/examples/status-profile.exe .scratch/status-profile-before.exe
           python - <<'PYTHON'
+          import os, shutil
           from pathlib import Path
-          p = Path('crates/gitd/src/native/status/worktree.rs')
-          s = p.read_text()
-          key = '    let links = index.entries()'
-          assert s.count(key) == 1
-          p.write_text(s.replace(key, """    let mut clean = index.clone();
-              for entry in clean.entries_mut() {
-                  entry.flags.insert(gix::index::entry::Flags::UPTODATE);
-              }
-              let index = &clean;
-          """ + key))
+          registry = Path(os.environ.get('CARGO_HOME', Path.home()/'.cargo'))/'registry/src'
+          dirs = Path('.scratch/deps')
+          for crate in ('gix-status-0.38.0', 'gix-dir-0.33.0'):
+              shutil.copytree(next(registry.glob('*/' + crate)), dirs/crate)
           PYTHON
-          build
+          git apply --directory=.scratch/deps bench/status-sharing.patch
+          cfg=(--config 'patch.crates-io.gix-dir.path=".scratch/deps/gix-dir-0.33.0"' --config 'patch.crates-io.gix-status.path=".scratch/deps/gix-status-0.38.0"')
+          cargo build --offline --release -p gitd-bench --example status-profile --features status-profile "${cfg[@]}"
           python bench/prepare-repo.py .scratch/git out/git-preparation.json
       - name: Run paired profiles in both protection states
         run: |
@@ -83,6 +80,10 @@ jobs:
               if ($LASTEXITCODE) { throw "Profile failed for $condition/$repo" }
             }
           }
+      - name: Check shared enumeration against Git across worktree state changes
+        shell: bash
+        run: |
+          cargo test --locked -p gitd --test status_states --config 'patch.crates-io.gix-dir.path=".scratch/deps/gix-dir-0.33.0"' --config 'patch.crates-io.gix-status.path=".scratch/deps/gix-status-0.38.0"'
       - uses: actions/upload-artifact@v7
         if: always()
         with:
