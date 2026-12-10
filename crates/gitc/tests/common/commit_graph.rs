@@ -14,10 +14,10 @@ fn git(harness: &Harness, args: &[&str]) {
 
 fn check(harness: &Harness, expected: Expect) {
     for (form, argv) in gitd_proto::form::examples() {
-        let route = if matches!(form, gitd_proto::form::Form::RevParseHead) {
-            Expect::Native
-        } else {
-            expected
+        let route = match form {
+            gitd_proto::form::Form::RevParseHead => Expect::Native,
+            gitd_proto::form::Form::Log(_) | gitd_proto::form::Form::ForEachRef(_) => expected,
+            gitd_proto::form::Form::SubmoduleStatus => continue,
         };
         harness.assert(argv, route);
     }

@@ -399,6 +399,29 @@ pub(super) const RULES: &[Rule] = &[
     ),
 ];
 
+const SUBMODULE_RULES: &[Rule] = &[
+    rule(
+        "submodule",
+        Names::None,
+        Check::Partial(&[("active", Text)]),
+    ),
+    rule(
+        "submodule",
+        Names::Any,
+        Check::Partial(&[("active", Bool), ("url", Text)]),
+    ),
+    rule(
+        "index",
+        Names::None,
+        Check::Partial(&[
+            ("sparse", Bool),
+            ("skiphash", Bool),
+            ("version", Int(2, 4)),
+            ("threads", Value::BoolOrInt(0, i32::MAX as i64)),
+        ]),
+    ),
+];
+
 // remote.c validates recognized values when expanding upstream atoms. Other
 // remote metadata is ignored. Push mappings are parsed for validity, even
 // though they are never used to resolve the fetch upstream.
@@ -452,14 +475,18 @@ const UPSTREAM_RULES: &[Rule] = &[
 // Keep a rule common if a startup configuration reader in any supported
 // Git version reads it for all commands.
 pub(super) fn rules(form: &Form) -> impl Iterator<Item = &'static Rule> {
-    let log = matches!(form, Form::Log(_));
+    // Preserve the common config checks that submodule status had before
+    // its index- and submodule-specific rules moved into this selector.
+    let log = matches!(form, Form::Log(_) | Form::SubmoduleStatus);
+    let submodule = matches!(form, Form::SubmoduleStatus);
     let upstream = matches!(form, Form::ForEachRef(refs) if refs.atoms.contains(&Atom::Track));
-    RULES
+    SUBMODULE_RULES
         .iter()
-        .filter(move |rule| match rule.section {
+        .filter(move |_| submodule)
+        .chain(RULES.iter().filter(move |rule| match rule.section {
             "log" | "diff" | "grep" | "format" | "pretty" | "notes" => log,
             _ => true,
-        })
+        }))
         .chain(UPSTREAM_RULES.iter().filter(move |_| upstream))
 }
 

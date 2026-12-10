@@ -10,6 +10,7 @@
 mod for_each_ref;
 mod log;
 mod rev_parse;
+mod submodule_status;
 
 pub use for_each_ref::{Atom, ForEachRef};
 pub use log::{Ending, Log};
@@ -22,6 +23,8 @@ pub enum Form {
     /// `git log -n <N> --format=%H` and its spellings.
     Log(Log),
     ForEachRef(ForEachRef),
+    /// `git submodule status`
+    SubmoduleStatus,
 }
 
 /// Recognizes `argv`, the arguments after `git`. `None` means the call is
@@ -36,6 +39,7 @@ pub fn parse(argv: &[String]) -> Option<Form> {
         "rev-parse" => rev_parse::parse(rest),
         "for-each-ref" => for_each_ref::parse(rest).map(Form::ForEachRef),
         "log" => log::parse(rest).map(Form::Log),
+        "submodule" => submodule_status::parse(rest),
         _ => None,
     }
 }
@@ -55,6 +59,7 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
         Form::Log(log),
         Form::ForEachRef(refs),
         Form::ForEachRef(objects),
+        Form::SubmoduleStatus,
     ]
     .into_iter()
     .map(|form| {
@@ -62,6 +67,7 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
             Form::RevParseHead => &["rev-parse", "HEAD"],
             Form::Log(_) => &["log", "-n", "1", "--format=%H"],
             Form::ForEachRef(refs) if refs.atoms.contains(&Atom::PeeledObjectName) => object_query,
+            Form::SubmoduleStatus => &["submodule", "status"],
             Form::ForEachRef(_) => tracking,
         };
         (form, argv)
