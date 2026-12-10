@@ -1,1 +1,0 @@
-[{"os":"ubuntu","defender":null,"repo":"rust","form":"submodule status","argv":["submodule","status"],"expect":"native","state":"clean","variants":{"git":{"median_ms":201.456,"p10_ms":null,"p90_ms":null,"n":5,"first_ms":null,"processes":42},"wrapper":null,"gitc":null,"helper":null},"mismatches":null}]

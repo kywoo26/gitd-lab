@@ -1,1 +1,0 @@
-[{"os":"windows","source":"audit_4688","subject":{"kind":"form","repo":"cargo","form":"rev-parse HEAD"},"mode":"git","total":1,"by_image":null}]
