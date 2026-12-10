@@ -3,32 +3,24 @@
 use std::fs;
 use std::time::{Duration, UNIX_EPOCH};
 
-use super::cases::{Case, DIFF, case, config, git, run, write};
+use super::cases::{Case, DIFF, case, git, run, write};
 use super::common::{Expect, Harness};
 
 use Expect::{Fallback, Native};
 
-/// Keep the worktree file racily clean so both engines compare its
-/// CRLF content with the normalized blob using the replacement rule.
-fn racy_crlf(harness: &Harness, name: &str, rule: &str) {
-    config(harness, "core.trustctime", "false");
+/// A changed file whose content comparison reads the replacement rule.
+fn changed_with_rule(harness: &Harness, name: &str, rule: &str) {
     write(harness, ".gitattributes", "* text eol=crlf\n");
     write(harness, name, "abc\r\n");
-    let time = UNIX_EPOCH + Duration::from_secs(1_600_000_000);
+    git(harness, &["add", "--", name]);
+    git(harness, &["commit", "-q", "--no-gpg-sign", "-m", "crlf"]);
+    write(harness, ".gitattributes", rule);
+    write(harness, name, "xyz\r\n");
     fs::File::options()
         .write(true)
         .open(harness.repo.path().join(name))
         .unwrap()
-        .set_modified(time)
-        .unwrap();
-    git(harness, &["add", "--", name]);
-    git(harness, &["commit", "-q", "--no-gpg-sign", "-m", "crlf"]);
-    write(harness, ".gitattributes", rule);
-    fs::File::options()
-        .write(true)
-        .open(harness.repo.path().join(".git/index"))
-        .unwrap()
-        .set_modified(time)
+        .set_modified(UNIX_EPOCH + Duration::from_secs(1_600_000_000))
         .unwrap();
 }
 
@@ -86,7 +78,7 @@ const STATES: &[Case] = &[
     ),
     case(
         "ASCII attribute pattern mistaken for a byte order mark",
-        |h| racy_crlf(h, "tracked.txt", "+/v8tracked.txt text eol=crlf\r\n"),
+        |h| changed_with_rule(h, "tracked.txt", "+/v8tracked.txt text eol=crlf\r\n"),
         Fallback,
     ),
     #[cfg(unix)]
@@ -105,7 +97,7 @@ const STATES: &[Case] = &[
             |h| {
                 // Windows cannot create a filename ending in a space.
                 let name = if cfg!(unix) { " " } else { "tracked.txt" };
-                racy_crlf(h, name, "\" \" text eol=crlf\r\n");
+                changed_with_rule(h, name, "\" \" text eol=crlf\r\n");
             },
             Fallback,
         )
