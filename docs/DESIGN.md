@@ -31,7 +31,8 @@ native git 2.56.0 기준선([R5](research/R5-target-repos-baseline.md))에서 �
 - **환경 일치**: 설정과 출력을 바꿀 수 있는 변수(`HOME`, `GIT_*`, `LC_*`, `TZ` 등)는 요청에 싣고, 데몬은 자기 환경과 다르면 fallback으로 답한다. 데몬은 처음 띄운 호출자의 환경으로 살기 때문이다(chg의 `confighash`, [R6b](research/R6b-vcs-daemons.md)).
 - **명령 모듈**: `gitd-proto`의 `form`이 "직접 처리하는 형태" 표이고 클라이언트와 데몬이 같이 쓴다. 데몬의 `native/`에는 명령마다 모듈 하나가 "인자(form) → 저장소 조건 → 출력"의 순서로 출력 전체를 메모리에 만든 뒤 보낸다. 조건 하나라도 어긋나면 아무것도 보내기 전에 fallback이다. 저장소 조건에는 설정도 든다. git은 설정을 읽으면서 값을 검증하고 거부하면 죽으므로, 데몬은 그 명령이 읽는 절의 키가 모두 허용 목록에 있고 값이 그 종류의 좁은 정규형(수는 선행 0 없는 십진수, 불리언과 열거값은 정한 철자 그대로 등)일 때만 직접 처리한다(`native/config/`). 공통 규칙과 형태별로 읽는 절을 같은 규칙 표에서 고른다. 형태가 선택한 모든 키를 종류별 값 말뭉치로 진짜 git과 대조하는 생성식 시험(`crates/gitd/tests/config_values.rs`)이 이 경계를 지키고, 키를 더하면 시험이 따라온다.
 - **직접 처리의 기준**: 진짜 git과 stdout, stderr, 종료 코드가 바이트까지 같아야 한다. 그래서 사람용 출력이 아니라 도구가 쓰는 기계용 형태(`--porcelain`, `--format`)부터 넣는다.
-- **기준 git 버전**: "진짜 git"은 git 2.44 이상을 뜻한다. git 버전에 따라 출력이 갈리는 형태는 2.44 이상의 동작을 따르고, 그 사실을 해당 모듈에 적는다(예: 중첩 태그의 `%(*objectname)`은 2.44부터 최종 객체를 가리킨다). 데몬은 호출자의 git 버전을 알 수 없으므로, 더 오래된 git을 쓰는 환경에서는 클라이언트가 데몬을 쓰지 않아야 한다. 클라이언트 쪽 버전 확인은 후속 이슈다.
+- **기준 git 버전**: "진짜 git"은 git 2.44 이상을 뜻한다. git 버전에 따라 출력이 갈리는 형태는 2.44 이상의 동작을 따르고, 그 사실을 해당 모듈에 적는다(예: 중첩 태그의 `%(*objectname)`은 2.44부터 최종 객체를 가리킨다).
+  공유 데몬과 stdio helper는 기동 시 자기 환경의 git 버전을 한 번 확인하고, 2.44 미만이거나 확인에 실패하면 수명 내내 fallback으로 답한다.
 - **손상된 저장소에서의 경계**: 계약은 (가) 일관된 저장소와 (나) git이 파일을 **여는 시점에** 알아채는 손상(깨진 저장소 구조, 형식이 틀린 packed-refs, 서명·버전·크기가 틀린 commit-graph·multi-pack-index·pack 색인)까지다. (나)는 공용 조건이 판정해 fallback한다. 보조 색인이 열리기는 하지만 **내용이 객체와 어긋나는** 손상(예: commit-graph의 부모 위치가 틀림)은 계약 밖이다. git은 그 상태에서 색인을 믿고 답하거나 읽는 도중에 죽는데, 이를 따라 하려면 읽는 항목마다 색인과 객체를 대조해야 하고, 조용히 틀리는 상태를 똑같이 흉내 내는 것은 목표가 아니다. 형태가 git과 같은 출처(색인이 있으면 색인)에서 읽도록 구현돼 있으면 자연히 같아지고, 아니면 데몬은 객체 기준으로 답한다. 이 경계는 보고서의 한계에 적는다.
 - **쓰기와 네트워크**: 운영 경로에서 데몬은 저장소를 바꾸지 않는다. commit, checkout, fetch, push, stash, submodule update는 직접 처리하지 않는다. hook, 서명, credential, LFS가 그대로 동작한다([R3](research/R3-rust-git-libs.md)).
 - **exe 클라이언트의 손익**: `gitc`는 그 자체가 프로세스 1개다. 직접 처리하는 읽기 명령에서도 git 1개가 `gitc` 1개로 바뀔 뿐이라 프로세스 수 이득은 없다([R2a](research/R2a-git-internals.md)). `gitc`는 셸과 스크립트용 호환 경로이고, 이득의 본체는 프로세스 없는 호출자다.
@@ -90,12 +91,14 @@ Node, pwsh, zsh가 의존성 없이 말할 수 있게 단순하게 둔다. 아�
 | C0w | Windows Node에서 래퍼(`cmd\git.exe`)를 거쳐 실행 | 2 + git의 자식 |
 | C1 | Node 프로세스 안에서 소켓으로 공유 데몬에 요청 | 0 (+ fallback이면 git) |
 | C1u | Windows named pipe의 왕복 비용 측정. 서버 신원 미확인, 벤치 전용 | 0 (+ fallback이면 git) |
-| C2 | Node 프로세스가 한 번 띄운 helper에 stdin·stdout으로 요청 | 0 (+ fallback이면 git) |
+| C2 | Node 프로세스가 띄운 helper에 stdin·stdout으로 요청 | 0 (+ fallback이면 git) |
 | E | 데몬 없이 같은 라우터를 한 번 실행 | 1 |
 
 판단의 중심은 같은 Node 프로세스 안에서 같은 호출 순서를 재생한 결과다. Linux에서는 C0 대 C1·C2, Windows에서는 C0·C0w 대 C2를 비교한다. 데몬이나 helper가 꺼진 첫 호출과 반복 호출을 따로 잰다. A0 대 B는 얇은 exe를 거치는 비용을 볼 뿐이다.
 
-Windows의 Node는 파이프 서버 신원을 확인할 수 없어 [공유 데몬에 연결하지 않는다](PROTOCOL.md#서버-신원-확인). 제품 경로는 앱이 직접 띄우는 C2다. C1u는 같은 Node 재생 벤치에서 Windows 파이프 비용을 따로 측정할 때만 `--allow-unverified-pipe`로 켠다.
+Windows의 Node는 파이프 서버 신원을 확인할 수 없어 [공유 데몬에 연결하지 않는다](PROTOCOL.md#서버-신원-확인). 제품 경로는 앱이 직접 띄우는 C2다. Node의 `createClient({ maxConnections: 4 })`는 겹친 호출에 필요한 연결을 상한까지 연다. 기본 상한은 4다. 소켓 연결은 한 데몬을 공유하고, stdio 연결마다 helper를 하나 띄운다. 재생 벤치에서 `--max-connections`로 상한을 바꿔 비교할 수 있다.
+
+C1u는 같은 Node 재생 벤치에서 Windows 파이프 비용을 따로 측정할 때만 `--allow-unverified-pipe`로 켠다.
 
 - **동등한 git을 기준으로 잰다.** Windows C0는 실제 `git.exe`의 절대 경로로 부른다. C0w는 래퍼를 거치는 비용을 보여 준다. A1 옵션(fsmonitor, maintenance)은 하나씩 켜서 잰다.
 - **직접 처리 비율을 함께 낸다.** 호출 전체를 분모로 직접 처리, fallback, 출력 불일치 건수를 싣고, fallback으로 진짜 git을 돌린 시간도 총시간에 넣는다. 불일치는 숨기지 않고 실패로 센다.
