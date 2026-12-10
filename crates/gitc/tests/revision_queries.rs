@@ -1,4 +1,4 @@
-//! Ordered combinations of revision, path and symbolic-ref arguments.
+//! Fixed pairs and seeded combinations of revision and path arguments.
 
 mod common;
 
@@ -31,6 +31,24 @@ fn path_queries_are_ordered_and_fall_back_as_a_unit() {
         }
         h.cwd = h.cwd.join("sub");
         fs::create_dir(&h.cwd).unwrap();
+        let mut state = 0x115_u64;
+        for len in 3..=10 {
+            let mut argv = vec!["rev-parse"];
+            argv.extend((0..len).map(|_| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                [PATHS[0], PATHS[1], "HEAD"][(state % 3) as usize]
+            }));
+            h.assert(
+                &argv,
+                if argv.contains(&"HEAD") {
+                    head
+                } else {
+                    Expect::Native
+                },
+            );
+        }
         for path in PATHS {
             h.assert(&["rev-parse", path], Expect::Native);
             for next in PATHS.into_iter().chain(["HEAD", "--sq", "--"]) {
@@ -75,8 +93,9 @@ fn symbolic_head_combinations_match_git() {
         let h = Harness::new(fixture);
         for quiet in ["--quiet", "-q"] {
             for [a, b] in [[quiet, "--short"], ["--short", quiet]] {
-                h.assert(&["symbolic-ref", a, b, "HEAD"], Expect::Native);
-                h.assert(&["symbolic-ref", a, "HEAD", b], Expect::Native);
+                for args in [[a, b, "HEAD"], [a, "HEAD", b], ["HEAD", a, b]] {
+                    h.assert(&["symbolic-ref", args[0], args[1], args[2]], Expect::Native);
+                }
             }
         }
         for extra in ["--no-recurse", "--quiet", "--"] {

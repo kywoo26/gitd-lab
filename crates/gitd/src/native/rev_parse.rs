@@ -56,7 +56,7 @@ fn canonical_spelling(path: &Path) -> Option<bool> {
     {
         let path = path.to_str()?;
         let canonical = canonical.to_str()?.strip_prefix(r"\\?\")?;
-        if !path.as_bytes().get(1).is_some_and(|&byte| byte == b':')
+        if path.as_bytes().get(1) != Some(&b':')
             || path.encode_utf16().count() >= 260
         {
             return None;

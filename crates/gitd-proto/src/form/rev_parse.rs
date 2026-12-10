@@ -27,3 +27,28 @@ pub(super) fn parse(args: &[String]) -> Option<Form> {
             .map(Form::RevParse),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_known_parts() {
+        let parsed = |args: &[&str]| {
+            let args: Vec<String> = args.iter().map(|&arg| arg.to_owned()).collect();
+            parse(&args)
+        };
+        assert_eq!(parsed(&["HEAD"]), Some(Form::RevParseHead));
+        for args in [
+            &[][..],
+            &["head"],
+            &["HEAD", "--git-dir"],
+            &["--verify", "HEAD"],
+            &["HEAD", "--"],
+            &["HEAD^{commit}"],
+            &["@"],
+        ] {
+            assert_eq!(parsed(args), None, "{args:?}");
+        }
+    }
+}
