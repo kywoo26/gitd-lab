@@ -437,10 +437,10 @@
 
 <h3>사내에서 재는 법</h3>
 <p>릴리스 묶음(<code>gitd-lab-windows-x64.zip</code>, 약 1.7 MB)에 <code>gitd.exe</code>, <code>gitc.exe</code>, <code>gitd-probe.exe</code>와 Node 클라이언트가 들어 있다. 설치나 관리자 권한 없이 풀어서 일반 사용자로 실행한다. 프로브는 저장소를 바꾸지 않는다.</p>
-<pre><code>gitd-probe.exe --out probe.json          # 프로세스 하나, stat 하나, 파일 열기 하나의 비용
-gitd-probe.exe calibrate                 # 처음 보는 실행 파일과 반복 실행, 쓴 파일 닫기의 비용
-gitd-probe.exe ab --repo C:\path\to\repo --gitd gitd.exe --gitc gitc.exe
-                                         # 같은 호출 48건을 git, gitc, helper로 번갈아 재고 결과가 같은지 대조</code></pre>
+<pre><code>gitd-probe.exe --out probe.json                         # 프로세스 하나, stat 하나, 파일 열기 하나의 비용
+gitd-probe.exe calibrate --out calibrate.json           # 처음 보는 실행 파일과 반복 실행, 쓴 파일 닫기의 비용
+gitd-probe.exe ab --repo C:\path\to\repo --out ab.json  # 같은 호출 48건을 git, gitc, helper로 번갈아 재고 결과가 같은지 대조</code></pre>
+<p class="meta"><code>gitd.exe</code>와 <code>gitc.exe</code>가 다른 폴더에 있으면 <code>--gitd</code>, <code>--gitc</code>로 경로를 준다.</p>
 <p>세 번째 명령의 표가 이 보고서의 8.1과 8.2를 사내 PC에서 다시 잰 것이 된다. 가져올 것은 출력된 표와 JSON 파일이고, 저장소 경로나 파일 내용은 들어가지 않는다. 절차는 <a href="https://github.com/kywoo26/gitd-lab/blob/main/docs/FIELD-GUIDE.md">FIELD-GUIDE.md</a>에 있다.</p>
 <div class="table-wrap"><table>
 <thead><tr><th>프로브가 보여 주는 것</th><th>뜻</th></tr></thead>
