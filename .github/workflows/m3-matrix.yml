@@ -24,11 +24,11 @@ jobs:
           def cell(os, repo, kind, condition, **extra):
               url, sha = repos[repo]
               return dict(os=os, repo=repo, kind=kind, condition=condition, url=url, sha=sha, **extra)
-          rows = [cell(os, repo, kind, condition, concurrency_levels=[1,4,8] if kind == "read-loop" else [1])
+          rows = [cell(os, repo, kind, condition, parallel=[[1,1],[4,2],[8,4]] if kind == "read-loop" else [[1,1]])
                   for os, condition in (("ubuntu","plain"),("windows","off"),("windows","on"))
                   for repo in repos for kind in ("forms","read-loop","dev-loop")
                   if kind == "forms" or repo != "git"]
-          rows += [cell("ubuntu","cargo","sim",condition,concurrency_levels=[1,4,8])
+          rows += [cell("ubuntu","cargo","sim",condition,parallel=[[1,1],[4,2],[8,4]])
                    for condition in ("delay-0ms","delay-100ms","delay-300ms","delay-1000ms","p0x","p1","p1b","p2")]
           with open(os.environ["GITHUB_OUTPUT"], "a") as output:
               print("matrix=" + json.dumps({"include": rows}, separators=(",",":")), file=output)
@@ -44,6 +44,7 @@ jobs:
     env:
       CARGO_BUILD_JOBS: 6
       MATRIX_DEFENDER: ${{ matrix.condition }}
+      MATRIX_PARALLEL: ${{ toJSON(matrix.parallel) }}
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup

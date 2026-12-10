@@ -9,6 +9,7 @@ import sys
 
 os_name = "windows" if os.name == "nt" else "ubuntu"
 kind, repo_name, condition = sys.argv[1:]
+parallel = json.loads(os.getenv("MATRIX_PARALLEL", "[[1,1]]"))
 repo, out, scratch = map(lambda path: Path(path).resolve(), (".scratch/cargo", "out", ".scratch"))
 out.mkdir(exist_ok=True)
 release = Path("target/release").resolve()
@@ -83,7 +84,9 @@ def replay(directory, *, counting=False, **options):
     if counting:
         override.update(LD_PRELOAD=str(preload), SPAWN_TAX_LOG=str(directory / "shim.log"))
     result = directory / "results.json" if "forms" in options else directory
-    spec = dict(cwd=str(repo), gitd=str(exe["gitd"]), out=str(result), concurrency=1, **options)
+    spec = dict(cwd=str(repo), gitd=str(exe["gitd"]), out=str(result), **options)
+    spec.setdefault("concurrency", 1)
+    spec.setdefault("maxConnections", 1)
     spec.setdefault("gits", [git, wrapper] if wrapper else [git])
     path = scratch / "node-spec.json"
     save(path, spec)
@@ -139,7 +142,13 @@ def compare_forms(directory, rows, n):
     rust(directory, rows, n, *flags)
     replay(directory / "helper", forms=rows, sessions=n)
     if os_name == "ubuntu":
-        replay(directory / "helper-audit", forms=rows, sessions=1, counting=True)
+        replay(directory / "helper-audit", forms=rows, sessions=2, counting=True)
+
+
+def session_conditions(prefix):
+    for concurrency, helpers in parallel:
+        name = prefix if concurrency == 1 else f"{prefix}-{concurrency}"
+        yield name, dict(concurrency=concurrency, maxConnections=helpers)
 
 
 if kind == "forms":
@@ -186,21 +195,25 @@ elif kind in ("read-loop", "dev-loop"):
                               ["stash", "push", "--include-untracked", "-m", "matrix fixture"], ["stash", "pop"]],
                        prepare=prepare, restore=[["reset", "--hard", rev], ["clean", "-f", "--", name]])
         # The stash input remains for the separate process-count pass.
-    replay(out / "node", **options)
-    if os_name == "ubuntu":
-        replay(out / "node-audit", counting=True, **{**options, "sessions": 1})
+    for name, settings in session_conditions("node"):
+        replay(out / name, **options, **settings)
+        if os_name == "ubuntu":
+            replay(out / (name + "-audit"), counting=True, **{**options, "sessions": 1}, **settings)
 elif kind == "sim":
     subset = [row for row in forms if any(command in row["args"] for command in ("status", "rev-parse", "log"))]
     rust(out / "baseline-forms", subset, 7)
-    replay(out / "baseline-node", calls=reads, sessions=3)
+    for name, settings in session_conditions("baseline-node"):
+        replay(out / name, calls=reads, sessions=3, **settings)
     if condition.startswith("delay-"):
         delay = condition.removeprefix("delay-").removesuffix("ms")
         rust(out / "forms", subset, 5, "--preload", preload, "--proc-tax-ms", delay)
         env["SPAWN_TAX_PROC_MS"] = delay
-        replay(out / "node", counting=True, calls=reads, sessions=2)
+        for name, settings in session_conditions("node"):
+            replay(out / name, counting=True, calls=reads, sessions=2, **settings)
     else:
         profile = str(Path(f"bench/profiles/{condition}.toml").resolve())
         rust(out / "forms", subset, 7, "--preload", preload, "--profile", profile)
-        replay(out / "node", profile=profile, preload=str(preload), calls=reads, sessions=3)
+        for name, settings in session_conditions("node"):
+            replay(out / name, profile=profile, preload=str(preload), calls=reads, sessions=3, **settings)
 else:
     sys.exit(f"Unknown matrix experiment: {kind}")

@@ -5,9 +5,10 @@ import { writeResults } from './output.mjs';
 import { runSessions } from './run.mjs';
 
 const spec = JSON.parse(await readFile(process.argv[2], 'utf8'));
-const { cwd, gitd, gits, out, sessions, concurrency, prepare, forms, calls } = spec;
+const { cwd, gitd, gits, out, sessions, concurrency, maxConnections, prepare, forms, calls } = spec;
 const env = { ...process.env, GIT_OPTIONAL_LOCKS: '0' };
-const comparisons = modes(gits, { allowUnverifiedPipe: process.platform === 'win32' });
+const comparisons = modes(gits, { allowUnverifiedPipe: process.platform === 'win32' })
+  .filter(mode => concurrency === 1 || ['C0', 'C2'].includes(mode.id));
 const git = args => runGit(args, { cwd, env, git: gits[0] });
 async function fixture(commands = []) {
   for (const args of commands) {
@@ -22,7 +23,7 @@ if (forms) {
     const mode = { ...comparisons.at(-1), subject: name };
     const helperEnv = { ...env };
     delete helperEnv.GITD_BENCH_MODE_LOG;
-    const samples = await withMode(mode, { gitd, env: helperEnv }, async run => {
+    const samples = await withMode(mode, { gitd, env: helperEnv, maxConnections }, async run => {
       const samples = [];
       for (let i = 0; i < sessions; i++) {
         await fixture(prepare);
@@ -49,10 +50,10 @@ if (forms) {
   const measured = comparisons.map(mode => ({ ...mode, prepare: () => fixture(prepare) }));
   let rounds;
   try {
-    rounds = await runSessions(measured, { argv: calls, cwd, gitd, env, sessions, concurrency,
+    rounds = await runSessions(measured, { argv: calls, cwd, gitd, env, sessions, concurrency, maxConnections,
       profile: spec.profile, preload: spec.preload });
   } finally {
     await fixture(spec.restore);
   }
-  await writeResults(out, { cwd, gitd, modes: comparisons, rounds, concurrency });
+  await writeResults(out, { cwd, gitd, modes: comparisons, rounds, concurrency, maxConnections });
 }
