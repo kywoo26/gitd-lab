@@ -363,6 +363,14 @@ jobs:
           export GITD_BENCH_GITC="$PWD/target/release/gitc"
           preload="$PWD/target/release/libspawn_tax.so"
           node_args=()
+          runs=31
+          sessions=3
+          if [ "$CONDITION" = p2 ]; then
+            # An expensive checkout can take seconds per warmed status.
+            # Keep every call and every concurrency level in the sensitivity run.
+            runs=11
+            sessions=1
+          fi
           case "$CONDITION" in
             p0)
               python3 bench/check-simulator.py .scratch/cargo out/checks
@@ -375,7 +383,7 @@ jobs:
               profile="bench/profiles/$CONDITION.toml"
               node_args+=(--profile "$profile" --preload "$preload")
               target/release/gitd-bench --repo .scratch/cargo --variants a0,b \
-                --out out/rust --profile "$profile" --preload "$preload"
+                --out out/rust --profile "$profile" --preload "$preload" --runs "$runs"
               cat out/rust/summary.md >> "$GITHUB_STEP_SUMMARY"
               ;;
           esac
@@ -393,7 +401,7 @@ jobs:
           for concurrency in 1 4 8; do
             out="out/node-$concurrency"
             node bench/node/replay.mjs --repo .scratch/cargo --calls bench/node/calls-agent-loop.json \
-              --gitd "$PWD/target/release/gitd" --git "$(command -v git)" --sessions 3 \
+              --gitd "$PWD/target/release/gitd" --git "$(command -v git)" --sessions "$sessions" \
               --concurrency "$concurrency" --out "$out" "${node_args[@]}"
             printf '\n### %s / concurrency %s\n\n' "$CONDITION" "$concurrency" >> "$GITHUB_STEP_SUMMARY"
             cat "$out/summary.md" >> "$GITHUB_STEP_SUMMARY"
