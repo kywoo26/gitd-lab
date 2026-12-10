@@ -45,10 +45,22 @@ impl Row {
     }
 }
 
+pub(crate) fn milliseconds(ns: u128) -> String {
+    // Round before inserting the decimal point, preserving the JSON's integer samples.
+    let (scale, digits) = if ns < 1_000_000 {
+        (1_000, 3)
+    } else {
+        (10_000, 2)
+    };
+    let rounded = (ns + scale / 2) / scale;
+    let power = 1_000_000 / scale;
+    format!("{}.{:0digits$}", rounded / power, rounded % power)
+}
+
 pub(crate) fn table(out: &mut impl Write, rows: &[Row]) -> io::Result<()> {
     writeln!(
         out,
-        "| operation | repeat n | first ns | median ns | p90 ns | max ns | sample |"
+        "| operation | repeat n | first ms | median ms | p90 ms | max ms | sample |"
     )?;
     writeln!(out, "|---|---:|---:|---:|---:|---:|---|")?;
     for row in rows {
@@ -57,10 +69,10 @@ pub(crate) fn table(out: &mut impl Write, rows: &[Row]) -> io::Result<()> {
             "| {} | {} | {} | {} | {} | {} | {} |",
             row.operation,
             row.rest.len(),
-            row.first,
-            row.median(),
-            row.p90(),
-            row.rest[row.rest.len() - 1],
+            milliseconds(row.first),
+            milliseconds(row.median()),
+            milliseconds(row.p90()),
+            milliseconds(row.rest[row.rest.len() - 1]),
             if row.small() { "small" } else { "" },
         )?;
     }

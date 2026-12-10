@@ -108,6 +108,7 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
         name: "bare".to_owned(),
     };
     let (refs, tracking) = for_each_ref::example();
+    let (objects, object_query) = for_each_ref::objects_example();
     [
         Form::RevParseHead,
         Form::Log(log),
@@ -115,6 +116,7 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
         Form::Log(log_template),
         Form::ConfigGet(config_get),
         Form::ForEachRef(refs),
+        Form::ForEachRef(objects),
         Form::SubmoduleStatus,
     ]
     .into_iter()
@@ -133,6 +135,7 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
             Form::Log(_) => &["log", "-n", "1", "--format=%H"],
             Form::CatFileSize(_) => &["cat-file", "-s", "HEAD:tracked.txt"],
             Form::ConfigGet(_) => &["config", "--get", "core.bare"],
+            Form::ForEachRef(refs) if refs.atoms.contains(&Atom::PeeledObjectName) => object_query,
             Form::SubmoduleStatus => &["submodule", "status"],
             Form::ForEachRef(_) => tracking,
         };
