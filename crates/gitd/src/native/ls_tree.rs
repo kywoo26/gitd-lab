@@ -8,7 +8,8 @@ use gix::object::Kind;
 use gix::objs::{TreeRefIter, tree::name_order};
 
 pub(super) fn answer(repo: &gix::Repository, cwd: &Path) -> Option<Vec<u8>> {
-    if repo.workdir()? != cwd {
+    // Git can emit earlier names before exceeding a configured tree depth.
+    if repo.workdir()? != cwd || repo.config_snapshot().string("core.maxTreeDepth").is_some() {
         return None;
     }
     super::commit_graph::load(repo).ok()?;

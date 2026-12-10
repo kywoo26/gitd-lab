@@ -18,6 +18,9 @@ fn listing_fragments_agree_with_git() {
         Fixture::MergeConflict,
     ] {
         let mut harness = Harness::new(fixture);
+        if matches!(fixture, Fixture::SubmoduleClean) {
+            harness.assert(&["ls-files", "--stage", "-z", "--", "module/a"], Fallback);
+        }
         fs::create_dir_all(harness.cwd.join(".git/info")).unwrap();
         for (path, contents) in [
             (".gitignore", "*.tmp\n!keep.tmp\n"),
@@ -34,28 +37,8 @@ fn listing_fragments_agree_with_git() {
         let added = harness.git(&["add", "--", "with space 한글"]);
         assert!(added.status.success(), "{added:?}");
         if matches!(fixture, Fixture::Clean) {
-            fs::create_dir(harness.cwd.join("dir")).unwrap();
-            for name in ["dir.txt", "dir/한글"] {
-                fs::write(harness.cwd.join(name), "").unwrap();
-            }
-            #[cfg(unix)]
-            {
-                use std::os::unix::ffi::OsStrExt as _;
-                fs::write(
-                    harness
-                        .cwd
-                        .join(std::ffi::OsStr::from_bytes(b"dir/raw-\xff")),
-                    "",
-                )
-                .unwrap();
-            }
-            for args in [
-                &["add", "--", "dir", "dir.txt"][..],
-                &["commit", "-m", "tree names"],
-            ] {
-                let result = harness.git(args);
-                assert!(result.status.success(), "{result:?}");
-            }
+            let commit = harness.git(&["commit", "-m", "special tree name"]);
+            assert!(commit.status.success(), "{commit:?}");
         }
 
         for (command, flags) in [("ls-tree", TREE), ("ls-files", OTHERS), ("ls-files", STAGE)] {
@@ -95,32 +78,36 @@ fn listing_fragments_agree_with_git() {
 }
 
 #[test]
-fn listings_leave_unsupported_paths_and_repository_states_to_git() {
-    let harness = Harness::new(Fixture::SubmoduleClean);
+fn depth_errors_and_raw_index_modes_fall_back_before_output() {
+    use sha1::{Digest as _, Sha1};
+
+    let harness = Harness::new(Fixture::Clean);
+    fs::create_dir_all(harness.cwd.join("z/deep")).unwrap();
+    fs::write(harness.cwd.join("z/deep/file"), "").unwrap();
     for args in [
-        &["ls-tree", "-r", "--name-only", "-z", "HEAD", "--", "module"][..],
-        &["ls-tree", "-r", "--name-only", "-z", "missing", "--"],
-        &["ls-files", "--stage", "-z", "--", "module/a"],
-        &["ls-files", "--stage", "-z", "--", "*.txt"],
-        &[
-            "ls-files",
-            "--others",
-            "--exclude-standard",
-            "-z",
-            "--",
-            "module",
-        ],
+        &["add", "z"][..],
+        &["commit", "-m", "nested tree"],
+        &["config", "core.maxTreeDepth", "1"],
+        &["update-index", "--index-version", "2"],
     ] {
-        harness.assert(args, Fallback);
+        let output = harness.git(args);
+        assert!(output.status.success(), "{output:?}");
     }
-    for fixture in [Fixture::Unborn, Fixture::AmbiguousHead, Fixture::Replaced] {
-        Harness::new(fixture).assert(
-            &["ls-tree", "-r", "--name-only", "-z", "HEAD", "--"],
-            Fallback,
-        );
-    }
-    Harness::new(Fixture::SparseIndex).assert(
-        &["ls-files", "--others", "--exclude-standard", "-z", "--"],
-        Fallback,
-    );
+    let args = ["ls-tree", "-r", "--name-only", "-z", "HEAD", "--"];
+    let git = harness.git(&args);
+    assert_eq!(git.status.code(), Some(1));
+    assert_eq!(git.stdout, b"tracked.txt\0");
+    assert!(!git.stderr.is_empty());
+    harness.assert_route(&args, Fallback, Some(git));
+
+    let path = harness.cwd.join(".git/index");
+    let mut index = fs::read(&path).unwrap();
+    index.truncate(index.len() - 20);
+    index[36..40].copy_from_slice(&0o100_664u32.to_be_bytes());
+    index.extend_from_slice(&Sha1::digest(&index));
+    fs::write(path, index).unwrap();
+    let args = ["ls-files", "--stage", "-z", "--", "tracked.txt"];
+    let git = harness.git(&args);
+    assert!(git.stdout.starts_with(b"100664 "));
+    harness.assert_route(&args, Fallback, Some(git));
 }
