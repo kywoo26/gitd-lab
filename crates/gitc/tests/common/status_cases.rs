@@ -67,10 +67,12 @@ pub(crate) fn side_branch(harness: &Harness) {
     git(harness, &["checkout", "-q", "main"]);
 }
 
-pub(crate) fn run(cases: &[Case]) {
+/// Runs the cases, with `prepare` run in every repository before its setup.
+pub(crate) fn run(cases: &[Case], prepare: fn(&Harness)) {
     for case in cases {
         let mut harness = Harness::new(case.fixture);
         case.name.clone_into(&mut harness.name);
+        prepare(&harness);
         (case.setup)(&harness);
         harness.cwd = harness.repo.path().join(case.cwd);
         harness.assert(case.args, case.expect);

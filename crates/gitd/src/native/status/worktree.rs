@@ -21,7 +21,8 @@ pub(super) enum Compare {
     /// converts to (`read-cache.c`, `ie_modified`).
     SizeFirst,
     /// As `git diff` does: by what the content converts to (`diff.c`,
-    /// `diff_filespec_check_stat_unmatch`).
+    /// `diff_filespec_check_stat_unmatch`), refusing a file whose line
+    /// endings it would warn about (`line_endings_kept`).
     Content,
 }
 
@@ -102,10 +103,46 @@ pub(super) fn compared(
             return None;
         }
     }
+    if matches!(compare, Compare::Content) {
+        // git reads a changed file only when its mode is the index's.
+        let read = seen.changed.iter().filter_map(|(path, mode, _, state)| {
+            let same_mode = *state == Worktree::Changed(*mode);
+            (same_mode && *mode != Mode::SYMLINK).then_some(path.as_bstr())
+        });
+        line_endings_kept(repo, index, read.collect())?;
+    }
     Some(Compared {
         changed: seen.changed,
         untracked: seen.untracked,
     })
+}
+
+/// `git diff` converts the changed files it reads and, unless
+/// `core.safecrlf` is off, warns on stderr about one whose line endings a
+/// checkout would not give back (`convert.c`,
+/// `check_global_conv_flags_eol`). gix makes the same check and fails on it
+/// when the setting is `true`, so `paths` are converted once more under
+/// that setting. `None` if git would warn about one of them.
+fn line_endings_kept(
+    repo: &gix::Repository,
+    index: &gix::index::State,
+    paths: Vec<&BStr>,
+) -> Option<()> {
+    if paths.is_empty() || repo.config_snapshot().boolean("core.safecrlf") == Some(false) {
+        return Some(());
+    }
+    let mut strict = repo.clone();
+    let mut config = strict.config_snapshot_mut();
+    config.set_raw_value("core.safecrlf", "true").ok()?;
+    config.commit().ok()?;
+    let workdir = strict.workdir()?.to_owned();
+    let (mut pipeline, _) = strict.filter_pipeline(None).ok()?;
+    for path in paths {
+        let path = gix::path::from_bstr(path).ok()?;
+        let file = std::fs::File::open(workdir.join(&path)).ok()?;
+        pipeline.convert_to_git(file, &path, index).ok()?;
+    }
+    Some(())
 }
 
 /// What gix reports for the work tree.

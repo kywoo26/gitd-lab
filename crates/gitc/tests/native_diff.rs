@@ -43,6 +43,15 @@ const FIXTURES: &[(Fixture, Expect)] = &[
     (Fixture::Reftable, Fallback),
 ];
 
+/// `git diff` warns about a changed file whose line endings a checkout
+/// would not give back, and what a checkout gives depends on
+/// `core.autocrlf`, which Git for Windows sets for the whole system. The
+/// tables say what happens without it; the cases about line endings set it
+/// themselves.
+fn without_system_line_endings(harness: &Harness) {
+    config(harness, "core.autocrlf", "false");
+}
+
 #[test]
 fn the_form_matches_git_in_every_fixture() {
     let spellings: &[&[&str]] = &[
@@ -83,6 +92,7 @@ fn the_form_matches_git_in_every_fixture() {
             continue;
         }
         let harness = Harness::new(fixture);
+        without_system_line_endings(&harness);
         for args in spellings {
             harness.assert(args, expect);
         }
@@ -264,5 +274,5 @@ const STATES: &[Case] = &[
 
 #[test]
 fn states_and_conditions_match_git() {
-    run(STATES);
+    run(STATES, without_system_line_endings);
 }
