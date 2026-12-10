@@ -43,8 +43,70 @@ fn letter(byte: u8) -> Option<u8> {
     }
 }
 
+/// `path` as seen from the directory `prefix`, both from the top of the
+/// work tree (`path.c`, `relative_path`): the directories they share are
+/// left out and a `../` leads out of each one of `prefix` that is left.
+/// The directory itself is `./`.
+pub(super) fn relative(path: &[u8], prefix: &[u8]) -> Vec<u8> {
+    let mut rest = path;
+    let mut left = prefix
+        .split(|&byte| byte == b'/')
+        .filter(|dir| !dir.is_empty());
+    let mut out = Vec::new();
+    for dir in left.by_ref() {
+        // A name is shared when it is a whole name of the path.
+        let shared = rest.strip_prefix(dir).and_then(|after| match after {
+            [] => Some(after),
+            [b'/', after @ ..] => Some(after),
+            _ => None,
+        });
+        let Some(after) = shared else {
+            out.extend_from_slice(b"../");
+            break;
+        };
+        rest = after;
+    }
+    for _ in left {
+        out.extend_from_slice(b"../");
+    }
+    out.extend_from_slice(rest);
+    if out.is_empty() {
+        out.extend_from_slice(b"./");
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn paths_as_seen_from_a_directory() {
+        // What `git status --porcelain=v2` prints from the directory.
+        let cases: &[(&str, &str, &str)] = &[
+            ("a.txt", "", "a.txt"),
+            ("a.txt", "dir/", "../a.txt"),
+            ("dir/c.txt", "dir/", "c.txt"),
+            ("dir/sub/d.txt", "dir/", "sub/d.txt"),
+            ("dir/c.txt", "dir/sub/", "../c.txt"),
+            ("a.txt", "dir/sub/", "../../a.txt"),
+            ("dirx/a", "dir/", "../dirx/a"),
+            ("di", "dir/", "../di"),
+            ("dir", "dir/", "./"),
+            ("dir/", "dir/", "./"),
+            ("dir/", "dir/sub/", "../"),
+            ("dir/sub", "dir/sub/", "./"),
+            ("dir/sub/", "dir/", "sub/"),
+            ("other/sub/d.txt", "dir/sub/", "../../other/sub/d.txt"),
+        ];
+        for &(path, prefix, expected) in cases {
+            let seen = relative(path.as_bytes(), prefix.as_bytes());
+            assert_eq!(
+                String::from_utf8(seen).unwrap(),
+                expected,
+                "{path} from {prefix}"
+            );
+        }
+    }
+
     use super::*;
 
     fn quoted(path: &[u8], quote_high: bool) -> Vec<u8> {

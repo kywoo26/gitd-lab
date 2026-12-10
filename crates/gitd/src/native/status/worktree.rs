@@ -82,6 +82,7 @@ pub(super) fn compared(
     } else {
         true
     };
+    // Whatever converts a file does so without a filter driver.
     let inert = super::rules::without_drivers(repo)?;
     let every_file = gix::dir::walk::EmissionMode::Matching;
     // Ignored names and empty directories are asked for to learn of

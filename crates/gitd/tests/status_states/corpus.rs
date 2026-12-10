@@ -76,6 +76,12 @@ pub(crate) const ATTRIBUTES: &[&str] = &[
     "*.txt ident",
     "*.txt working-tree-encoding=UTF-16",
     "*.txt crlf",
+    // A pattern in quotes, with and without something to undo in it.
+    "\"crlf.txt\" text",
+    "\"sp ace.txt\" -text",
+    "\"*.txt\" eol=crlf",
+    "\"a\\x2etxt\" text",
+    "\"a.txt text",
 ];
 pub(crate) const SETTINGS: &[(&str, &str)] = &[
     ("core.autocrlf", "true"),
@@ -100,7 +106,6 @@ pub(crate) const SETTINGS: &[(&str, &str)] = &[
     ("status.branch", "true"),
     ("status.short", "true"),
     ("status.aheadBehind", "false"),
-    ("filter.upper.clean", "tr a-z A-Z"),
     ("branch.main.remote", "."),
     ("branch.main.merge", "refs/heads/side"),
     (

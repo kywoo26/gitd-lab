@@ -11,15 +11,20 @@ use crate::native::quote;
 
 /// How paths and line ends are written.
 #[derive(Clone, Copy)]
-pub(super) struct Layout {
-    /// `-z`: NUL ends a line and paths are written as they are.
+pub(super) struct Layout<'a> {
+    /// `-z`: NUL ends a line and paths are written as they are, from the
+    /// top of the work tree.
     pub(super) nul: bool,
     /// `core.quotePath`.
     pub(super) quote_high: bool,
+    /// Without `-z` paths are written as seen from this directory: the
+    /// caller's, from the top of the work tree and with a `/` at its end,
+    /// or nothing for the top (`status.relativePaths`).
+    pub(super) prefix: &'a [u8],
 }
 
 /// The branch lines of `-b`, for a HEAD at `head`.
-pub(super) fn header(head: gix::ObjectId, branch: &Branch, layout: Layout, out: &mut Vec<u8>) {
+pub(super) fn header(head: gix::ObjectId, branch: &Branch, layout: Layout<'_>, out: &mut Vec<u8>) {
     let end = if layout.nul { '\0' } else { '\n' };
     // Writing to a `Vec` does not fail.
     let _ = write!(out, "# branch.oid {head}{end}# branch.head ");
@@ -40,7 +45,7 @@ pub(super) fn header(head: gix::ObjectId, branch: &Branch, layout: Layout, out: 
 }
 
 /// A line per changed path, then a line per untracked one.
-pub(super) fn body(changes: &Changes, layout: Layout, out: &mut Vec<u8>) {
+pub(super) fn body(changes: &Changes, layout: Layout<'_>, out: &mut Vec<u8>) {
     for (path, entry) in &changes.tracked {
         let _ = write!(
             out,
@@ -62,12 +67,13 @@ pub(super) fn body(changes: &Changes, layout: Layout, out: &mut Vec<u8>) {
     }
 }
 
-fn line(path: &BStr, layout: Layout, out: &mut Vec<u8>) {
+fn line(path: &BStr, layout: Layout<'_>, out: &mut Vec<u8>) {
     if layout.nul {
         out.extend_from_slice(path);
         out.push(0);
     } else {
-        quote::c_style(path, layout.quote_high, out);
+        let path = quote::relative(path, layout.prefix);
+        quote::c_style(&path, layout.quote_high, out);
         out.push(b'\n');
     }
 }
@@ -140,10 +146,12 @@ mod tests {
     const PLAIN: Layout = Layout {
         nul: false,
         quote_high: true,
+        prefix: b"",
     };
     const NUL: Layout = Layout {
         nul: true,
         quote_high: true,
+        prefix: b"dir/",
     };
 
     fn oid(digit: char) -> gix::ObjectId {

@@ -13,6 +13,7 @@
 mod branch;
 mod collect;
 mod distance;
+mod lines;
 mod rules;
 mod staged;
 mod submodule;
@@ -33,15 +34,15 @@ pub(super) fn answer(
     repo: &gix::Repository,
     request: &Request,
 ) -> Option<Vec<u8>> {
+    let config = repo.config_snapshot();
+    let cwd = Path::new(&request.cwd);
+    let prefix = prefix(repo, &config, cwd)?;
     let layout = v2::Layout {
         nul: status.nul,
-        quote_high: repo
-            .config_snapshot()
-            .boolean("core.quotePath")
-            .unwrap_or(true),
+        quote_high: config.boolean("core.quotePath").unwrap_or(true),
+        prefix: &prefix,
     };
-    let cwd = Path::new(&request.cwd);
-    let (head, changes) = listed(status, repo, cwd, refreshes(request)?)?;
+    let (head, changes) = listed(status, repo, refreshes(request)?)?;
     let mut out = Vec::new();
     if status.branch {
         let branch =
@@ -56,16 +57,15 @@ pub(super) fn answer(
     Some(out)
 }
 
-/// HEAD and what `status`, asked in `cwd`, lists as changed in `repo`.
+/// HEAD and what `status` lists as changed in `repo`.
 fn listed(
     status: &Status,
     repo: &gix::Repository,
-    cwd: &Path,
     refresh: bool,
 ) -> Option<(gix::ObjectId, collect::Changes)> {
     let config = repo.config_snapshot();
     let untracked = gix::trace::coarse!("gitd.status_checks")
-        .into_scope(|| supported(status, repo, &config, cwd))?;
+        .into_scope(|| supported(status, repo, &config))?;
     // git looks HEAD up in the commit graph, and says so if it cannot
     // load one.
     let (head, head_tree) = gix::trace::coarse!("gitd.head").into_scope(|| {
@@ -84,7 +84,7 @@ fn listed(
 /// What the `status` git runs inside the submodule `repo` lists, under
 /// the conditions of that form asked at the top of its work tree.
 fn inside(status: &Status, repo: &gix::Repository, refresh: bool) -> Option<collect::Changes> {
-    Some(listed(status, repo, repo.workdir()?, refresh)?.1)
+    Some(listed(status, repo, refresh)?.1)
 }
 
 /// The index against the work tree for `git diff`, asked by `request`.
@@ -108,11 +108,29 @@ const UNDER_WAY: [&str; 7] = [
 /// The values of a boolean setting the configuration rules let through.
 const BOOLEAN: [&str; 9] = ["", "true", "false", "yes", "no", "on", "off", "1", "0"];
 
+/// The directory paths are written from where they are not written from
+/// the top of the work tree: `cwd` from the top, with a `/` after every
+/// name, unless `status.relativePaths` is off (`wt-status.c`, `s->prefix`).
+/// `None` if `cwd` is not in the work tree by its names.
+fn prefix(
+    repo: &gix::Repository,
+    config: &gix::config::Snapshot<'_>,
+    cwd: &Path,
+) -> Option<Vec<u8>> {
+    let below = cwd.strip_prefix(repo.workdir()?).ok()?;
+    let mut prefix = Vec::new();
+    if config.boolean("status.relativePaths").unwrap_or(true) {
+        for name in below {
+            prefix.extend_from_slice(gix::path::os_str_into_bstr(name).ok()?);
+            prefix.push(b'/');
+        }
+    }
+    Some(prefix)
+}
+
 /// The untracked mode to use, or `None` under conditions that change what
 /// git prints in ways this module does not follow:
 ///
-/// - without `-z`, a directory below the top of the work tree: paths are
-///   then relative to it;
 /// - `status.showStash`: a line with the number of stashes;
 /// - a merge, rebase, cherry-pick, revert or bisect under way: git reads
 ///   its state, and names the upstream of a detached HEAD from it;
@@ -122,12 +140,9 @@ fn supported(
     status: &Status,
     repo: &gix::Repository,
     config: &gix::config::Snapshot<'_>,
-    cwd: &Path,
 ) -> Option<Untracked> {
-    let at_top = repo.workdir().is_some_and(|workdir| workdir == cwd);
     let under_way = |name: &&str| repo.git_dir().join(name).symlink_metadata().is_ok();
-    let refused = (!status.nul && !at_top)
-        || config.string("diff.orderFile").is_some()
+    let refused = config.string("diff.orderFile").is_some()
         || config.boolean("status.showStash").unwrap_or(false)
         || UNDER_WAY.iter().any(under_way);
     if refused || !worktree_supported(config) {
@@ -168,16 +183,27 @@ pub(super) fn worktree_supported(config: &gix::config::Snapshot<'_>) -> bool {
 /// (`builtin/commit.c`, `cmd_status`). `--no-optional-locks` sets
 /// `GIT_OPTIONAL_LOCKS` to 0 whatever it was. Without it git reads the
 /// variable as a boolean, true when unset, and dies of a value that is
-/// none: `None` for any but the plain spellings of one.
+/// none (`parse.c`, `git_parse_maybe_bool`): the words in any case,
+/// nothing for false, or a number, of which only plain digits are read
+/// here. `None` for anything else.
 fn refreshes(request: &Request) -> Option<bool> {
     if request.argv.iter().any(|arg| arg == "--no-optional-locks") {
         return Some(false);
     }
-    let value = request.env.as_ref()?.get("GIT_OPTIONAL_LOCKS");
-    match value.map(String::as_str) {
-        None | Some("1" | "true" | "yes" | "on") => Some(true),
-        Some("0" | "false" | "no" | "off") => Some(false),
-        Some(_) => None,
+    let Some(value) = request.env.as_ref()?.get("GIT_OPTIONAL_LOCKS") else {
+        return Some(true);
+    };
+    let digits = value.strip_prefix(['-', '+']).unwrap_or(value);
+    // A zero in front makes the number octal to git.
+    let top = if digits.starts_with('0') { b'7' } else { b'9' };
+    let number = !digits.is_empty()
+        && digits.len() <= 9
+        && digits.bytes().all(|d| (b'0'..=top).contains(&d));
+    match value.to_ascii_lowercase().as_str() {
+        "true" | "yes" | "on" => Some(true),
+        "" | "false" | "no" | "off" => Some(false),
+        _ if number => Some(digits.bytes().any(|digit| digit != b'0')),
+        _ => None,
     }
 }
 
@@ -195,11 +221,24 @@ mod tests {
             (&["status"], Some("0"), Some(false)),
             (&["status"], Some("false"), Some(false)),
             (&["status"], Some("no"), Some(false)),
-            // git reads these too, or dies of them.
-            (&["status"], Some(""), None),
+            (&["status"], Some("TRUE"), Some(true)),
+            (&["status"], Some("2"), Some(true)),
+            (&["status"], Some("-1"), Some(true)),
+            (&["status"], Some("010"), Some(true)),
+            (&["status"], Some(""), Some(false)),
+            (&["status"], Some("FALSE"), Some(false)),
+            (&["status"], Some("No"), Some(false)),
+            (&["status"], Some("OFF"), Some(false)),
+            (&["status"], Some("00"), Some(false)),
+            (&["status"], Some("-0"), Some(false)),
+            // git dies of these, or reads them in ways not followed here.
             (&["status"], Some("junk"), None),
-            (&["status"], Some("2"), None),
-            (&["status"], Some("TRUE"), None),
+            (&["status"], Some(" 1"), None),
+            (&["status"], Some("1k"), None),
+            (&["status"], Some("0x10"), None),
+            (&["status"], Some("08"), None),
+            (&["status"], Some("-"), None),
+            (&["status"], Some("9999999999"), None),
             // The switch replaces whatever the variable says.
             (&["--no-optional-locks", "status"], None, Some(false)),
             (&["--no-optional-locks", "status"], Some("1"), Some(false)),

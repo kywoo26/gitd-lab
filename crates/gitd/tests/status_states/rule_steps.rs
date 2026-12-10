@@ -26,6 +26,20 @@ pub(crate) fn rule_file(lab: &mut Lab, rng: &mut Rng) -> String {
     let path = lab.path(file);
     let _ = fs::create_dir_all(path.parent().unwrap());
     let _ = fs::remove_file(&path);
+    // Now and then a file at the size from which git reads none of it,
+    // or just below; sometimes one the index has and the work tree lost.
+    if rng.below(6) == 0 {
+        let size = (100 << 20) + rng.below(3) as u64 - 1;
+        lab.write(file, b"*.txt -text\nb.txt\n#");
+        let grown = fs::File::options().write(true).open(&path);
+        let _ = grown.and_then(|file| file.set_len(size));
+        let indexed = rng.below(4) == 0;
+        if indexed {
+            lab.git(&["add", "-f", file]);
+            let _ = fs::remove_file(&path);
+        }
+        return format!("{file}:{size}:{indexed}");
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::{PermissionsExt as _, symlink};
@@ -45,6 +59,51 @@ pub(crate) fn rule_file(lab: &mut Lab, rng: &mut Rng) -> String {
     #[cfg(not(unix))]
     drop(fs::create_dir(&path));
     format!("{file}:{what}")
+}
+
+/// A rule file in one of the shapes git and gix may read differently, or
+/// git with a warning, beside the common ones: a byte order mark, a
+/// carriage return that ends no line, mixed line ends, no line end at the
+/// end, a NUL, a line near a length that matters, an ASCII prefix read as
+/// a byte order mark, a whitespace-only pattern. In the work tree or,
+/// now and then, in the index alone.
+pub(crate) fn shape(lab: &mut Lab, rng: &mut Rng) -> String {
+    let file = rng.pick(RULE_FILES);
+    let ignore = file.ends_with(".gitignore");
+    let rules: [&[u8]; 2] = if ignore {
+        [b"*.txt", b"un*"]
+    } else {
+        [b"*.txt text eol=crlf", b"\"sp ace.txt\" -text"]
+    };
+    let [one, two] = rules;
+    let padded = |len: usize| [one, b" ", &[b'x'; 2100][..]].concat()[..len].to_vec();
+    let what = rng.below(16);
+    let content: Vec<u8> = match what {
+        0 => [b"\xef\xbb\xbf", one, b"\n", two, b"\n"].concat(),
+        1 => [one, b"\n", two, b"\r"].concat(),
+        2 => [one, b"\r", two, b"\n"].concat(),
+        3 => [one, b"\r\n", two, b"\n"].concat(),
+        4 => [one, b"\r\n", two, b"\r\n"].concat(),
+        5 => [one, b"\n", two].concat(),
+        6 => [one, b"\r\n", two].concat(),
+        7 => [one, b"\0\n", two, b"\n"].concat(),
+        8 => [one, b"\n\n# ", two, b"\n"].concat(),
+        9 => [b"+/v8", one, b"\r\n", two, b"\r\n"].concat(),
+        10 if ignore => b"\t\r\n".to_vec(),
+        10 => b"\" \" text eol=crlf\r\n".to_vec(),
+        _ => {
+            let len = [1023, 1024, 1025, 2046, 2047, 2048][rng.below(6)];
+            let end: &[u8] = [&b"\n"[..], b"\r\n", b"\r", b""][rng.below(4)];
+            [&padded(len)[..], end].concat()
+        }
+    };
+    lab.write(file, &content);
+    let indexed = rng.below(4) == 0;
+    if indexed {
+        lab.git(&["add", "-f", file]);
+        let _ = fs::remove_file(lab.path(file));
+    }
+    format!("{file}:{what}:{indexed}")
 }
 
 /// Attribute lines git reports, or skips with a warning. A long one last.
@@ -98,18 +157,39 @@ pub(crate) fn modules(lab: &mut Lab, rng: &mut Rng) -> String {
     which.to_string()
 }
 
-/// A filter attribute, a driver for it, or a driver nothing asks for.
+/// A filter attribute, a driver for it, a driver nothing asks for, or all
+/// it takes for git to run one: the attribute, its driver and a file to
+/// read. The driver leaves a mark when it runs (`Lab::filter`).
 pub(crate) fn driver(lab: &mut Lab, rng: &mut Rng) -> String {
-    let what = rng.below(4);
+    let what = rng.below(6);
+    let attribute = |lab: &Lab, file: &str, line: &[u8]| {
+        let mut content = fs::read(lab.path(file)).unwrap_or_default();
+        content.extend_from_slice(line);
+        lab.write(file, &content);
+    };
     match what {
         0 | 1 => {
             let file = rng.pick(&[".gitattributes", "dir/.gitattributes"]);
-            let mut content = fs::read(lab.path(file)).unwrap_or_default();
-            content.extend_from_slice(b"*.txt filter=missing\n");
-            lab.write(file, &content);
+            attribute(lab, file, b"*.txt filter=missing\n");
         }
-        2 => drop(lab.git(&["config", "filter.missing.clean", "cat"])),
-        _ => drop(lab.git(&["config", "filter.unused.clean", "cat"])),
+        2 => drop(lab.git(&["config", "filter.missing.clean", &lab.filter()])),
+        3 => {
+            let key = rng.pick(&["filter.unused.clean", "filter.upper.clean"]);
+            lab.git(&["config", key, &lab.filter()]);
+        }
+        _ => {
+            let key = rng.pick(&["clean", "process", "smudge"]);
+            lab.git(&["config", &format!("filter.run.{key}"), &lab.filter()]);
+            attribute(lab, ".gitattributes", b"* filter=run\n");
+            // Other bytes of the same length, or the same bytes again.
+            let path = rng.tracked();
+            if let Ok(mut content) = fs::read(lab.path(path)) {
+                if let (0, Some(first)) = (rng.below(2), content.first_mut()) {
+                    *first = first.wrapping_add(1);
+                }
+                lab.write(path, &content);
+            }
+        }
     }
     what.to_string()
 }
