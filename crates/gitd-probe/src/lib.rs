@@ -1,6 +1,7 @@
 pub mod ab;
 mod ab_repo;
 mod ab_report;
+mod ab_summary;
 mod ab_transport;
 pub mod calibrate;
 mod exe;

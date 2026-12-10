@@ -78,31 +78,3 @@ fn ab(
         client.as_deref(),
     )
 }
-
-fn ab(
-    mut args: impl Iterator<Item = std::ffi::OsString>,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let (mut repo, mut dir, mut out, mut daemon, mut client) = (None, None, None, None, None);
-    while let Some(arg) = args.next() {
-        let slot = match arg.to_str() {
-            Some("--repo") => &mut repo,
-            Some("--dir") => &mut dir,
-            Some("--out") => &mut out,
-            Some("--gitd") => &mut daemon,
-            Some("--gitc") => &mut client,
-            _ => return Err(io::Error::other("usage: gitd-probe ab --repo PATH [--dir PATH] [--out FILE] [--gitd PATH] [--gitc PATH]").into()),
-        };
-        *slot = Some(PathBuf::from(
-            args.next()
-                .ok_or(io::Error::other("missing path argument"))?,
-        ));
-    }
-    let repo = repo.ok_or(io::Error::other("ab requires --repo"))?;
-    gitd_probe::ab::run(
-        &repo,
-        &dir.unwrap_or_else(env::temp_dir),
-        &out.unwrap_or_else(|| "gitd-probe-ab.json".into()),
-        daemon.as_deref(),
-        client.as_deref(),
-    )
-}
