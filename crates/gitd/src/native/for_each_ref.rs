@@ -30,6 +30,20 @@ pub(super) fn answer(form: &ForEachRef, repo: &Repository) -> Option<Vec<u8>> {
     {
         return None;
     }
+    // Git can diagnose a damaged multi-pack index even for a loose object.
+    if repo
+        .config_snapshot()
+        .boolean("core.multiPackIndex")
+        .unwrap_or(true)
+        && [
+            "multi-pack-index",
+            "multi-pack-index.d/multi-pack-index-chain",
+        ]
+        .iter()
+        .any(|name| dir.join("objects/pack").join(name).exists())
+    {
+        return None;
+    }
     check_loose_refs(&dir.join("refs"), "refs")?;
     let platform = repo.references().ok()?;
     let mut refs = Refs::new();
