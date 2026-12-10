@@ -1,0 +1,191 @@
+//! A repository with a daemon of its own, for comparing what the daemon
+//! answers in-process with what git prints.
+
+#![expect(clippy::unwrap_used, reason = "test helpers fail by panicking")]
+
+use std::cell::OnceCell;
+use std::collections::BTreeMap;
+use std::ffi::{OsStr, OsString};
+use std::io::BufReader;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Output, Stdio};
+use std::time::{Duration, Instant};
+
+use gitd_proto::client::{self, Outcome};
+use gitd_proto::env;
+use gitd_proto::frame::Route;
+use gitd_proto::request::Request;
+use gitd_proto::socket;
+use testkit::{Fixture, Repo, assert_git_eq};
+
+/// What the daemon does with a call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Expect {
+    Native,
+    Fallback,
+}
+
+/// How long the daemons started here linger after their last request.
+const IDLE_MS: &str = "5000";
+
+/// A fixture with a socket of its own, so that its daemon is started by a
+/// `gitc` with this harness's environment. Every command runs in `cwd`
+/// with the fixture's environment and `env` on top.
+pub(crate) struct Harness {
+    pub(crate) name: String,
+    pub(crate) repo: Repo,
+    pub(crate) cwd: PathBuf,
+    /// Variables on top of the fixture's, for every command and so for
+    /// the daemon `gitc` starts.
+    pub(crate) env: Vec<(String, String)>,
+    socket: PathBuf,
+    _socket_dir: tempfile::TempDir,
+    daemon: OnceCell<Child>,
+}
+
+impl Drop for Harness {
+    fn drop(&mut self) {
+        if let Some(daemon) = self.daemon.get_mut() {
+            let _ = daemon.kill();
+            let _ = daemon.wait();
+        }
+    }
+}
+
+impl Harness {
+    pub(crate) fn new(fixture: Fixture) -> Self {
+        let socket_dir = tempfile::tempdir().unwrap();
+        // Tests run at once and may use the same fixture, so the pipe name
+        // takes the unique name of this harness's directory.
+        let socket = if cfg!(windows) {
+            let unique = socket_dir.path().file_name().unwrap().to_str().unwrap();
+            PathBuf::from(format!(r"\\.\pipe\gitc-native-{unique}"))
+        } else {
+            socket_dir.path().join("gitd.sock")
+        };
+        let repo = Repo::new(fixture).unwrap();
+        Self {
+            name: format!("{fixture:?}"),
+            cwd: repo.path().to_owned(),
+            repo,
+            env: Vec::new(),
+            socket,
+            _socket_dir: socket_dir,
+            daemon: OnceCell::new(),
+        }
+    }
+
+    /// `program` in `cwd` with this harness's environment and socket.
+    pub(crate) fn command(&self, program: impl AsRef<OsStr>) -> Command {
+        let mut command = self.repo.command(program);
+        command.current_dir(&self.cwd);
+        command.env("GITD_SOCKET", &self.socket);
+        command.env("GITD_IDLE_MS", IDLE_MS);
+        for (name, value) in &self.env {
+            command.env(name, value);
+        }
+        command
+    }
+
+    pub(crate) fn git(&self, args: &[&str]) -> Output {
+        let mut git = self.command("git");
+        git.arg("--no-pager").args(args).output().unwrap()
+    }
+
+    /// `gitc` as a caller would run it: no switches.
+    pub(crate) fn gitc(&self, args: &[&str]) -> Output {
+        let mut gitc = self.command(env!("CARGO_BIN_EXE_gitc"));
+        gitc.arg("--no-pager").args(args).output().unwrap()
+    }
+
+    /// The request this harness's caller sends.
+    pub(crate) fn request(&self, args: &[&str]) -> Request {
+        let all = std::iter::once("--no-pager").chain(args.iter().copied());
+        Request {
+            cwd: self.cwd.to_str().unwrap().to_owned(),
+            argv: all.map(str::to_owned).collect(),
+            env: env::compared(environment(&self.command("git"))),
+        }
+    }
+
+    /// git and `gitc` print the same, and the daemon, asked directly, gives
+    /// git's bytes in-process or hands the call back, as `expect` says.
+    pub(crate) fn assert(&self, args: &[&str], expect: Expect) {
+        let git = self.git(args);
+        assert_git_eq(&self.name, args, &git, &self.gitc(args));
+        let conn = self.connect();
+        let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+        let mut from_daemon = BufReader::new(&conn);
+        let request = self.request(args);
+        let outcome = client::exchange(
+            &mut &conn,
+            &mut from_daemon,
+            &request,
+            &mut stdout,
+            &mut stderr,
+        );
+        let outcome = outcome.unwrap();
+        let what = format!("{} git {args:?}", self.name);
+        match expect {
+            Expect::Native => {
+                let (code, route) = (0, Route::Native);
+                assert_eq!(outcome, Outcome::Exit { code, route }, "{what}");
+                let native = Output {
+                    status: git.status,
+                    stdout,
+                    stderr,
+                };
+                assert_git_eq(&self.name, args, &git, &native);
+            }
+            Expect::Fallback => assert_eq!(outcome, Outcome::Fallback, "{what}"),
+        }
+    }
+}
+
+impl Harness {
+    /// Connects to this harness's daemon. If `gitc` has not started one, as
+    /// for calls it keeps to itself, starts it with this harness's
+    /// environment.
+    pub(crate) fn connect(&self) -> socket::Conn {
+        if let Ok(conn) = socket::connect(&self.socket) {
+            return conn;
+        }
+        self.daemon.get_or_init(|| {
+            let mut daemon = self.command(gitd());
+            daemon.stdin(Stdio::null()).stdout(Stdio::null());
+            daemon.spawn().unwrap()
+        });
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            match socket::connect(&self.socket) {
+                Ok(conn) => return conn,
+                Err(error) => assert!(Instant::now() < deadline, "no daemon: {error}"),
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+}
+
+/// The environment `command` will run with.
+fn environment(command: &Command) -> Vec<(OsString, OsString)> {
+    let mut vars: BTreeMap<OsString, OsString> = std::env::vars_os().collect();
+    for (name, value) in command.get_envs() {
+        match value {
+            Some(value) => vars.insert(name.to_owned(), value.to_owned()),
+            None => vars.remove(name),
+        };
+    }
+    vars.into_iter().collect()
+}
+
+/// The `gitd` next to `gitc`; `cargo test --workspace` builds both.
+pub(crate) fn gitd() -> PathBuf {
+    let client = Path::new(env!("CARGO_BIN_EXE_gitc"));
+    let daemon = client.with_file_name(format!("gitd{}", std::env::consts::EXE_SUFFIX));
+    assert!(
+        daemon.exists(),
+        "{} is missing: build the gitd crate",
+        daemon.display()
+    );
+    daemon
+}

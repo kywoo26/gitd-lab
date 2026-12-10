@@ -1,0 +1,141 @@
+//! Answering requests in-process with gix, or handing them back.
+//!
+//! Every command module takes the same three steps:
+//!
+//! 1. arguments: the form `gitd_proto::form` parsed, the same table clients
+//!    consult before they connect;
+//! 2. repository: conditions under which gix reads what git would read;
+//! 3. output: the whole stdout, built in memory.
+//!
+//! Any doubt in any step is a fallback, and it is decided before a byte goes
+//! out. To add a command: a form in `gitd_proto::form`, a module here, and an
+//! arm in `answer`.
+
+pub(crate) mod config;
+mod environment;
+mod log;
+mod rev_parse;
+
+use std::path::Path;
+use std::sync::OnceLock;
+
+use gitd_proto::env::{self, Env};
+use gitd_proto::form::{self, Form};
+use gitd_proto::request::Request;
+
+/// What the daemon says to a request.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Answer {
+    /// The command's whole stdout. It wrote nothing to stderr and exited
+    /// with 0.
+    Native(Vec<u8>),
+    /// The caller runs the real git.
+    Fallback,
+}
+
+pub(crate) fn answer(request: &Request) -> Answer {
+    let stdout = same_environment(request)
+        .then(|| form::parse(&request.argv))
+        .flatten()
+        .and_then(|form| {
+            let repo = open(Path::new(&request.cwd))?;
+            match form {
+                Form::RevParseHead => rev_parse::answer(&repo),
+                Form::Log(log) => log::answer(&log, &repo),
+            }
+        });
+    stdout.map_or(Answer::Fallback, Answer::Native)
+}
+
+/// The daemon answers with its own environment, so the caller's has to be
+/// the same, and one under which gix reads what git reads.
+fn same_environment(request: &Request) -> bool {
+    static OWN: OnceLock<Option<Env>> = OnceLock::new();
+    let own = OWN.get_or_init(|| {
+        let own = env::compared(std::env::vars_os());
+        own.filter(environment::reproducible)
+    });
+    own.is_some() && request.env == *own
+}
+
+/// The repository `cwd` is in, if it is one whose refs and objects gix reads
+/// as git does: found the way git finds it, trusted (git refuses a
+/// repository of another owner unless `safe.directory` says otherwise), with
+/// a work tree (`safe.bareRepository` may refuse a bare one), SHA-1 objects,
+/// files refs (gix cannot read reftable), no alternates (git reports a
+/// missing one on stderr), and configuration git accepts (`config`).
+fn open(cwd: &Path) -> Option<gix::Repository> {
+    let repo = gix::discover(cwd).ok()?;
+    let config = repo.config_snapshot();
+    let files_refs = config
+        .string("extensions.refStorage")
+        .is_none_or(|format| format == "files");
+    let alternates = repo.common_dir().join("objects/info/alternates");
+    let supported = repo.git_dir_trust() == gix::sec::Trust::Full
+        && !repo.is_bare()
+        && repo.object_hash() == gix::hash::Kind::Sha1
+        && files_refs
+        && !alternates.exists()
+        && found_as_git_finds_it(cwd, repo.workdir()?)
+        && config::supported(config.plumbing());
+    supported.then_some(repo)
+}
+
+/// git stops at the first `.git` on the way up from `cwd` and dies there if
+/// it cannot use it; gix passes over one it cannot use. So no directory
+/// between `cwd` and the work tree gix found may have a `.git` of its own.
+/// A work tree that is not among the ancestors of `cwd`, as gix may report
+/// it, is not one to guess about.
+fn found_as_git_finds_it(cwd: &Path, workdir: &Path) -> bool {
+    for dir in cwd.ancestors() {
+        if dir == workdir {
+            return true;
+        }
+        if dir.join(".git").symlink_metadata().is_ok() {
+            return false;
+        }
+    }
+    false
+}
+
+/// The object id `HEAD` names, resolved as git resolves the revision
+/// `HEAD`: symbolic refs followed, a tag not peeled, the object not read.
+/// `None` if HEAD is unborn, or if git would warn that `HEAD` is ambiguous
+/// because one of the other names it tries for `HEAD` exists.
+fn head(repo: &gix::Repository) -> Option<gix::ObjectId> {
+    const ALSO_HEAD: [&str; 5] = [
+        "refs/HEAD",
+        "refs/tags/HEAD",
+        "refs/heads/HEAD",
+        "refs/remotes/HEAD",
+        "refs/remotes/HEAD/HEAD",
+    ];
+    for name in ALSO_HEAD {
+        if repo.try_find_reference(name).ok()?.is_some() {
+            return None;
+        }
+    }
+    let mut head = repo.find_reference("HEAD").ok()?;
+    head.follow_to_object().ok().map(gix::Id::detach)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_request_without_env_or_with_another_env_falls_back() {
+        let own = env::compared(std::env::vars_os());
+        let mut request = Request {
+            cwd: String::new(),
+            argv: Vec::new(),
+            env: None,
+        };
+        assert!(!same_environment(&request));
+        request.env = Some(Env::from([("TZ".into(), "Nowhere/Else".into())]));
+        assert!(!same_environment(&request));
+        request.env = own;
+        let reproducible = request.env.as_ref().is_some_and(environment::reproducible);
+        assert_eq!(same_environment(&request), reproducible);
+    }
+}
