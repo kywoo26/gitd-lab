@@ -22,6 +22,12 @@ pub enum Atom {
     RemoteRef,
 }
 
+impl Atom {
+    pub fn is_upstream(self) -> bool {
+        matches!(self, UpstreamShort | Track | RemoteName | RemoteRef)
+    }
+}
+
 const TRACKING: &str = "%(refname)%00%(upstream:short)%00%(objectname)%00%(upstream:track)%00%(upstream:remotename)%00%(upstream:remoteref)";
 
 const OBJECTS: &str = "%(refname)%00%(objectname)%00%(*objectname)";
@@ -66,11 +72,6 @@ pub(super) fn parse(args: &[String]) -> Option<ForEachRef> {
 }
 
 fn format(mut input: &str) -> Option<Vec<Atom>> {
-    match input {
-        TRACKING => return Some(TRACKING_ATOMS.to_vec()),
-        OBJECTS => return Some(OBJECT_ATOMS.to_vec()),
-        _ => {}
-    }
     let mut atoms = Vec::new();
     while !input.is_empty() {
         let (spelling, atom) = [
@@ -80,6 +81,12 @@ fn format(mut input: &str) -> Option<Vec<Atom>> {
             ("%(symref:short)", Atom::SymShort),
             ("%(HEAD)", Atom::Head),
             ("%00", Atom::Nul),
+            ("%(objectname)", ObjectName),
+            ("%(*objectname)", PeeledObjectName),
+            ("%(upstream:short)", UpstreamShort),
+            ("%(upstream:track)", Track),
+            ("%(upstream:remotename)", RemoteName),
+            ("%(upstream:remoteref)", RemoteRef),
         ]
         .into_iter()
         .find(|(spelling, _)| input.starts_with(spelling))?;
