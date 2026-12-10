@@ -1,7 +1,9 @@
 #[cfg(not(test))]
 use core::ffi::CStr;
 #[cfg(not(test))]
-use core::sync::atomic::{AtomicU64, Ordering};
+use core::sync::atomic::{AtomicU8, AtomicU64, Ordering};
+#[cfg(not(test))]
+use spawn_tax_wire::{ProcConfig, WriteScan};
 
 pub(crate) const DEFAULT_JITTER_PCT: u64 = 20;
 
@@ -31,6 +33,38 @@ static OPEN_DELAY_US: AtomicU64 = AtomicU64::new(0);
 static STAT_DELAY_US: AtomicU64 = AtomicU64::new(0);
 #[cfg(not(test))]
 static JITTER_PCT: AtomicU64 = AtomicU64::new(DEFAULT_JITTER_PCT);
+#[cfg(not(test))]
+static WRITE_SCAN: AtomicU8 = AtomicU8::new(WriteScan::OnClose as u8);
+#[cfg(not(test))]
+static STAT_US: AtomicU64 = AtomicU64::new(0);
+#[cfg(not(test))]
+static RENAME_US: AtomicU64 = AtomicU64::new(0);
+
+#[cfg(not(test))]
+pub(crate) fn set_proc_config(cfg: ProcConfig) {
+    WRITE_SCAN.store(cfg.write_scan as u8, Ordering::Release);
+    STAT_US.store(cfg.stat_us, Ordering::Release);
+    RENAME_US.store(cfg.rename_us, Ordering::Release);
+}
+
+#[cfg(not(test))]
+pub(crate) fn write_scan() -> WriteScan {
+    match WRITE_SCAN.load(Ordering::Acquire) {
+        1 => WriteScan::OnNextOpen,
+        2 => WriteScan::Off,
+        _ => WriteScan::OnClose,
+    }
+}
+
+#[cfg(not(test))]
+pub(crate) fn stat_us() -> u64 {
+    STAT_US.load(Ordering::Acquire)
+}
+
+#[cfg(not(test))]
+pub(crate) fn rename_us() -> u64 {
+    RENAME_US.load(Ordering::Acquire)
+}
 
 #[cfg(not(test))]
 pub(crate) struct StartupConfig {
