@@ -19,6 +19,7 @@ pub(super) fn staged(
     index: &gix::index::State,
     copies: bool,
 ) -> Option<BTreeMap<BString, Entry>> {
+    let _span = gix::trace::coarse!("gitd.head_index");
     let mut tracked = BTreeMap::new();
     let (mut added, mut deleted, mut refused) = (false, false, false);
     let side = |mode: Mode, id: &gix::hash::oid| Some((mode, id.to_owned()));

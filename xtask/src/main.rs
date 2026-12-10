@@ -1,11 +1,12 @@
-//! Repository checks. `cargo xtask check` is what CI runs; `cargo xtask quick`
-//! skips integration tests for feedback while editing.
+//! Repository checks. `cargo xtask check` runs the full suite; `cargo xtask quick`
+//! skips integration tests for feedback while editing. Windows CI runs the
+//! client and daemon tests in parallel with the rest of the workspace.
 
 use std::ffi::OsString;
 use std::io::{self, Write as _};
 use std::process::{Command, ExitCode};
 
-const USAGE: &str = "usage: cargo xtask <check|quick>";
+const USAGE: &str = "usage: cargo xtask <check [--windows-workspace]|quick>";
 
 type Step = (&'static str, &'static [&'static str]);
 
@@ -25,6 +26,24 @@ const CLIPPY: Step = (
 
 /// Everything, including integration tests that run real git.
 const CHECK_STEPS: &[Step] = &[FMT, CLIPPY, ("test", &["test", "--workspace", "--locked"])];
+
+/// CI runs the excluded packages in their own Windows jobs.
+const WINDOWS_WORKSPACE_STEPS: &[Step] = &[
+    FMT,
+    CLIPPY,
+    (
+        "test",
+        &[
+            "test",
+            "--workspace",
+            "--locked",
+            "--exclude",
+            "gitc",
+            "--exclude",
+            "gitd",
+        ],
+    ),
+];
 
 /// Unit tests only: no temp repositories, no child processes.
 const QUICK_STEPS: &[Step] = &[
@@ -58,6 +77,9 @@ fn run() -> io::Result<ExitCode> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     match args.as_slice() {
         [command] if command == "check" => run_steps("check", CHECK_STEPS),
+        [command, group] if command == "check" && group == "--windows-workspace" => {
+            run_steps("check --windows-workspace", WINDOWS_WORKSPACE_STEPS)
+        }
         [command] if command == "quick" => run_steps("quick", QUICK_STEPS),
         _ => Err(io::Error::other(USAGE)),
     }

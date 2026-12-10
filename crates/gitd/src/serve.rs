@@ -2,15 +2,15 @@
 //! transport both serve through `stream`.
 
 use std::io::{self, BufRead, Read, Write};
-use std::process::{Command, ExitStatus, Stdio};
+use std::process::ExitStatus;
 use std::sync::mpsc::{SyncSender, sync_channel};
 use std::thread;
 
 use gitd_proto::frame::{self, Route, Stream};
 use gitd_proto::request::{self, Request, RequestError};
 
-use crate::idle::Activity;
 use crate::native::{self, Answer};
+use crate::{git, idle::Activity};
 
 /// `GITD_RUN_GIT=1`: run the real git for requests the daemon does not
 /// answer in-process, instead of handing them back. Only for tests of the
@@ -21,8 +21,14 @@ const RUN_GIT_ENV: &str = "GITD_RUN_GIT";
 /// Answers requests from `input` and writes response frames to `out` until
 /// `input` ends between requests. A request that ends without its newline is
 /// not run: the caller was cut off.
-pub(crate) fn stream(input: impl BufRead, mut out: impl Write) -> io::Result<()> {
-    requests(input, None, |request| respond(request, &mut out))
+pub(crate) fn stream(
+    input: impl BufRead,
+    mut out: impl Write,
+    supports_native: bool,
+) -> io::Result<()> {
+    requests(input, None, |request| {
+        respond(request, &mut out, supports_native)
+    })
 }
 
 pub(crate) fn requests(
@@ -45,6 +51,7 @@ pub(crate) fn requests(
 pub(crate) fn respond(
     request: Result<Request, RequestError>,
     out: &mut impl Write,
+    supports_native: bool,
 ) -> io::Result<()> {
     let request = match request {
         Ok(request) => request,
@@ -56,6 +63,9 @@ pub(crate) fn respond(
             return frame::write_error(out, frame::ERROR_BAD_REQUEST, &why);
         }
     };
+    if !supports_native {
+        return frame::write_fallback(out);
+    }
     match native::answer(&request) {
         Answer::Native(reply) => {
             frame::write_data(out, Stream::Stdout, &reply.stdout)?;
@@ -71,22 +81,9 @@ pub(crate) fn respond(
 /// Runs the real git and streams its output back as frames. git's stdin is
 /// closed: requests carry no input.
 fn run_git(request: &Request, out: &mut impl Write) -> io::Result<()> {
-    let mut command = Command::new("git");
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt as _;
-
-        // A detached daemon would otherwise make Windows start a console
-        // host for every Git child. All three standard handles are redirected.
-        const DETACHED_PROCESS: u32 = 0x0000_0008;
-        command.creation_flags(DETACHED_PROCESS);
-    }
-    let spawned = command
+    let spawned = git::command()
         .args(&request.argv)
         .current_dir(&request.cwd)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
         .spawn();
     let mut child = match spawned {
         Ok(child) => child,
@@ -168,14 +165,14 @@ mod tests {
             env: Some(gitd_proto::env::Env::new()),
         };
         let mut out = Vec::new();
-        stream(request.to_line().as_bytes(), &mut out).unwrap();
+        stream(request.to_line().as_bytes(), &mut out, true).unwrap();
         assert_eq!(out, b"{\"fallback\":true}\n");
     }
 
     #[test]
     fn eof_between_requests_exits_cleanly() {
         let mut out = Vec::new();
-        stream(&b""[..], &mut out).unwrap();
+        stream(&b""[..], &mut out, true).unwrap();
         assert_eq!(out, b"");
     }
 
@@ -196,7 +193,7 @@ mod tests {
         for (input, expected_code, remaining) in cases {
             let mut cursor = input;
             let mut out = Vec::new();
-            stream(&mut cursor, &mut out).unwrap();
+            stream(&mut cursor, &mut out, false).unwrap();
             assert_eq!(
                 cursor, remaining,
                 "second line must remain unread after error"
@@ -218,6 +215,7 @@ mod tests {
         let err = stream(
             &b"{\"v\":2,\"cwd\":\"/\",\"argv\":[\"--version\"]}"[..],
             &mut out,
+            true,
         )
         .unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::UnexpectedEof);

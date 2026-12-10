@@ -8,6 +8,7 @@
 //! the real git. See `docs/DESIGN.md`.
 
 mod connection;
+mod git;
 mod idle;
 mod listener;
 mod native;
@@ -29,6 +30,17 @@ use gitd_proto::request::Request;
 #[cfg(unix)]
 use interprocess::local_socket::traits::Listener as _;
 
+/// Resolve the process-wide gix path caches before serving either transport.
+/// Unknown Git layouts may run Git (and MSYS path conversion) on first use.
+fn prepare_native() -> bool {
+    if !git::supports_native() {
+        return false;
+    }
+    let _ = gix::path::env::installation_config();
+    let _ = gix::path::env::system_prefix();
+    true
+}
+
 /// Serves until idle. Returns at once if another daemon already owns the socket.
 pub fn run() -> io::Result<()> {
     let path = gitd_proto::socket::path()?;
@@ -42,6 +54,7 @@ pub fn run() -> io::Result<()> {
     let Some(bound) = listener::open(&path)? else {
         return Ok(());
     };
+    let supports_native = prepare_native();
     let activity = Arc::new(idle::Activity::new());
     {
         let activity = Arc::clone(&activity);
@@ -53,11 +66,13 @@ pub fn run() -> io::Result<()> {
                 let activity = Arc::clone(&activity);
                 // A failed connection only ends that client.
                 #[cfg(unix)]
-                thread::spawn(move || connection::serve(&client, &activity));
+                thread::spawn(move || connection::serve(&client, &activity, supports_native));
                 #[cfg(windows)]
                 {
                     let runtime = runtime.handle().clone();
-                    thread::spawn(move || connection::serve(client, &activity, &runtime));
+                    thread::spawn(move || {
+                        connection::serve(client, &activity, supports_native, &runtime)
+                    });
                 }
             }
             Err(_) => thread::sleep(Duration::from_millis(10)),
@@ -68,7 +83,8 @@ pub fn run() -> io::Result<()> {
 /// Serves requests from stdin and writes response frames to stdout until
 /// stdin ends. Does not open a socket or run an idle timer.
 pub fn run_stdio() -> io::Result<()> {
-    serve::stream(io::stdin().lock(), io::stdout())
+    let supports_native = prepare_native();
+    serve::stream(io::stdin().lock(), io::stdout(), supports_native)
 }
 
 /// Answers `argv` in the current directory `count` times in this process,

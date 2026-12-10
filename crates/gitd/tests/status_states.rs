@@ -233,3 +233,64 @@ fn stale_stat_data_is_left_to_a_git_that_refreshes() {
     assert_eq!(lab.ask(plain), Some(refreshed));
     assert_eq!(lab.ask(DIFF), Some(lab.git(DIFF).stdout));
 }
+
+/// Git for Windows stores the target length for real links and the file
+/// length for plain checkouts of a symlink entry.
+#[cfg(windows)]
+#[test]
+fn settled_windows_links_are_answered_in_process() {
+    use std::fs::{self, File};
+    use std::time::{Duration, SystemTime};
+
+    let mut lab = Lab::new();
+    for symlinks in ["false", "true"] {
+        lab.fresh();
+        lab.ok(&["config", "core.symlinks", symlinks]);
+        let link = lab.path("link");
+        if symlinks == "true" {
+            match std::os::windows::fs::symlink_file("dir/sub/d.txt", &link) {
+                Err(error) if error.raw_os_error() == Some(1314) => return,
+                result => result.unwrap(),
+            }
+            lab.ok(&["add", "link"]);
+        } else {
+            lab.write("link", b"dir/sub/d.txt");
+            let blob = lab.git(&["hash-object", "-w", "link"]);
+            assert!(blob.status.success());
+            let oid = std::str::from_utf8(&blob.stdout).unwrap().trim();
+            lab.ok(&[
+                "update-index",
+                "--add",
+                "--cacheinfo",
+                &format!("120000,{oid},link"),
+            ]);
+        }
+        lab.commit("link");
+        lab.ok(&["update-index", "--refresh", "--force-write-index"]);
+
+        let index = File::options()
+            .write(true)
+            .open(lab.path(".git/index"))
+            .unwrap();
+        let modified = link.symlink_metadata().unwrap().modified().unwrap();
+        index
+            .set_modified(SystemTime::now() + Duration::from_secs(5))
+            .unwrap();
+        for cache in ["true", "false"] {
+            lab.ok(&["config", "core.fscache", cache]);
+            let (native, wrong) = compare(&mut lab, &format!("{symlinks}, fscache={cache}"));
+            assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+            assert_eq!(native, FORMS.len());
+        }
+        File::options()
+            .write(true)
+            .open(lab.path(".git/index"))
+            .unwrap()
+            .set_modified(modified)
+            .unwrap();
+        assert!(lab.ask(DIFF).is_none(), "racy link");
+
+        fs::remove_file(link).unwrap();
+        assert!(lab.ask(DIFF).is_none(), "missing link");
+    }
+}
