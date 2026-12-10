@@ -3,13 +3,14 @@ name: bench
 on:
   workflow_dispatch:
     inputs:
+      legacy:
+        type: boolean
+        description: Run the pre-M3 comparison suite
+        default: false
       simulator_only:
         type: boolean
         description: Run only the simulator conditions
         default: false
-  push:
-    branches: [main]
-    paths: ["crates/**", "bench/**", "clients/**"]
 
 permissions:
   contents: read
@@ -19,8 +20,12 @@ env:
   TARGET_REPO_SHA: 63f1979ed782bd3b910ea8c9488db8ff1d472b59
 
 jobs:
+  m3:
+    if: '!inputs.legacy && !inputs.simulator_only'
+    uses: ./.github/workflows/m3-matrix.yml
+
   bench:
-    if: inputs.simulator_only != true
+    if: inputs.legacy && !inputs.simulator_only
     strategy:
       fail-fast: false
       matrix:
@@ -173,7 +178,7 @@ jobs:
 
   # Node replay (C0, C0w, C1, C2): the same call sequence in one Node process.
   node-ubuntu:
-    if: inputs.simulator_only != true
+    if: inputs.legacy && !inputs.simulator_only
     name: node-ubuntu (${{ matrix.cond }})
     strategy:
       fail-fast: false
@@ -227,7 +232,7 @@ jobs:
           if-no-files-found: warn
 
   node-windows:
-    if: inputs.simulator_only != true
+    if: inputs.legacy && !inputs.simulator_only
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -324,7 +329,7 @@ jobs:
 
   node-summary:
     needs: [node-ubuntu, node-windows]
-    if: always() && inputs.simulator_only != true
+    if: always() && inputs.legacy && !inputs.simulator_only
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -349,6 +354,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   simulator:
+    if: inputs.legacy || inputs.simulator_only
     name: simulator (${{ matrix.condition }})
     runs-on: ubuntu-latest
     # P2 can rescan thousands of files in each cold session on a fresh checkout.

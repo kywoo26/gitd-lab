@@ -1981,8 +1981,10 @@ mod ls_files_extensions {
             let name = format!("{signature} left out");
             assert!(answered.contains(&name), "{name} is answered");
         }
-        // The cases that matter are ones where git says something.
-        for signature in ["REUC", "FSMN", "IEOT", "UNTR", "TREE"] {
+        // The cases that matter are ones where git says something. (It says
+        // nothing of a spoilt untracked cache, which it drops; where it
+        // crashes on one depends on the path the cache names.)
+        for signature in ["REUC", "FSMN", "IEOT", "TREE"] {
             let found = git_complained
                 .iter()
                 .any(|name| name.starts_with(signature));

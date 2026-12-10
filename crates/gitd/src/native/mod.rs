@@ -23,6 +23,7 @@ mod gitdir;
 mod log;
 mod ls_files;
 mod mailmap_files;
+mod pack_index;
 mod packed_refs;
 mod quote;
 mod rev_parse;
@@ -72,8 +73,11 @@ pub(crate) fn answer(request: &Request) -> Answer {
                 Form::CatFileSize(target) => cat_file::answer(&target, &repo),
                 Form::LsFilesStage(files) => ls_files::answer(&files, &repo, cwd),
                 Form::Show(target) => show::answer(&target, &repo, cwd),
-                Form::Status(status) => status::answer(&status, &repo, request),
-                Form::DiffNameStatus => diff::answer(&repo),
+                Form::Status(status) => {
+                    pack_index::check(&repo)?;
+                    status::answer(&status, &repo, request)
+                }
+                Form::DiffNameStatus => diff::answer(&repo, request),
                 Form::SubmoduleStatus => submodule_status::answer(&repo, Path::new(&request.cwd)),
                 Form::ConfigGet(key) => return config_get::answer(&key, &repo),
             };
@@ -130,12 +134,16 @@ const fn needs_work_tree(form: &Form) -> bool {
 /// Whether `cwd` is in a directory git takes for a repository itself
 /// before it looks further up (`setup.c`, `is_git_directory`): inside
 /// `.git` there is no work tree to git, and a command that needs one dies,
-/// while gix finds the work tree above. A directory with a `HEAD` and with
-/// `objects` or `commondir` counts, which is less than git asks of one.
+/// while gix finds the work tree above. A directory with a file `HEAD`
+/// and with directories `objects` and `refs`, or a `commondir` that says
+/// where those are, counts, which is less than git asks of one.
 fn in_git_directory(cwd: &Path, workdir: &Path) -> bool {
     let repository = |dir: &Path| {
-        let has = |name: &str| dir.join(name).symlink_metadata().is_ok();
-        has("HEAD") && (has("objects") || has("commondir"))
+        let is = |name: &str, dir_wanted: bool| {
+            let found = dir.join(name).metadata();
+            found.is_ok_and(|found| found.is_dir() == dir_wanted)
+        };
+        is("HEAD", false) && (is("objects", true) && is("refs", true) || is("commondir", false))
     };
     let below = cwd.ancestors().take_while(|dir| *dir != workdir);
     below.into_iter().any(repository)

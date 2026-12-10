@@ -113,18 +113,6 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
     let files = LsFiles {
         paths: vec!["tracked.txt".to_owned()],
     };
-    let status = Status {
-        format: Format::V2,
-        branch: true,
-        nul: false,
-        untracked: None,
-    };
-    let status_v1 = Status {
-        format: Format::V1,
-        branch: false,
-        nul: true,
-        untracked: Some(Untracked::All),
-    };
     let log_template = Log {
         max_count: 1,
         ending: Ending::Terminator,
@@ -162,8 +150,6 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
         Form::LsFilesStage(files),
         Form::Show(size),
         Form::Log(log_template),
-        Form::Status(status),
-        Form::Status(status_v1),
         Form::DiffNameStatus,
         Form::ConfigGet(config_get),
         Form::ForEachRef(refs),
@@ -171,6 +157,7 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
         Form::SubmoduleStatus,
     ]
     .into_iter()
+    .chain(status_examples())
     .map(|form| {
         let argv: &'static [&'static str] = match &form {
             Form::RevParseHead => &["rev-parse", "HEAD"],
@@ -187,8 +174,7 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
             Form::CatFileSize(_) => &["cat-file", "-s", "HEAD:tracked.txt"],
             Form::LsFilesStage(_) => &["ls-files", "--stage", "--", "tracked.txt"],
             Form::Show(_) => &["show", "--textconv", "HEAD:tracked.txt"],
-            Form::Status(status) if status.format == Format::V1 => &["status", "-z", "-uall"],
-            Form::Status(_) => &["status", "--porcelain=v2", "-b"],
+            Form::Status(status) => status_example_args(status),
             Form::DiffNameStatus => &["diff", "--name-status", "-z", "--diff-filter=ADMR", "--"],
             Form::ConfigGet(_) => &["config", "--get", "core.bare"],
             Form::ForEachRef(refs) if refs.atoms.contains(&Atom::PeeledObjectName) => object_query,
@@ -198,6 +184,50 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
         (form, argv)
     })
     .collect()
+}
+
+fn status_examples() -> [Form; 4] {
+    let status = Status {
+        format: Format::V2,
+        branch: true,
+        nul: false,
+        untracked: None,
+    };
+    let status_v1 = Status {
+        format: Format::V1,
+        branch: false,
+        nul: true,
+        untracked: Some(Untracked::All),
+    };
+    [
+        Form::Status(Status {
+            nul: true,
+            untracked: Some(Untracked::All),
+            ..status.clone()
+        }),
+        Form::Status(status),
+        Form::Status(Status {
+            untracked: None,
+            ..status_v1.clone()
+        }),
+        Form::Status(status_v1),
+    ]
+}
+
+fn status_example_args(status: &Status) -> &'static [&'static str] {
+    match status {
+        _ if status.format == Format::V1 && status.untracked.is_none() => &["status", "-z"],
+        _ if status.format == Format::V1 => &["status", "-z", "-uall"],
+        _ if status.nul => &[
+            "--no-optional-locks",
+            "status",
+            "--untracked-files=all",
+            "--branch",
+            "--porcelain=2",
+            "-z",
+        ],
+        _ => &["status", "--porcelain=v2", "-b"],
+    }
 }
 
 #[cfg(test)]

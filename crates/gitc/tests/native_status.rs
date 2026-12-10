@@ -5,9 +5,13 @@
 
 #![expect(clippy::unwrap_used, reason = "test helpers fail by panicking")]
 
+#[path = "common/status_around.rs"]
+mod around;
 #[path = "common/status_cases.rs"]
 mod cases;
 mod common;
+#[path = "common/status_rule_shapes.rs"]
+mod rule_shapes;
 #[path = "common/status_rules.rs"]
 mod rules;
 
@@ -39,8 +43,8 @@ const FIXTURES: &[(Fixture, Expect)] = &[
     (Fixture::Renamed, Fallback),
     (Fixture::Unborn, Fallback),
     (Fixture::MergeConflict, Fallback),
-    (Fixture::SubmoduleClean, Fallback),
-    (Fixture::SubmoduleModified, Fallback),
+    (Fixture::SubmoduleClean, Native),
+    (Fixture::SubmoduleModified, Native),
     (Fixture::SparseIndex, Fallback),
     (Fixture::Reftable, Fallback),
     (Fixture::AmbiguousHead, Fallback),
@@ -89,14 +93,57 @@ fn forms_match_git_in_every_fixture() {
     }
 }
 
+/// Changes above, beside and below a directory three levels down, and a
+/// file that is deleted and has that directory's name... beside it.
+fn below(harness: &Harness) {
+    write(harness, "dir/deep/er/new.txt", "new\n");
+    write(harness, "dir/deep/beside.txt", "new\n");
+    write(harness, "dir/new.txt", "new\n");
+    write(harness, "dirx/new.txt", "new\n");
+    write(harness, "top new.txt", "new\n");
+    write(harness, "tracked.txt", "changed\n");
+}
+
 const STATES: &[Case] = &[
     // Paths are relative to the caller's directory unless `-z` is given.
     Case {
         cwd: "dir",
+        ..case("subdirectory", below, Native)
+    },
+    // Windows has no file names with a quote in them.
+    #[cfg(unix)]
+    Case {
+        fixture: Fixture::SpecialPaths,
+        cwd: "dir",
+        ..case("subdirectory, names git quotes", below, Native)
+    },
+    Case {
+        cwd: "dir/deep/er",
+        ..case("three directories down", below, Native)
+    },
+    Case {
+        cwd: "dir",
         ..case(
-            "subdirectory",
-            |h| write(h, "dir/new.txt", "new\n"),
-            Fallback,
+            "subdirectory, status.relativePaths off",
+            |h| {
+                below(h);
+                config(h, "status.relativePaths", "false");
+            },
+            Native,
+        )
+    },
+    // Names that make a directory look like a repository's own are not
+    // enough to be one.
+    Case {
+        cwd: "dir",
+        args: DESKTOP,
+        ..case(
+            "subdirectory with files named HEAD and objects",
+            |h| {
+                write(h, "dir/HEAD", "ordinary\n");
+                write(h, "dir/objects", "ordinary\n");
+            },
+            Native,
         )
     },
     Case {

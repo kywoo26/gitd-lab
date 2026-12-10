@@ -7,8 +7,9 @@
 //! settings. Then every status form and the diff form are sent to
 //! `gitd --stdio`. A fallback
 //! is always right; an in-process answer must be git's stdout to the
-//! byte, with nothing on stderr and exit code 0. A case that differs is
-//! reported with its seed and steps.
+//! byte, with nothing on stderr and exit code 0. Either way the daemon
+//! must not have run the filter a step may have configured. A case that
+//! differs is reported with its seed and steps.
 
 #![expect(clippy::unwrap_used, reason = "test helpers fail by panicking")]
 
@@ -22,6 +23,8 @@ mod lab;
 mod rule_steps;
 #[path = "status_states/steps.rs"]
 mod steps;
+#[path = "status_states/submodule_init.rs"]
+mod submodule_init;
 
 use std::time::Instant;
 
@@ -61,7 +64,16 @@ fn cases() -> u64 {
 fn compare(lab: &mut Lab, what: &str) -> (usize, Vec<String>) {
     let (mut native, mut wrong) = (0, Vec::new());
     for argv in FORMS {
-        let Some(stdout) = lab.ask(argv) else {
+        lab.filter_ran();
+        let answer = lab.ask(argv);
+        // The daemon starts no program, whether it answers or not.
+        if lab.filter_ran() {
+            wrong.push(format!(
+                "{what}\n  git {}: the daemon ran a filter",
+                argv.join(" ")
+            ));
+        }
+        let Some(stdout) = answer else {
             continue;
         };
         native += 1;
@@ -85,6 +97,9 @@ fn compare(lab: &mut Lab, what: &str) -> (usize, Vec<String>) {
 fn case(lab: &mut Lab, seed: u64) -> (usize, usize, Vec<String>) {
     let mut rng = Rng::new(seed);
     lab.fresh();
+    if seed.is_multiple_of(4) {
+        lab.wrap_in_superproject();
+    }
     let count = rng.below(8);
     let mut done: Vec<String> = Vec::new();
     let (mut asked, mut native, mut wrong) = (0, 0, Vec::new());
@@ -105,6 +120,25 @@ fn case(lab: &mut Lab, seed: u64) -> (usize, usize, Vec<String>) {
         wrong.extend(differed);
     }
     (asked, native, wrong)
+}
+
+/// The mark is how a run of the daemon's is told from none: git, which
+/// does run the filter, must leave it.
+#[test]
+fn a_filter_leaves_its_mark_when_git_runs_it() {
+    let mut lab = Lab::new();
+    lab.fresh();
+    assert!(!lab.filter_ran());
+    lab.ok(&["config", "filter.run.clean", &lab.filter()]);
+    lab.write(".gitattributes", b"* filter=run\n");
+    lab.write("a.txt", b"ALPHA\n");
+    for argv in FORMS {
+        assert_eq!(lab.ask(argv), None, "{argv:?}");
+        assert!(!lab.filter_ran(), "the daemon ran the filter for {argv:?}");
+        let git = lab.git_asked(argv);
+        assert_eq!(git.status.code(), Some(0), "{git:?}");
+        assert!(lab.filter_ran(), "git ran no filter for {argv:?}");
+    }
 }
 
 #[test]
@@ -230,4 +264,65 @@ fn stale_stat_data_is_left_to_a_git_that_refreshes() {
     let refreshed = lab.git(plain).stdout;
     assert_eq!(lab.ask(plain), Some(refreshed));
     assert_eq!(lab.ask(DIFF), Some(lab.git(DIFF).stdout));
+}
+
+/// Git for Windows stores the target length for real links and the file
+/// length for plain checkouts of a symlink entry.
+#[cfg(windows)]
+#[test]
+fn settled_windows_links_are_answered_in_process() {
+    use std::fs::{self, File};
+    use std::time::{Duration, SystemTime};
+
+    let mut lab = Lab::new();
+    for symlinks in ["false", "true"] {
+        lab.fresh();
+        lab.ok(&["config", "core.symlinks", symlinks]);
+        let link = lab.path("link");
+        if symlinks == "true" {
+            match std::os::windows::fs::symlink_file("dir/sub/d.txt", &link) {
+                Err(error) if error.raw_os_error() == Some(1314) => return,
+                result => result.unwrap(),
+            }
+            lab.ok(&["add", "link"]);
+        } else {
+            lab.write("link", b"dir/sub/d.txt");
+            let blob = lab.git(&["hash-object", "-w", "link"]);
+            assert!(blob.status.success());
+            let oid = std::str::from_utf8(&blob.stdout).unwrap().trim();
+            lab.ok(&[
+                "update-index",
+                "--add",
+                "--cacheinfo",
+                &format!("120000,{oid},link"),
+            ]);
+        }
+        lab.commit("link");
+        lab.ok(&["update-index", "--refresh", "--force-write-index"]);
+
+        let index = File::options()
+            .write(true)
+            .open(lab.path(".git/index"))
+            .unwrap();
+        let modified = link.symlink_metadata().unwrap().modified().unwrap();
+        index
+            .set_modified(SystemTime::now() + Duration::from_secs(5))
+            .unwrap();
+        for cache in ["true", "false"] {
+            lab.ok(&["config", "core.fscache", cache]);
+            let (native, wrong) = compare(&mut lab, &format!("{symlinks}, fscache={cache}"));
+            assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+            assert_eq!(native, FORMS.len());
+        }
+        File::options()
+            .write(true)
+            .open(lab.path(".git/index"))
+            .unwrap()
+            .set_modified(modified)
+            .unwrap();
+        assert!(lab.ask(DIFF).is_none(), "racy link");
+
+        fs::remove_file(link).unwrap();
+        assert!(lab.ask(DIFF).is_none(), "missing link");
+    }
 }

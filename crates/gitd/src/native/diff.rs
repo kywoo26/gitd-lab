@@ -10,11 +10,14 @@
 /// Between the index and the work tree a file is modified (`M`), deleted
 /// (`D`) or of another type (`T`), which the filter drops. Nothing is added
 /// or renamed there: that takes an intent-to-add entry, which is git's.
-pub(super) fn answer(repo: &gix::Repository) -> Option<Vec<u8>> {
+pub(super) fn answer(
+    repo: &gix::Repository,
+    request: &gitd_proto::request::Request,
+) -> Option<Vec<u8>> {
     let config = repo.config_snapshot();
     supported(&config).then_some(())?;
     let mut out = Vec::new();
-    for (path, letter) in super::status::unstaged(repo)? {
+    for (path, letter) in super::status::unstaged(repo, request)? {
         if matches!(letter, b'M' | b'D') {
             out.extend_from_slice(&[letter, 0]);
             out.extend_from_slice(&path);

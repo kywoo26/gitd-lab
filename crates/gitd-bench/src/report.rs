@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::fs;
 
@@ -8,6 +9,9 @@ use crate::{Args, Result};
 #[derive(Serialize)]
 pub(crate) struct Sample {
     pub seconds: f64,
+    pub pid: u32,
+    pub started_ms: u128,
+    pub route: Option<&'static str>,
     pub matches_a0: bool,
 }
 
@@ -22,6 +26,7 @@ pub(crate) struct Cell<'a> {
     pub repeat_median_ms: Option<f64>,
     pub repeat_p90_ms: Option<f64>,
     pub proc_count: u32,
+    pub proc_images: BTreeMap<String, u32>,
     pub proc_count_source: &'static str,
     pub route: Option<&'static str>,
     pub runs: Vec<Sample>,
@@ -39,6 +44,7 @@ impl<'a> Cell<'a> {
             repeat_median_ms: None,
             repeat_p90_ms: None,
             proc_count: 0,
+            proc_images: BTreeMap::new(),
             proc_count_source: "",
             route: None,
         }
@@ -122,6 +128,7 @@ mod tests {
             repeat_median_ms: Some(2.0),
             repeat_p90_ms: Some(3.0),
             proc_count: 1,
+            proc_images: BTreeMap::new(),
             proc_count_source: "audit_4688",
             route: Some("daemon"),
             runs: vec![],

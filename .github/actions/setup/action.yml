@@ -1,30 +1,44 @@
 name: setup
 description: Check out the pinned target repository, build the workspace, and on Windows locate git and probe protection state.
 inputs:
+  target-repo:
+    description: Upstream repository to check out.
+    default: rust-lang/cargo
   target-sha:
     description: Commit of rust-lang/cargo to check out.
     required: true
   checkout-status:
     description: Record the Linux status-only comparison before settling the index.
     default: 'false'
+  build-workspace:
+    description: Build the release workspace before settling the checkout.
+    default: 'true'
 runs:
   using: composite
   steps:
       - name: Check out the target repository (read-only)
         uses: actions/checkout@v7
         with:
-          repository: rust-lang/cargo
+          repository: ${{ inputs.target-repo }}
           ref: ${{ inputs.target-sha }}
           path: .scratch/cargo
+          # Native log and for-each-ref require a complete history.
           fetch-depth: 0
           persist-credentials: false
       - name: Block pushes to the target clone
         shell: bash
         run: git -C .scratch/cargo remote set-url --push origin DISABLED_no_push
+      - name: Populate the pinned Rust submodules
+        if: inputs.target-repo == 'rust-lang/rust'
+        shell: bash
+        run: |
+          git -C .scratch/cargo submodule update --init --depth 1 --jobs 8
+          git -C .scratch/cargo submodule foreach 'git remote set-url --push origin DISABLED_no_push'
       - run: rustup toolchain install
         shell: bash
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release --workspace
+        if: inputs.build-workspace == 'true'
         shell: bash
       - name: Status immediately after checkout
         if: inputs.checkout-status == 'true'

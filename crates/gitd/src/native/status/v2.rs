@@ -2,7 +2,8 @@
 
 use std::io::Write as _;
 
-use gix::bstr::BStr;
+use gix::bstr::{BStr, ByteSlice as _};
+use gix::index::entry::Mode;
 
 use super::branch::Branch;
 use super::collect::{Changes, Entry, Side, Worktree, change};
@@ -10,15 +11,20 @@ use crate::native::quote;
 
 /// How paths and line ends are written.
 #[derive(Clone, Copy)]
-pub(super) struct Layout {
-    /// `-z`: NUL ends a line and paths are written as they are.
+pub(super) struct Layout<'a> {
+    /// `-z`: NUL ends a line and paths are written as they are, from the
+    /// top of the work tree.
     pub(super) nul: bool,
     /// `core.quotePath`.
     pub(super) quote_high: bool,
+    /// Without `-z` paths are written as seen from this directory: the
+    /// caller's, from the top of the work tree and with a `/` at its end,
+    /// or nothing for the top (`status.relativePaths`).
+    pub(super) prefix: &'a [u8],
 }
 
 /// The branch lines of `-b`, for a HEAD at `head`.
-pub(super) fn header(head: gix::ObjectId, branch: &Branch, layout: Layout, out: &mut Vec<u8>) {
+pub(super) fn header(head: gix::ObjectId, branch: &Branch, layout: Layout<'_>, out: &mut Vec<u8>) {
     let end = if layout.nul { '\0' } else { '\n' };
     // Writing to a `Vec` does not fail.
     let _ = write!(out, "# branch.oid {head}{end}# branch.head ");
@@ -39,13 +45,14 @@ pub(super) fn header(head: gix::ObjectId, branch: &Branch, layout: Layout, out: 
 }
 
 /// A line per changed path, then a line per untracked one.
-pub(super) fn body(changes: &Changes, layout: Layout, out: &mut Vec<u8>) {
+pub(super) fn body(changes: &Changes, layout: Layout<'_>, out: &mut Vec<u8>) {
     for (path, entry) in &changes.tracked {
         let _ = write!(
             out,
-            "1 {}{} N... {:06o} {:06o} {:06o} {} {} ",
+            "1 {}{} {} {:06o} {:06o} {:06o} {} {} ",
             staged(entry) as char,
             unstaged(entry) as char,
+            submodule(entry).as_bstr(),
             mode(entry.head),
             mode(entry.index),
             worktree_mode(entry),
@@ -60,12 +67,13 @@ pub(super) fn body(changes: &Changes, layout: Layout, out: &mut Vec<u8>) {
     }
 }
 
-fn line(path: &BStr, layout: Layout, out: &mut Vec<u8>) {
+fn line(path: &BStr, layout: Layout<'_>, out: &mut Vec<u8>) {
     if layout.nul {
         out.extend_from_slice(path);
         out.push(0);
     } else {
-        quote::c_style(path, layout.quote_high, out);
+        let path = quote::relative(path, layout.prefix);
+        quote::c_style(&path, layout.quote_high, out);
         out.push(b'\n');
     }
 }
@@ -95,8 +103,27 @@ pub(super) fn unstaged(entry: &Entry) -> u8 {
         (Worktree::Unchanged, _) => b'.',
         (Worktree::Deleted, _) => b'D',
         (Worktree::Changed(now), Some((index, _))) => change(index, now),
-        (Worktree::Changed(_), None) => b'M',
+        (Worktree::Changed(_) | Worktree::Submodule(_), _) => b'M',
     }
+}
+
+/// The submodule field (`wt_porcelain_v2_submodule_state`): `N...` for a
+/// path that is none on any side, else `S` and a letter each for another
+/// commit, changed tracked files and untracked files.
+pub(super) fn submodule(entry: &Entry) -> [u8; 4] {
+    let link = |side: Side| side.is_some_and(|(mode, _)| mode == Mode::COMMIT);
+    let dirty = match entry.worktree {
+        Worktree::Submodule(dirty) => dirty,
+        _ if link(entry.head) || link(entry.index) => super::submodule::Dirty::default(),
+        _ => return *b"N...",
+    };
+    let letter = |set: bool, letter: u8| if set { letter } else { b'.' };
+    [
+        b'S',
+        letter(dirty.new_commits, b'C'),
+        letter(dirty.modified, b'M'),
+        letter(dirty.untracked, b'U'),
+    ]
 }
 
 /// git fills the work tree's mode with the index's where it did not look.
@@ -105,6 +132,7 @@ fn worktree_mode(entry: &Entry) -> u32 {
         Worktree::Unchanged => mode(entry.index),
         Worktree::Deleted => 0,
         Worktree::Changed(mode) => mode.bits(),
+        Worktree::Submodule(_) => Mode::COMMIT.bits(),
     }
 }
 
@@ -118,10 +146,12 @@ mod tests {
     const PLAIN: Layout = Layout {
         nul: false,
         quote_high: true,
+        prefix: b"",
     };
     const NUL: Layout = Layout {
         nul: true,
         quote_high: true,
+        prefix: b"dir/",
     };
 
     fn oid(digit: char) -> gix::ObjectId {
