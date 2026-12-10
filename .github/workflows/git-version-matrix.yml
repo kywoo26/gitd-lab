@@ -45,15 +45,17 @@ jobs:
           curl --fail --location --retry 3 "https://www.kernel.org/pub/software/scm/git/$archive" -o "$root/$archive"
           printf '%s  %s\n' "$sha" "$root/$archive" | sha256sum --check
           tar -xf "$root/$archive" -C "$root"
-          # Use the runner's zlib with headers extracted locally if needed.
+          # Keep the zlib build dependency in the job directory when headers are missing.
+          zlib=()
           if ! printf '#include <zlib.h>\n' | cc -E -x c - >/dev/null 2>&1; then
             (cd "$root" && apt-get download zlib1g-dev && dpkg-deb -x zlib1g-dev_*.deb zlib)
-            export CPPFLAGS="-I$root/zlib/usr/include -I$root/zlib/usr/include/$(cc -dumpmachine)"
-            export LDFLAGS="-L$root/zlib/usr/lib/$(cc -dumpmachine)"
+            multiarch=$(cc -dumpmachine)
+            zlib=("CPPFLAGS=-I$root/zlib/usr/include -I$root/zlib/usr/include/$multiarch"
+                  "LDFLAGS=-L$root/zlib/usr/lib/$multiarch")
           fi
           # Git 2.44 predates the C23 unreachable macro. Build with C11.
           make -C "$root/git-$MATRIX_GIT" -j"$(nproc)" prefix="$root/install" \
-            CFLAGS='-O2 -std=gnu11' \
+            CFLAGS='-O2 -std=gnu11' "${zlib[@]}" \
             NO_GETTEXT=YesPlease NO_TCLTK=YesPlease NO_PERL=YesPlease NO_CURL=YesPlease \
             NO_EXPAT=YesPlease NO_OPENSSL=YesPlease install
           echo "$root/install/bin" >> "$GITHUB_PATH"
