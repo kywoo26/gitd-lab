@@ -77,7 +77,7 @@ pub(crate) fn answer(request: &Request) -> Answer {
                     pack_index::check(&repo)?;
                     status::answer(&status, &repo, request)
                 }
-                Form::DiffNameStatus => diff::answer(&repo),
+                Form::DiffNameStatus => diff::answer(&repo, request),
                 Form::SubmoduleStatus => submodule_status::answer(&repo, Path::new(&request.cwd)),
                 Form::ConfigGet(key) => return config_get::answer(&key, &repo),
             };

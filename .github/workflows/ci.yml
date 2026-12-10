@@ -77,6 +77,8 @@ jobs:
           save-if: false
       # The gitc integration tests launch the gitd binary next to gitc.
       - run: cargo build --locked -p gitd
+      - name: Audit gitd request-time children (event 4688)
+        run: ./bench/windows/request-children.ps1
       - run: cargo test --locked -p gitc
 
   windows_gitd:

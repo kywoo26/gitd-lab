@@ -22,6 +22,8 @@ mod lab;
 mod rule_steps;
 #[path = "status_states/steps.rs"]
 mod steps;
+#[path = "status_states/submodule_init.rs"]
+mod submodule_init;
 
 use std::time::Instant;
 
@@ -85,6 +87,9 @@ fn compare(lab: &mut Lab, what: &str) -> (usize, Vec<String>) {
 fn case(lab: &mut Lab, seed: u64) -> (usize, usize, Vec<String>) {
     let mut rng = Rng::new(seed);
     lab.fresh();
+    if seed.is_multiple_of(4) {
+        lab.wrap_in_superproject();
+    }
     let count = rng.below(8);
     let mut done: Vec<String> = Vec::new();
     let (mut asked, mut native, mut wrong) = (0, 0, Vec::new());
