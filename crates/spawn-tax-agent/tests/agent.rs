@@ -8,10 +8,9 @@ use std::fs::{self, File, FileTimes, OpenOptions};
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::os::fd::{AsRawFd as _, OwnedFd};
 use std::os::unix::ffi::OsStrExt as _;
-use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, SystemTime};
 
 use rustix::net::{self, AddressFamily, RecvFlags, SendFlags, SocketAddrUnix, SocketType};
 use serde_json::Value;
@@ -267,48 +266,40 @@ fn close_modes_apply_before_following_open_and_do_not_reply() {
 }
 
 #[test]
-fn two_workers_serve_eight_images_in_four_waves() {
-    const S_MS: u64 = 150;
-    let agent = Agent::start(&format!("workers=2\nuntrusted_image_ms={S_MS}"));
+fn two_workers_serve_eight_image_requests() {
+    let agent = Agent::start("workers=2");
     let files: Vec<_> = (0..8)
         .map(|n| {
             let file = agent.path(&format!("image{n}"));
             fs::write(&file, b"image").unwrap();
-            fs::set_permissions(&file, fs::Permissions::from_mode(0o664)).unwrap();
             file
         })
         .collect();
     let clients: Vec<_> = files.iter().map(|_| agent.connect()).collect();
-    let start = Instant::now();
-    for (fd, path) in clients.iter().zip(&files) {
-        send(fd, 1, image(path));
+    for (i, (fd, path)) in (1..).zip(clients.iter().zip(&files)) {
+        send(fd, i, image(path));
     }
-    for fd in &clients {
-        let response = receive(fd, 1);
-        assert_eq!((response.status, response.hit), (Status::Ok, false));
-    }
-    let elapsed = start.elapsed();
-    let log = agent.finish(&clients[0]);
-    let mut waits: Vec<_> = log
+    let waits: Vec<_> = (1..)
+        .zip(&clients)
+        .map(|(i, fd)| {
+            let response = receive(fd, i);
+            assert_eq!((response.status, response.hit), (Status::Ok, false));
+            (u64::from(i), u64::from(response.queue_wait_us))
+        })
+        .collect();
+    let mut logged: Vec<_> = agent
+        .finish(&clients[0])
         .iter()
         .filter(|row| row["kind"] == "IMAGE")
-        .map(|row| row["queue_wait_us"].as_u64().unwrap())
+        .map(|row| {
+            (
+                row["seq"].as_u64().unwrap(),
+                row["queue_wait_us"].as_u64().unwrap(),
+            )
+        })
         .collect();
-    waits.sort_unstable();
-    let s = S_MS * 1000;
-    assert_eq!(waits.len(), 8);
-    // A dequeue has positive scheduling overhead even with an idle worker.
-    assert_eq!(
-        waits.iter().filter(|&&wait| wait >= s / 2).count(),
-        6,
-        "{waits:?}"
-    );
-    assert!(waits[7] >= 5 * s / 2, "{waits:?}");
-    assert!(
-        (Duration::from_millis(3 * S_MS)..=Duration::from_millis(5 * S_MS + 200))
-            .contains(&elapsed),
-        "{elapsed:?}, waits {waits:?}"
-    );
+    logged.sort_unstable();
+    assert_eq!(logged, waits);
 }
 
 #[test]

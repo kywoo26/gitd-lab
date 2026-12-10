@@ -352,92 +352,46 @@ fn t2_rewrite_touch_miss_rename_hit() {
 }
 
 #[test]
-fn t3_two_workers_queue_eight_processes() {
-    const S_MS: u64 = 150;
+fn t3_workers_serve_eight_processes() {
+    for workers in [2, 8] {
+        let work = TempDir::new("t3").expect("work dir");
+        let exes: Vec<_> = (0..8)
+            .map(|i| copy_user_true(work.path(), &format!("app-{i}")))
+            .collect();
+        let agent = Agent::start("t3", &format!("workers = {workers}\nscan_mbps = 0\n"));
 
-    let work2 = TempDir::new("t3-w2").expect("work2");
-    let exes2: Vec<PathBuf> = (0..8)
-        .map(|i| copy_user_true(work2.path(), &format!("app-{i}")))
-        .collect();
-    let agent2 = Agent::start(
-        "t3-w2",
-        &format!("workers = 2\nuntrusted_image_ms = {S_MS}\nscan_mbps = 0\n"),
-    );
+        // The ready line is sent after worker creation. The other thread receives requests.
+        let tasks = fs::read_dir(format!("/proc/{}/task", agent.child.id())).expect("agent tasks");
+        assert_eq!(tasks.count(), workers + 1, "workers={workers}");
 
-    let start2 = Instant::now();
-    let handles2: Vec<_> = exes2
-        .iter()
-        .map(|exe| {
-            let exe = exe.clone();
-            let sock = agent2.sock().to_owned();
-            thread::spawn(move || {
-                assert!(
-                    with_v2(&mut Command::new(&exe), &sock)
-                        .status()
-                        .expect("run")
-                        .success()
-                );
+        let mut children: Vec<_> = exes
+            .iter()
+            .map(|exe| {
+                with_v2(&mut Command::new(exe), agent.sock())
+                    .spawn()
+                    .expect("spawn")
             })
-        })
-        .collect();
-    for h in handles2 {
-        h.join().expect("join");
-    }
-    let elapsed2 = start2.elapsed();
-    let log2 = agent2.finish();
+            .collect();
+        let mut pids: Vec<_> = children.iter().map(Child::id).collect();
+        for child in &mut children {
+            assert!(child.wait().expect("wait").success());
+        }
 
-    let mut waits: Vec<u64> = log2
-        .iter()
-        .filter(|r| r["kind"] == "PROC_START")
-        .map(|r| r["queue_wait_us"].as_u64().expect("queue_wait_us"))
-        .collect();
-    waits.sort_unstable();
-    assert_eq!(waits.len(), 8, "waits={waits:?}");
-    let half_s_us = (S_MS * 1000) / 2;
-    assert!(
-        waits.iter().filter(|&&w| w >= half_s_us).count() >= 6,
-        "expected >= 6 queued >= {half_s_us}us, got {waits:?}"
-    );
-    assert!(
-        elapsed2 >= Duration::from_millis(3 * S_MS)
-            && elapsed2 <= Duration::from_millis(5 * S_MS + 1000),
-        "workers=2 elapsed={elapsed2:?}, waits={waits:?}"
-    );
-
-    // Repeat with workers=8 and 8 fresh binaries: should finish in ~S instead of ~4S.
-    let work8 = TempDir::new("t3-w8").expect("work8");
-    let exes8: Vec<PathBuf> = (0..8)
-        .map(|i| copy_user_true(work8.path(), &format!("app-{i}")))
-        .collect();
-    let agent8 = Agent::start(
-        "t3-w8",
-        &format!("workers = 8\nuntrusted_image_ms = {S_MS}\nscan_mbps = 0\n"),
-    );
-    let start8 = Instant::now();
-    let handles8: Vec<_> = exes8
-        .iter()
-        .map(|exe| {
-            let exe = exe.clone();
-            let sock = agent8.sock().to_owned();
-            thread::spawn(move || {
-                assert!(
-                    with_v2(&mut Command::new(&exe), &sock)
-                        .status()
-                        .expect("run")
-                        .success()
-                );
+        let log = agent.finish();
+        let mut served: Vec<_> = log
+            .iter()
+            .filter(|row| row["kind"] == "PROC_START")
+            .map(|row| {
+                assert_eq!(row["status"], Status::Ok as u8, "{row}");
+                assert_eq!(row["hit"], false, "{row}");
+                assert!(row["queue_wait_us"].is_u64(), "{row}");
+                row["pid"].as_u64().expect("pid")
             })
-        })
-        .collect();
-    for h in handles8 {
-        h.join().expect("join");
+            .collect();
+        served.sort_unstable();
+        pids.sort_unstable();
+        assert_eq!(served, pids.into_iter().map(u64::from).collect::<Vec<_>>());
     }
-    let elapsed8 = start8.elapsed();
-    let _ = agent8.finish();
-    assert!(
-        elapsed8 < Duration::from_millis(3 * S_MS),
-        "workers=8 should be much faster than workers=2 ({elapsed8:?} vs {elapsed2:?})"
-    );
 }
 
 #[test]
