@@ -61,13 +61,25 @@
 <p>기존 48건은 M3부터 구현과 벤치에 쓰였으며 완전한 holdout이 아니다. R8의 공개 앱 소스에서 별도로 뽑은 24건은 M4의 결과를 보기 전에 순서·인자·stdin을 동결했다. 고정한 24건으로 다른 인자 조합에 대한 적용 범위를 확인한다. 각 호출열의 모든 호출을 분모로 유지하고 native·fallback·IPC 우회·불일치·미실행을 구별한다. 두 호출열의 비율을 합산하지 않는다. <a href="https://github.com/kywoo26/gitd-lab/pull/143">#135 입력 동결</a></p>
 <p>#112는 #110 부록의 순서를 best 22건과 typical 28건으로 복원했다. 합성 저장소 각각에 200파일과 1,617디렉터리를 두고, best는 clean, typical은 staged·unstaged·untracked 변경을 포함한다. typical에는 stash reflog를 읽는 자식 Git도 있다. <a href="https://github.com/kywoo26/gitd-lab/blob/main/bench/node/APP-BASELINE.md">호출 목록과 fixture 검증</a></p>
 
-<h3>세션 시간과 실행 이미지</h3>
+<h3 id="m4-results">M4 측정 결과</h3>
+<p class="meta">측정 기준 <code>e26c5d5155fdaaa27239c5a9a5fa09dedbb1b038</code> · <a href="https://github.com/kywoo26/gitd-lab/actions/runs/48600057033">전체 36셀</a> · <a href="https://github.com/kywoo26/gitd-lab/actions/runs/48600055221">Linux 앱 비용</a> · <a href="https://github.com/kywoo26/gitd-lab/actions/runs/48600055648">두 OS × 두 Git 버전 교차검증</a></p>
+<h4>세션 시간과 실행 이미지</h4>
 <p>순수 Git은 호출할 때마다 Git을 실행한다. cold helper는 새 helper를 띄우는 비용을 포함하고, warm helper는 그 helper로 호출열을 다시 돈다. Linux 모사는 실행 이미지마다 0·300·1,000 ms의 비용을 주입한다. shim에 기록된 Git·gitd 이미지를 집계하므로 버전·설정 조회와 stash의 자식 Git도 포함한다. Windows 현장 재생의 프로세스 열은 Node 직계 자식 수다. fixture 준비와 정답 대조 호출은 세션 시간과 집계에서 제외한다. cold·warm은 helper 수명 기준이다.</p>
-<p class="meta">감사 뒤 이 자리에 48건·R8 24건 처리율, #112의 순수 Git·cold·warm 시간과 이미지 수, status open/stat, 전체 행렬과 결측의 원자료 링크를 넣는다.</p>
+<p class="meta">48건·R8 24건 처리율, #112의 순수 Git·cold·warm 시간과 이미지 수, status open/stat 수치는 감사 대기 중이다.</p>
+<h4 id="m4-matrix">전체 행렬과 서브모듈</h4>
+<p>M3의 Windows rust 저장소에서는 서브모듈 심볼릭 링크의 수정 시각 경계에서 <code>status</code>와 이름 단위 <code>diff</code>가 fallback했다. #106은 링크 내용을 읽어 index와 비교하도록 고쳤다. M4 전체 행렬에서 수정 뒤의 route·시간과 결측 사유를 확인한다. <a href="#m3-submodules">M3 8.4 당시 결과</a> · <a href="#limits">M3 10절 당시 한계</a></p>
+<p class="meta">전체 행렬과 서브모듈 표는 감사 대기 중이다.</p>
 
-<h3>첫 응답과 status 파일 접근</h3>
+<h3 id="m4-status">첫 응답과 status 파일 접근</h3>
 <p>#127은 인자·환경만으로 fallback이 확정된 요청에 곧바로 응답하도록 바꿨다. Windows 러너의 별도 30회 전후 실험에서 첫 fallback 프레임은 25.610 → 4.182 ms, 첫 native 응답은 27.463 → 27.099 ms였다. 첫 native 후보는 Git 버전 확인과 gix 초기화를 여전히 기다린다. 이 실험의 #112 호출열은 두 경우 모두 native 후보를 만나므로 세션 전체 Git 기동 수는 전후 같았다. <a href="https://github.com/kywoo26/gitd-lab/pull/157">#127 전후 로그와 계수</a></p>
 <p>#83은 한 요청 안에서 추적 검사와 미추적 탐색이 Windows 디렉터리 열거를 공유하는 실험이다. cargo의 열거 중앙값은 3,235 → 1,649회였고 Git 대비 격차가 줄었다. 합성 저장소에서는 공유할 중복 열거가 적었으며, 운영 경로 채택은 보류했다. Linux의 open/stat 비용 주입은 일부 libc 심볼만 계측한다. 별도 패치 실험과 최종 후보 운영 경로의 측정은 각각의 조건에서 읽는다. <a href="https://github.com/kywoo26/gitd-lab/blob/main/docs/research/R12b-status-sharing.md">R12b 실험 조건·패치·원자료</a></p>
+
+<h3 id="m4-limits">M4에 남은 정확성 한계</h3>
+<ul>
+  <li>서브모듈이 없는 저장소의 <code>.git</code> 디렉터리에서 <code>submodule status</code>를 실행하면 Git 2.44·2.56은 stderr 진단과 종료 코드 1을 반환한다. native는 빈 출력과 종료 코드 0을 반환할 수 있다. <a href="https://github.com/kywoo26/gitd-lab/issues/136">#136</a></li>
+  <li>index stat 크기가 0이고 index가 가리키는 blob은 비어 있지 않은 경우, 비어 있는 작업 파일을 Git이 수정으로 판정해도 native <code>status</code>·<code>diff</code>는 그 변경을 빠뜨릴 수 있다. <a href="https://github.com/kywoo26/gitd-lab/issues/141">#141</a></li>
+  <li>같은 초 안의 서로 다른 나노초 시각에서 <code>gitoxide.core.useNsec</code> 설정이 native의 stat 변경 판정을 바꿀 수 있다. Git의 판정에는 이 설정이 적용되지 않는다. <a href="https://github.com/kywoo26/gitd-lab/issues/142">#142</a></li>
+</ul>
 
 <h3>현장 재생</h3>
 <p>#110의 현장 Windows 실측에서는 합성 저장소를 Node에서 재생했고 stdout과 종료 코드를 비교했다. 당시 실험은 최종 후보의 stderr 대조나 앱 통합 검증까지 포함하지 않았다. 동일한 PC에서 v0.3.0 후보를 재생한 결과는 아직 없다. <a href="https://github.com/kywoo26/gitd-lab/issues/110">#110 현장 실험 조건</a></p>
@@ -423,7 +435,8 @@
   <li><strong>P2에서는 helper 쪽이 더 느리다.</strong> 두 방식의 차이 <span data-sim="v2:P2:C2:C0"></span>초의 대부분은 세션의 첫 호출에서 난다(첫 호출이 git 실행은 <span data-simfirst="v2:P2:C0"></span>초, helper는 <span data-simfirst="v2:P2:C2"></span>초). P2는 처음 보는 실행 파일 하나에 2초를 매기고, helper 방식은 <code>gitd</code>라는 새 실행 파일을 띄우므로 캐시가 빈 세션에서 이 비용을 낸다. 차이의 크기가 이 값과 비슷하고, 프로세스 46개를 줄여서 버는 시간(P2에서 프로세스 하나에 20 ms 남짓)보다 크다. 원인을 따로 떼어 재지는 않았다. 이 비용은 검사 결과가 캐시되는 동안 다시 내지 않는다. 처음 보는 실행 파일을 비싸게 검사하는 환경이라면 helper를 오래 살려 두고, 실행 파일을 고정된 경로에 두고 서명하는 일이 속도만큼 중요하다.</li>
 </ul>
 
-<h3>8.4 서브모듈</h3>
+<h3 id="m3-submodules">8.4 서브모듈</h3>
+<p class="meta">아래 차트는 #106 수정 전 M3 측정이다. 수정 이후의 재측정은 <a href="#m4-matrix">M4 전체 행렬과 서브모듈</a>을 본다.</p>
 <p>git은 서브모듈마다 자식 프로세스를 띄운다. 서브모듈 13개를 체크아웃한 rust 저장소에서 <code>git submodule status</code> 한 번은 Linux에서 프로세스 <span data-pick="formprocs|ubuntu|none|rust|submodule status|git"></span>개를 만들고, <code>git status</code>는 <span data-pick="formprocs|ubuntu|none|rust|status --porcelain=v2 -b|git"></span>개를 만든다(3절의 조사 때는 서브모듈 10개로 셌다). 데몬은 같은 답을 프로세스 안에서 계산한다. 두 명령은 시간의 자릿수가 달라서 따로 그렸다. 이 두 차트는 저장소 선택과 무관하게 rust 저장소의 값이다.</p>
 <figure class="viz" data-chart="submodules" data-forms="submodule" data-scoped>
   <p class="viz-title"><code>submodule status</code>의 호출당 시간</p>
@@ -513,6 +526,7 @@ gitd-probe.exe ab --repo C:\path\to\repo --out ab.json  # 같은 호출 48건을
 
 <section id="limits">
 <h2>10. 한계와 남은 일</h2>
+<p class="meta">아래는 M3 당시의 기록이다. #106 수정 이후의 재측정은 <a href="#m4-matrix">M4 전체 행렬</a>, 호출 형태와 비용은 <a href="#m4-results">M4 측정 결과</a>, 파일 접근 후속 실험은 <a href="#m4-status">#83 측정</a>, 현재 확인된 불일치는 <a href="#m4-limits">M4에 남은 정확성 한계</a>에 있다.</p>
 <ul>
   <li><strong>사내 PC에서 재지 않았다.</strong> 이 보고서의 Windows 수치는 Defender만 있는 GitHub 러너의 것이다. 사내 보안 제품의 단가, 검사 결과를 캐시하는지, named pipe나 상주 프로세스에 어떻게 반응하는지는 모른다. 결론은 9절의 프로브를 돌린 뒤에 내야 한다.</li>
   <li><strong>모사는 구조만 닮았다.</strong> 모사기는 Defender를 켠 러너와 몇 가지 값이 맞는 것까지 확인했다. DRM의 DLL 주입, EDR의 사용자 모드 후킹, 드물게 수십 초씩 멈추는 지연은 담지 않았다. 모사기 틀 자체의 부하가 호출 방식 사이의 차이만큼 커서, 검사 에이전트 모사(v2)에서는 방식 사이의 작은 차이를 읽지 않는다. 데몬이 쓰는 라이브러리는 Linux에서 stat을 libc 없이 직접 불러 모사기에 잡히지 않으므로, 이번 측정에서는 stat에 비용을 붙이지 않았다.</li>
