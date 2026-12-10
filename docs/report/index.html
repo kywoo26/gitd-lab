@@ -244,7 +244,7 @@
   <li><strong>생성식 시험.</strong> 설정 키마다 종류별 값(유효한 값, 철자가 다른 값, 범위를 넘는 값, 빈 값)을 넣어 git이 받아들이는지 거부하는지를 데몬의 판정과 대조한다. 설정 한 가지에서만 형태와 키의 조합 [[CFG_PAIRS]]쌍, 요청 [[CFG_REQUESTS]]건을 대조한다. status는 무작위로 만든 작업 트리 상태 [[STATUS_CASES]]건을 대조한다.</li>
   <li><strong>git 두 버전.</strong> 기준의 아래쪽인 2.44.0과 최신 2.56.0 양쪽에서 같은 시험을 돌린다. 두 버전의 동작이 갈리는 입력은 넘긴다.</li>
   <li><strong>두 OS.</strong> 모든 PR은 ubuntu와 windows 러너에서 같은 검사를 통과해야 병합된다.</li>
-  <li><strong>다른 벤더의 검토.</strong> 데몬의 답을 바꾸는 PR은 작성한 모델과 다른 회사의 모델이 검토한다. 검토자는 코드를 읽는 데서 그치지 않고 저장소를 일부러 망가뜨려 git과 데몬의 답이 갈리는 입력을 찾는다.</li>
+  <li><strong>다른 모델의 검토.</strong> 데몬의 답을 바꾸는 PR은 작성한 모델과 다른 모델이 검토한다. 대부분은 다른 회사의 모델이 맡았고, 막바지에는 같은 회사의 다른 모델이 맡은 것도 있다. 검토자는 코드를 읽는 데서 그치지 않고 저장소를 일부러 망가뜨려 git과 데몬의 답이 갈리는 입력을 찾는다.</li>
 </ul>
 
 <h3>검토가 잡아낸 틀린 답</h3>
@@ -462,7 +462,7 @@ gitd-probe.exe ab --repo C:\path\to\repo --gitd gitd.exe --gitc gitc.exe
 <tr><td>조율</td><td>Claude Fable 5.2</td><td>계획, 이슈 작성, 결정, 병합, 이 보고서</td></tr>
 <tr><td>조사</td><td>Claude Opus·Sonnet, Codex Sol·Terra</td><td>선례, git 소스, 라이브러리, 보안 제품의 개입 방식, 제품화 조건 등 문서 14편</td></tr>
 <tr><td>구현</td><td>Codex Sol·Astra, Claude Fable·Opus·Sonnet, Gemini Neon</td><td>규약과 데몬, 직접 처리 형태, 모사기, 벤치, 프로브</td></tr>
-<tr><td>검토</td><td>작성자와 다른 벤더의 모델</td><td>데몬의 답을 바꾸는 PR마다 git과의 대조 검토</td></tr>
+<tr><td>검토</td><td>작성자와 다른 모델(Codex Sol, Gemini Neon, Claude)</td><td>데몬의 답을 바꾸는 PR마다 git과의 대조 검토</td></tr>
 </tbody></table></div>
 <h3>도중에 생긴 일</h3>
 <p>계획대로 되지 않은 것도 적는다.</p>
@@ -472,7 +472,9 @@ gitd-probe.exe ab --repo C:\path\to\repo --gitd gitd.exe --gitc gitc.exe
   <li><strong>모사기를 다시 만들었다.</strong> 프로세스마다 상수 시간을 재우는 첫 모사기는 실제 제품의 성질(캐시, 대기열, 쓰기 뒤 검사)을 담지 못했다. 검사 에이전트 방식으로 다시 만들고 Defender로 보정했다.</li>
   <li><strong>stat을 세지 못한 측정이 있었다.</strong> 데몬이 쓰는 라이브러리는 Linux에서 libc를 거치지 않고 시스템 호출을 직접 불러서 모사기가 보지 못한다. 파일 접근을 세는 측정은 libc를 거치게 빌드한 데몬으로만 한다.</li>
   <li><strong>다른 저장소로 쓰기 요청이 나갈 뻔했다.</strong> 조사 에이전트가 <code>gh api</code>에 <code>-f</code>를 붙여 조회하려다 요청이 POST로 나갔고 GitHub이 거부했다. 조회에는 <code>-X GET</code>을 쓰는 규칙을 더했다.</li>
-  <li><strong>검토 하나가 제공자의 안전 장치에 막혔다.</strong> 손상된 저장소로 대조하는 검토 지시가 한 제공자의 필터에 걸렸다. 다시 시도하지 않고 다른 벤더에 맡겼다.</li>
+  <li><strong>제공자의 안전 장치에 두 번 막혔다.</strong> 손상된 저장소로 대조하는 검토 지시 하나와, 손상된 pack 색인을 다루던 수정 작업 하나가 한 제공자의 필터에 걸렸다. 같은 제공자에 다시 넣지 않고 검토는 다른 벤더에, 수정은 조율 세션이 직접 맡았다.</li>
+  <li><strong>시험 하나가 폴더 위치에 따라 실패했다.</strong> 깨진 index 확장에 git이 오류를 내는지 확인하던 시험이 어떤 작업 폴더에서만 실패했다. git이 오류를 낸 것이 아니라 죽은 것이었고, 죽는지 여부가 작업 트리 경로의 길이에 달려 있었다. 그 단정을 뺐다.</li>
+  <li><strong>모델 배분을 도중에 바꿨다.</strong> 처음에는 일의 난이도에 따라 세 회사의 모델을 섞어 썼다. 사용량 한도에 가까워지면서 후반에는 구현과 검토를 한 회사의 모델 위주로 돌렸다.</li>
   <li><strong>쌓은 PR을 잘못 닫았다.</strong> 아래 PR을 병합하면서 브랜치가 지워져 위 PR이 닫혔다. 새 PR로 다시 올렸고 병합 순서 규칙을 더했다.</li>
 </ul>
 <p class="meta">전체 기록은 <a href="https://github.com/kywoo26/gitd-lab/issues/1">이슈 #1</a>과 각 PR의 검토 댓글에 있다.</p>
