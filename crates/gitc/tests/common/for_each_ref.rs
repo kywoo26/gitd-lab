@@ -103,6 +103,17 @@ fn compare_stdio(harness: &Harness, cases: &[(&[&str], Option<Expect>)]) {
     assert!(helper.wait().unwrap().success());
 }
 
+#[test]
+fn a_commit_graph_can_emit_diagnostics_during_tracking() {
+    let harness = Harness::new(Fixture::AheadBehind);
+    let graph = harness.repo.path().join(".git/objects/info/commit-graph");
+    fs::write(graph, b"corrupt").unwrap();
+    let args = ["for-each-ref", "--format", TRACK];
+    compare_stdio(&harness, &[(&args, Some(Fallback))]);
+    git_ok(&harness, &["config", "core.commitGraph", "false"]);
+    compare_stdio(&harness, &[(&args, Some(Native))]);
+}
+
 const UPSTREAMS: &[(&str, &str, &str, Option<Expect>)] = &[
     ("origin", "refs/heads/main", "", Some(Native)),
     ("origin", "refs/heads/missing", "", Some(Native)),
