@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use gitd_proto::socket;
 #[cfg(windows)]
-use interprocess::os::windows::named_pipe::{pipe_mode::Bytes, tokio::PipeListener};
+use interprocess::os::windows::named_pipe::{PipeListener, pipe_mode::Bytes};
 #[cfg(unix)]
 use interprocess::{
     local_socket::{GenericFilePath, Listener, ListenerOptions, ToFsName as _},
@@ -143,7 +143,7 @@ fn pipe_listener(path: &Path) -> io::Result<Listener> {
         .accept_remote(false)
         .output_buffer_size_hint(frame_capacity)
         .security_descriptor(Some(descriptor))
-        .create_tokio_duplex::<Bytes>()
+        .create_duplex::<Bytes>()
 }
 
 /// The pipe's access list, with no inheritance (`P`):

@@ -33,12 +33,11 @@ use interprocess::local_socket::traits::Listener as _;
 pub fn run() -> io::Result<()> {
     let path = gitd_proto::socket::path()?;
     #[cfg(windows)]
-    let runtime = tokio::runtime::Builder::new_current_thread()
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
         .enable_io()
         .enable_time()
         .build()?;
-    #[cfg(windows)]
-    let _entered = runtime.enter();
     // `bound` lives as long as the process: it holds the daemon's turn.
     let Some(bound) = listener::open(&path)? else {
         return Ok(());
@@ -49,11 +48,7 @@ pub fn run() -> io::Result<()> {
         thread::spawn(move || idle::exit_when_idle(&activity, idle::limit(), &path));
     }
     loop {
-        #[cfg(unix)]
-        let client = bound.listener.accept();
-        #[cfg(windows)]
-        let client = runtime.block_on(bound.listener.accept());
-        match client {
+        match bound.listener.accept() {
             Ok(client) => {
                 let activity = Arc::clone(&activity);
                 // A failed connection only ends that client.
@@ -62,7 +57,7 @@ pub fn run() -> io::Result<()> {
                 #[cfg(windows)]
                 {
                     let runtime = runtime.handle().clone();
-                    thread::spawn(move || connection::serve(&client, &activity, &runtime));
+                    thread::spawn(move || connection::serve(client, &activity, &runtime));
                 }
             }
             Err(_) => thread::sleep(Duration::from_millis(10)),

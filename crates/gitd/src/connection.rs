@@ -3,10 +3,7 @@
 use std::io::{self, BufReader};
 use std::time::Duration;
 #[cfg(windows)]
-use std::{
-    pin::Pin,
-    task::{Context, Poll, Waker},
-};
+use std::{cell::RefCell, os::windows::io::OwnedHandle};
 
 #[cfg(unix)]
 use interprocess::local_socket::{Stream, traits::Stream as _};
@@ -24,55 +21,101 @@ pub(crate) fn serve(client: &Stream, activity: &Activity) -> io::Result<()> {
 }
 
 #[cfg(windows)]
-use interprocess::os::windows::named_pipe::{pipe_mode::Bytes, tokio::DuplexPipeStream};
+use interprocess::os::windows::named_pipe::{self, pipe_mode::Bytes};
 #[cfg(windows)]
 use tokio::{
-    io::{AsyncReadExt as _, AsyncWrite as _, AsyncWriteExt as _},
+    io::{AsyncReadExt as _, AsyncWriteExt as _},
     runtime::Handle,
 };
 
 #[cfg(windows)]
 pub(crate) fn serve(
-    client: &DuplexPipeStream<Bytes>,
+    client: named_pipe::DuplexPipeStream<Bytes>,
     activity: &Activity,
     runtime: &Handle,
 ) -> io::Result<()> {
-    let io = PipeIo { client, runtime };
+    let io = PipeIo {
+        pipe: RefCell::new(Some(Pipe::Sync(client))),
+        runtime,
+    };
     let result = serve::requests(BufReader::new(&io), Some(activity), |request| {
-        serve::respond(request, &mut &io)
+        io.set_nonblocking(true)?;
+        serve::respond(request, &mut &io)?;
+        io.set_nonblocking(false)
     });
     if result.is_err() {
-        // Drop failed output without a background flush waiting for its reader.
-        client.assume_flushed();
+        // A failed response must not leave a background flush waiting on its reader.
+        match io.pipe.into_inner() {
+            Some(Pipe::Sync(pipe)) => pipe.assume_flushed(),
+            Some(Pipe::Async(pipe)) => pipe.assume_flushed(),
+            None => {}
+        }
     }
     result
 }
 
 #[cfg(windows)]
+enum Pipe {
+    Sync(named_pipe::DuplexPipeStream<Bytes>),
+    Async(named_pipe::tokio::DuplexPipeStream<Bytes>),
+}
+
+#[cfg(windows)]
 struct PipeIo<'a> {
-    client: &'a DuplexPipeStream<Bytes>,
+    pipe: RefCell<Option<Pipe>>,
     runtime: &'a Handle,
+}
+
+#[cfg(windows)]
+impl PipeIo<'_> {
+    fn set_nonblocking(&self, enabled: bool) -> io::Result<()> {
+        if let Some(Pipe::Sync(pipe)) = self.pipe.borrow().as_ref() {
+            pipe.set_nonblocking(enabled)?;
+        }
+        Ok(())
+    }
 }
 
 #[cfg(windows)]
 impl io::Read for &PipeIo<'_> {
     fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
-        self.runtime.block_on((&*self.client).read(bytes))
+        match self.pipe.borrow().as_ref() {
+            Some(Pipe::Sync(pipe)) => (&*pipe).read(bytes),
+            Some(Pipe::Async(pipe)) => self.runtime.block_on((&*pipe).read(bytes)),
+            None => Err(io::ErrorKind::BrokenPipe.into()),
+        }
     }
 }
 
 #[cfg(windows)]
 impl io::Write for &PipeIo<'_> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        let mut client = self.client;
-        // Most frames fit immediately. Start the timer only when the
-        // overlapped pipe reports backpressure and needs a readiness wake-up.
-        let mut context = Context::from_waker(Waker::noop());
-        if let Poll::Ready(result) = Pin::new(&mut client).poll_write(&mut context, bytes) {
-            return result;
+        if bytes.is_empty() {
+            return Ok(0);
         }
+        let mut state = self.pipe.borrow_mut();
+        if let Some(Pipe::Sync(pipe)) = state.as_ref() {
+            match (&*pipe).write(bytes) {
+                Ok(0) => {}
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
+                result => return result,
+            }
+            // The frame-sized buffer normally accepts the write immediately.
+            // On backpressure, switch this connection once to IOCP readiness.
+            if let Some(Pipe::Sync(pipe)) = state.take() {
+                pipe.assume_flushed();
+                pipe.set_nonblocking(false)?;
+                let handle = OwnedHandle::try_from(pipe)
+                    .map_err(|_| io::Error::other("named pipe handle is shared"))?;
+                let _entered = self.runtime.enter();
+                *state = Some(Pipe::Async(handle.try_into().map_err(io::Error::other)?));
+            }
+        }
+        let Some(Pipe::Async(pipe)) = state.as_ref() else {
+            return Err(io::ErrorKind::BrokenPipe.into());
+        };
         self.runtime.block_on(async {
-            tokio::time::timeout(WRITE_TIMEOUT, client.write(bytes))
+            tokio::time::timeout(WRITE_TIMEOUT, (&*pipe).write(bytes))
                 .await
                 .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "client stopped reading"))?
         })
