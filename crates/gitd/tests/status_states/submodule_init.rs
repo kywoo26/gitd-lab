@@ -100,11 +100,11 @@ fn ignore_spelling_in_an_uninitialized_gitlink() {
                     let git = lab.git_asked(args);
                     let actual = lab.ask(args);
                     let valid = ["none", "untracked", "dirty", "all"].contains(&value);
-                    if !valid {
-                        assert_eq!(actual, None, "{path:?} {value:?} {args:?}");
-                    } else {
+                    if valid {
                         assert!(git.status.success() && git.stderr.is_empty());
                         assert_eq!(actual, Some(git.stdout), "{path:?} {value:?} {args:?}");
+                    } else {
+                        assert_eq!(actual, None, "{path:?} {value:?} {args:?}");
                     }
                 }
             }
