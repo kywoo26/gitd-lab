@@ -285,3 +285,31 @@ fn what_the_status_inside_may_write_matches_git() {
         h.assert_route(case.args, case.expect, None);
     }
 }
+
+/// Vary the output layout independently of the two kinds of dirt inside
+/// a checkout and the commit recorded for it. Ask before Git can refresh.
+#[test]
+fn porcelain_option_combinations_match_git() {
+    let h = Harness::new(Fixture::SubmoduleClean);
+    without_system_line_endings(&h);
+    write(&h, "untracked space.txt", "new\n");
+    for setup in [untracked, modified, new_commit] {
+        setup(&h);
+        for format in ["--porcelain", "--porcelain=v1", "--porcelain=2"] {
+            for end in [None, Some("-z")] {
+                for files in ["-uno", "-uall", "--untracked-files=normal"] {
+                    for ignore in ["--ignore-submodules=none", "--ignore-submodules=dirty"] {
+                        let mut argv = vec!["status", ignore, files, format];
+                        argv.extend(end);
+                        h.assert_route(&argv, Native, None);
+                    }
+                }
+            }
+        }
+    }
+    h.assert_route(
+        &["status", "--porcelain", "--ignore-submodules=bad"],
+        Fallback,
+        None,
+    );
+}
