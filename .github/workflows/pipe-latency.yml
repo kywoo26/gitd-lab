@@ -26,7 +26,7 @@ jobs:
           Write-Host "libuv: $(node -p 'process.versions.uv')"
           Write-Host "Defender: $((Get-MpComputerStatus).RealTimeProtectionEnabled)"
           auditpol /set /subcategory:"Process Creation" /success:enable
-          function Measure($launch, $flags) {
+          function Invoke-PipeProbe($launch, $flags) {
             $env:GITD_CONSOLE_PROBE = $flags
             Write-Host "Daemon launch=$launch; child Git flags=$flags"
             $start = Get-Date
@@ -39,9 +39,9 @@ jobs:
               Group-Object | Where-Object Name -in git.exe, gitc.exe, gitd.exe, conhost.exe |
               Sort-Object Name | ForEach-Object { Write-Host "$($_.Name): $($_.Count)" }
           }
-          Measure detached default
-          Measure detached no-window
-          Measure detached detached-child
-          Measure attached default
-          Measure gitc-launch default
-          Measure gitc-launch no-window
+          Invoke-PipeProbe detached default
+          Invoke-PipeProbe detached no-window
+          Invoke-PipeProbe detached detached-child
+          Invoke-PipeProbe attached default
+          Invoke-PipeProbe gitc-launch default
+          Invoke-PipeProbe gitc-launch no-window
