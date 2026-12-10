@@ -213,7 +213,10 @@ impl Worker {
         loop {
             match read_frame(&mut self.output).unwrap() {
                 Frame::Data(Stream::Stdout, bytes) => stdout.extend_from_slice(&bytes),
-                Frame::Fallback => return None,
+                Frame::Fallback => {
+                    assert!(stdout.is_empty(), "fell back after output");
+                    return None;
+                }
                 Frame::Exit { code, route } => {
                     assert_eq!(route, Route::Native);
                     assert_eq!(code, 0);
@@ -304,35 +307,103 @@ fn idents_under_every_mailmap() {
     worker.report();
 }
 
+/// Templates of ids only, of the message only, and of everything.
+const TEMPLATES: [&str; 3] = ["--format=%H", "--format=%B", FORMAT];
+
+/// `log.mailmap` as the configuration file spells it: unset, on (also
+/// without a value), off (also as an empty value).
+const MAILMAP_SETTINGS: [&str; 6] = [
+    "",
+    "[log]\n\tmailmap = true\n",
+    "[log]\n\tmailmap\n",
+    "[log]\n\tmailmap = false\n",
+    "[log]\n\tmailmap =\n",
+    "[log]\n\tmailmap = 0\n",
+];
+
+/// A mailmap git reads, and ways it cannot read one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MailmapCase {
+    Fine,
+    LongLine,
+    Directory,
+    MailmapFile,
+    IncludedMailmapFile,
+    #[cfg(unix)]
+    SymbolicLink,
+}
+
+impl MailmapCase {
+    const ALL: &[Self] = &[
+        Self::Fine,
+        Self::LongLine,
+        Self::Directory,
+        Self::MailmapFile,
+        Self::IncludedMailmapFile,
+        #[cfg(unix)]
+        Self::SymbolicLink,
+    ];
+
+    fn apply(self, worker: &Worker) {
+        let mailmap = worker.repo.join(".mailmap");
+        match self {
+            Self::Fine => std::fs::write(mailmap, "P <p@x> <author@x>\n").unwrap(),
+            Self::LongLine => {
+                let long = format!("{} <author@x>\n", "x".repeat(1100));
+                std::fs::write(mailmap, long).unwrap();
+            }
+            Self::Directory => std::fs::create_dir(mailmap).unwrap(),
+            Self::MailmapFile => {
+                worker.git(&["config", "mailmap.file", "/nowhere"], None);
+            }
+            Self::IncludedMailmapFile => {
+                append(&worker.git_dir.join("config"), "[Include]\n\tpath = inc\n");
+                let inc = worker.git_dir.join("inc");
+                std::fs::write(inc, "[mailmap]\n\tfile = map.txt\n").unwrap();
+            }
+            #[cfg(unix)]
+            Self::SymbolicLink => {
+                let target = worker.repo.join("map");
+                std::fs::write(&target, "P <p@x> <author@x>\n").unwrap();
+                std::os::unix::fs::symlink(&target, mailmap).unwrap();
+            }
+        }
+    }
+}
+
+fn append(path: &Path, text: &str) {
+    let mut all = std::fs::read(path).unwrap();
+    all.extend_from_slice(text.as_bytes());
+    std::fs::write(path, all).unwrap();
+}
+
 #[test]
 fn mailmaps_git_reads_otherwise_fall_back() {
     let mut worker = Worker::new();
-    let argv = vscode("1");
     let base = worker.base.clone();
-    let mailmap = worker.repo.join(".mailmap");
-    let long = format!("{} <author@x>\n", "x".repeat(1100));
-    worker.reset(&base);
-    std::fs::write(&mailmap, long).unwrap();
-    assert!(!worker.check("long line", &argv));
-    worker.reset(&base);
-    std::fs::create_dir(&mailmap).unwrap();
-    assert!(!worker.check("directory", &argv));
-    worker.reset(&base);
-    worker.git(&["config", "mailmap.file", "/nowhere"], None);
-    assert!(!worker.check("mailmap.file", &argv));
-    #[cfg(unix)]
-    {
-        worker.reset(&base);
-        let target = worker.repo.join("map");
-        std::fs::write(&target, "P <p@x> <author@x>\n").unwrap();
-        std::os::unix::fs::symlink(&target, &mailmap).unwrap();
-        assert!(!worker.check("symbolic link", &argv));
-        std::fs::remove_file(target).unwrap();
+    for &case in MailmapCase::ALL {
+        for setting in MAILMAP_SETTINGS {
+            for template in TEMPLATES {
+                worker.reset(&base);
+                let _ = std::fs::remove_file(worker.git_dir.join("inc"));
+                append(&worker.git_dir.join("config"), setting);
+                case.apply(&worker);
+                let argv = ["log", "-n", "1", template].map(str::to_owned);
+                let name = format!("{case:?} {setting:?} {template}");
+                let native = worker.check(&name, &argv);
+                // A mailmap is read only when the template or the setting
+                // asks for it; one git reads must be answered. An include
+                // section spelled otherwise falls back in any case.
+                let off = setting.contains("false")
+                    || setting.ends_with("=\n")
+                    || setting.contains("= 0");
+                let read = !off || template == FORMAT;
+                let doubt =
+                    case == MailmapCase::IncludedMailmapFile || (case != MailmapCase::Fine && read);
+                assert!(native || doubt, "{name}: fell back");
+            }
+        }
     }
-    // Without the configuration `%aN` does not read, it is answered.
-    worker.reset(&base);
-    worker.git(&["config", "log.mailmap", "false"], None);
-    assert!(worker.check("log.mailmap", &argv));
     worker.report();
 }
 
@@ -526,5 +597,92 @@ fn merges_and_every_shape_of_output() {
             }
         }
     }
+    worker.report();
+}
+
+#[test]
+fn output_encodings_under_every_template() {
+    let mut worker = Worker::new();
+    let base = worker.base.clone();
+    let commit = worker.commit(AUTHOR, b"", "tip \u{e9}\n".as_bytes(), &[&base]);
+    let keys = ["i18n.logOutputEncoding", "i18n.commitEncoding"];
+    let values = ["UTF-8", "utf8", "UTF-16LE", "ISO-8859-1"];
+    let templates = ["--format=%H", "--format=tformat:text%%", FORMAT];
+    for key in keys {
+        for value in values {
+            worker.reset(&commit);
+            worker.git(&["config", key, value], None);
+            for template in templates {
+                let with_c = [
+                    "-c",
+                    "i18n.logOutputEncoding=UTF-8",
+                    "log",
+                    "-n",
+                    "2",
+                    template,
+                ]
+                .map(str::to_owned);
+                let case = format!("{key}={value} {template}");
+                assert!(worker.check(&case, &with_c), "{case}: fell back with -c");
+                worker.check(&format!("{case} without -c"), &with_c[2..]);
+            }
+        }
+    }
+    worker.report();
+}
+
+#[test]
+fn tags_of_every_declared_and_actual_type() {
+    let mut worker = Worker::new();
+    let base = worker.base.clone();
+    let commit = worker.commit(AUTHOR, b"", b"tip\n", &[&base]);
+    let blob = worker.object("blob", b"blob\n");
+    let inner = worker.tag("inner", &commit, "commit");
+    let targets = [
+        ("commit", commit.clone()),
+        ("tree", EMPTY_TREE.to_owned()),
+        ("blob", blob),
+        ("tag", inner),
+    ];
+    let argv = vscode("2");
+    for (actual, target) in &targets {
+        for declared in ["commit", "tree", "blob", "tag", "bogus", "Commit"] {
+            let tag = worker.tag("v1", target, declared);
+            // Directly, and inside a well-formed tag of a tag.
+            let outer = worker.tag("outer", &tag, "tag");
+            for (how, name) in [("direct", &tag), ("nested", &outer)] {
+                worker.reset(&commit);
+                worker.set_ref("refs/tags/v1", name);
+                let case = format!("{how} tag declared {declared} of a {actual}");
+                let native = worker.check(&case, &argv);
+                assert!(native || declared != *actual, "{case}: fell back");
+            }
+        }
+    }
+    // Tags git reads in part: it skips the ref, or decorates with it.
+    let short = &commit[..39];
+    let malformed = [
+        format!("object {commit}\ntype commit\n\nno tag line\n"),
+        format!("object {}\ntype commit\ntag v1\n", commit.to_uppercase()),
+        format!("object {commit}\ntype commit\ntag v1"),
+        format!("object {commit}\ntype commit\n"),
+        format!("object {commit}\ntype tag\ntag \n"),
+        format!("object {commit}x\ntype commit\ntag v1\n\nmessage\n"),
+        format!("object {short}\ntype commit\ntag v1\n\nmessage here\n"),
+        // A type of 20 bytes is not read; of 19 it is, and unknown.
+        format!("object {commit}\ntype commitcommitcommitco\ntag v1\n\nm\n"),
+        format!("type commit\nobject {commit}\ntag v1\n\nmessage\n"),
+    ];
+    for raw in malformed {
+        worker.reset(&commit);
+        let tag = worker.object("tag", raw.as_bytes());
+        worker.set_ref("refs/tags/v1", &tag);
+        assert!(worker.check(&format!("tag {raw:?}"), &argv), "{raw:?}");
+    }
+    worker.reset(&commit);
+    let raw = format!("object {commit}\ntype commitcommitcommitc\ntag v1\n\nm\n");
+    let tag = worker.object("tag", raw.as_bytes());
+    worker.set_ref("refs/tags/v1", &tag);
+    worker.check("unknown type of 19 bytes", &argv);
     worker.report();
 }

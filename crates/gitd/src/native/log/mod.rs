@@ -4,10 +4,11 @@
 //!    joined.
 //! 2. repository: history as git sees it is the history in the objects
 //!    (no shallow file, grafts or replace refs) and no signature output.
-//!    A template that reads more than ids also needs: UTF-8 output
-//!    (`-c i18n.logOutputEncoding=UTF-8`, or no `i18n` encoding set),
-//!    commits git reads as written (`commit`), the mailmap of the work
-//!    tree only (`mailmap`), and the default decoration set (`decorations`).
+//!    Any template needs UTF-8 output (`-c i18n.logOutputEncoding=UTF-8`,
+//!    or no `i18n` encoding set) and a mailmap git reads without error,
+//!    from the work tree only (`mailmap`). A template that reads more than
+//!    ids also needs commits git reads as written (`commit`) and the
+//!    default decoration set (`decorations`).
 //! 3. output: git's walk from HEAD (`walk`), each commit's template
 //!    expanded (`expand`), each followed by, or separated by, the line
 //!    ending.
@@ -86,18 +87,25 @@ struct Readers {
 impl Readers {
     fn new(log: &Log, repo: &gix::Repository) -> Option<Self> {
         let mut readers = Self::default();
-        if log.hash_only() {
-            return Some(readers);
-        }
-        // git formats in UTF-8 and converts the output to the log
-        // encoding.
+        // git formats in UTF-8 and converts the whole output, ids too, to
+        // the log encoding.
         let encodings = ["i18n.logOutputEncoding", "i18n.commitEncoding"];
         if !log.utf8_output && encodings.iter().any(|key| set(repo, key)) {
             return None;
         }
+        // `log` reads the mailmap whenever `log.mailmap` is on, as it is by
+        // default, and `%aN`/`%aE` read it in any case; a mailmap git
+        // cannot read is an error on stderr either way.
         let uses = |wanted: &[Part]| log.template.iter().any(|part| wanted.contains(part));
-        if uses(&[Part::AuthorName, Part::AuthorEmail]) {
+        let mailmap_on = repo
+            .config_snapshot()
+            .boolean("log.mailmap")
+            .unwrap_or(true);
+        if mailmap_on || uses(&[Part::AuthorName, Part::AuthorEmail]) {
             readers.mailmap = Some(read_mailmap(repo)?);
+        }
+        if log.hash_only() {
+            return Some(readers);
         }
         if uses(&[Part::Decorations]) {
             let filters = [

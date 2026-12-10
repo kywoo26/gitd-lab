@@ -111,8 +111,14 @@ impl Decorations {
                     return Some(());
                 }
                 gix::object::Kind::Tag => {
-                    let tag = repo.find_object(id).ok()?.try_into_tag().ok()?;
-                    id = tag.target_id().ok()?.detach();
+                    let tag = repo.find_object(id).ok()?;
+                    // git passes over a tag whose target it cannot read.
+                    let Some((target, declared)) = tag_target(&tag.data) else {
+                        return Some(());
+                    };
+                    let actual = repo.try_find_header(target).ok()??.kind();
+                    (declared == actual.as_bytes()).then_some(())?;
+                    id = target;
                     kind = Kind::Tag;
                 }
                 _ => return Some(()),
@@ -153,6 +159,26 @@ impl Decorations {
             }
         }
     }
+}
+
+/// The object a tag points to and the type it declares, read as
+/// `parse_tag_buffer` reads them. git gives up silently before it has both
+/// (a tag shorter than 64 bytes, no `object <hex>` line, no `type` line
+/// shorter than 20 bytes): `None`, and the ref decorates nothing. After
+/// that it looks the target up as the declared type, and the rest of the
+/// tag no longer matters. A declared type other than the target's makes it
+/// report errors; the caller falls back on that.
+fn tag_target(raw: &[u8]) -> Option<(ObjectId, &[u8])> {
+    if raw.len() < 40 + 24 {
+        return None;
+    }
+    let (object, rest) = raw.strip_prefix(b"object ")?.split_at_checked(40)?;
+    let rest = rest.strip_prefix(b"\n")?;
+    let (declared, _) = rest.strip_prefix(b"type ")?.split_once_str(b"\n")?;
+    if declared.len() >= 20 {
+        return None;
+    }
+    Some((ObjectId::from_hex(object).ok()?, declared))
 }
 
 /// `prettify_refname`.
@@ -223,6 +249,37 @@ mod tests {
             "main"
         );
         assert_eq!(written(&Decorations::default()), "");
+    }
+
+    #[test]
+    fn tags_as_git_parses_them() {
+        let hex = "1".repeat(40);
+        let target = |raw: &str| tag_target(raw.as_bytes()).map(|(id, kind)| (id, kind.to_vec()));
+        let read = target(&format!("object {hex}\ntype commit\ntag v1\n\nmessage\n"));
+        assert_eq!(read, Some((id(0x11), b"commit".to_vec())));
+        // Past the type, git no longer looks; upper-case hex is hex.
+        let upper = "A".repeat(40);
+        for raw in [
+            format!("object {hex}\ntype commit\n\nno tag line here\n"),
+            format!("object {upper}\ntype commit\ntag v1\n\nmessage\n"),
+            format!("object {hex}\ntype bogus\ntag v1\n\nmessage\n"),
+            format!("object {hex}\ntype commitcommitcommitc\ntag v1\n\nm\n"),
+        ] {
+            assert!(target(&raw).is_some(), "{raw:?}");
+        }
+        for raw in [
+            format!("object {hex}\ntype tag\ntag \n"),
+            format!("object {hex}x\ntype commit\ntag v1\n\nmessage\n"),
+            format!(
+                "object {}\ntype commit\ntag v1\n\nmessage\n",
+                "1".repeat(39)
+            ),
+            format!("object {hex}\ntype commitcommitcommitco\ntag v1\n\nm\n"),
+            format!("type commit\nobject {hex}\ntag v1\n\nmessage\n"),
+            format!("object {hex}\ntype commit"),
+        ] {
+            assert_eq!(target(&raw), None, "{raw:?}");
+        }
     }
 
     #[test]
