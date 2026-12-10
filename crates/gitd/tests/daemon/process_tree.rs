@@ -76,7 +76,8 @@ fn interrupted_response_stops_git_descendants() {
         if disconnect {
             drop(reader.take());
         }
-        assert_eq!(witness.read(&mut [0]).unwrap(), 0, "{name}");
+        let observed = witness.read(&mut [0]);
+        assert!(matches!(observed, Ok(0)), "{name}: {observed:?}");
         daemon.wait_for_idle(CLEANUP_TIMEOUT);
         drop(reader);
     }
@@ -105,7 +106,11 @@ fn use_git_for_windows_launcher(daemon: &mut Command) {
     let exec_path = String::from_utf8(exec_path.stdout).unwrap();
     let git_root = Path::new(exec_path.trim()).ancestors().nth(3).unwrap();
     let launcher_dir = git_root.join("cmd");
-    assert!(launcher_dir.join("git.exe").is_file(), "{launcher_dir:?}");
+    assert!(
+        launcher_dir.join("git.exe").is_file(),
+        "Git launcher missing from {}",
+        launcher_dir.display()
+    );
     let path = std::env::var_os("PATH").unwrap();
     let path =
         std::env::join_paths(std::iter::once(launcher_dir).chain(std::env::split_paths(&path)))
