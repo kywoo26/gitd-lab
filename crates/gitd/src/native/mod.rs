@@ -13,6 +13,8 @@
 
 mod cat_file;
 pub(crate) mod config;
+mod config_files;
+mod config_get;
 mod environment;
 mod gitdir;
 mod log;
@@ -31,29 +33,38 @@ use gitd_proto::request::Request;
 /// What the daemon says to a request.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Answer {
-    /// The command's whole stdout. It wrote nothing to stderr and exited
-    /// with 0.
-    Native(Vec<u8>),
+    Native(Reply),
     /// The caller runs the real git.
     Fallback,
 }
 
+/// The command's whole stdout and its exit code. It wrote nothing to
+/// stderr.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Reply {
+    pub(crate) stdout: Vec<u8>,
+    pub(crate) code: i32,
+}
+
 pub(crate) fn answer(request: &Request) -> Answer {
-    let stdout = same_environment(request)
+    let reply = same_environment(request)
         .then(|| form::parse(&request.argv))
         .flatten()
         .and_then(|form| {
             let cwd = Path::new(&request.cwd);
             let repo = open(cwd)?;
-            match form {
+            // Commands that print and exit with 0 give their stdout.
+            let stdout = match form {
                 Form::RevParseHead => rev_parse::answer(&repo),
                 Form::Log(log) => log::answer(&log, &repo),
                 Form::CatFileSize(target) => cat_file::answer(&target, &repo),
                 Form::LsFilesStage(files) => ls_files::answer(&files, &repo, cwd),
                 Form::SubmoduleStatus => submodule_status::answer(&repo, Path::new(&request.cwd)),
-            }
+                Form::ConfigGet(key) => return config_get::answer(&key, &repo),
+            };
+            stdout.map(|stdout| Reply { stdout, code: 0 })
         });
-    stdout.map_or(Answer::Fallback, Answer::Native)
+    reply.map_or(Answer::Fallback, Answer::Native)
 }
 
 /// The daemon answers with its own environment, so the caller's has to be
@@ -72,7 +83,8 @@ fn same_environment(request: &Request) -> bool {
 /// repository of another owner unless `safe.directory` says otherwise), with
 /// a work tree (`safe.bareRepository` may refuse a bare one), SHA-1 objects,
 /// files refs (gix cannot read reftable), no alternates (git reports a
-/// missing one on stderr), and configuration git accepts (`config`).
+/// missing one on stderr), configuration git accepts (`config`), read
+/// from the files git reads (`config_files`).
 fn open(cwd: &Path) -> Option<gix::Repository> {
     let repo = gix::discover(cwd).ok()?;
     let config = repo.config_snapshot();
@@ -87,7 +99,8 @@ fn open(cwd: &Path) -> Option<gix::Repository> {
         && !alternates.exists()
         && found_as_git_finds_it(cwd, repo.workdir()?)
         && gitdir::supported(&repo)
-        && config::supported(config.plumbing());
+        && config::supported(config.plumbing())
+        && config_files::read_as_git(&repo);
     supported.then_some(repo)
 }
 
