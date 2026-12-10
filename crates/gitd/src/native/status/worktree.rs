@@ -52,6 +52,11 @@ pub(super) struct Compared {
     pub(super) changed: Vec<(BString, Mode, gix::ObjectId, Worktree)>,
     /// Files, and repositories with a `/` at the end.
     pub(super) untracked: Vec<BString>,
+    /// Comparing by content, as `Compare::Content` does, git read a blob
+    /// the index names from the object database: a link's target
+    /// (`read-cache.c`, `ce_compare_link`), or a file whose line endings
+    /// it guesses at (`rules::line_endings_guessed`).
+    pub(super) blob_read: bool,
 }
 
 /// Compares, or `None` in the states `collect::changes` lists for the work
@@ -77,6 +82,7 @@ pub(super) fn compared(
     } else {
         true
     };
+    // Whatever converts a file does so without a filter driver.
     let inert = super::rules::without_drivers(repo)?;
     let every_file = gix::dir::walk::EmissionMode::Matching;
     // Ignored names and empty directories are asked for to learn of
@@ -164,9 +170,13 @@ pub(super) fn compared(
         });
         line_endings_kept(&inert, index, read.collect())?;
     }
+    let blob_read = matches!(compare, Compare::Content)
+        && (seen.read.iter().any(|(_, mode)| *mode == Mode::SYMLINK)
+            || super::rules::line_endings_guessed(repo, index, &seen.read)?);
     Some(Compared {
         changed: seen.changed,
         untracked: seen.untracked,
+        blob_read,
     })
 }
 

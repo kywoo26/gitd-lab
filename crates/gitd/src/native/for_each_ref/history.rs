@@ -13,7 +13,10 @@ use gix::{
     objs::Kind,
 };
 
-use super::{super::commit_graph, check_kind};
+use super::{
+    super::{commit_graph, pack_index},
+    check_kind,
+};
 
 const LIMIT: usize = 4096;
 // Unindexed commits do not have a trustworthy topological order. Bound
@@ -24,6 +27,7 @@ const BOTH: u8 = 3;
 pub(super) struct History<'repo> {
     repo: &'repo Repository,
     graph: OnceCell<Result<Option<Graph>, ()>>,
+    packs: OnceCell<Option<()>>,
 }
 
 impl<'repo> History<'repo> {
@@ -31,6 +35,7 @@ impl<'repo> History<'repo> {
         Self {
             repo,
             graph: OnceCell::new(),
+            packs: OnceCell::new(),
         }
     }
 
@@ -93,6 +98,7 @@ impl<'repo> History<'repo> {
     }
 
     fn parents(&self, id: ObjectId) -> Option<Vec<ObjectId>> {
+        (*self.packs.get_or_init(|| pack_index::check(self.repo)))?;
         let commit = self.repo.find_commit(id).ok()?;
         let commit = commit.decode().ok()?;
         check_kind(self.repo, commit.tree(), Kind::Tree)?;

@@ -402,6 +402,7 @@ dependencies = [
  "rustix",
  "tempfile",
  "tokio",
+ "unicode-bom",
  "widestring",
 ]
 

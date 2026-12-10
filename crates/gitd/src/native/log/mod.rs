@@ -22,7 +22,7 @@ mod walk;
 // `status` counts ahead and behind over the same reading of a commit.
 pub(super) use walk::parse;
 
-use std::collections::HashMap;
+use std::{cell::OnceCell, collections::HashMap};
 
 use gitd_proto::form::{Ending, Log, Part};
 use gix::ObjectId;
@@ -44,19 +44,47 @@ pub(super) fn answer(log: &Log, repo: &gix::Repository) -> Option<Vec<u8>> {
         return None;
     }
     let start = super::head(repo)?;
-    super::commit_graph::load(repo).ok()?;
-    let readers = Readers::new(log, repo)?;
+    let graph = super::commit_graph::load(repo).ok()?;
+    let packs = OnceCell::new();
+    let check_packs = || *packs.get_or_init(|| super::pack_index::check(repo));
+    let readers = Readers::new(log, repo, check_packs)?;
     let max_count = usize::try_from(log.max_count).ok()?;
+    let wants_parents = log.template.contains(&Part::Parents);
+    let wants_text = log.template.iter().any(|part| {
+        matches!(
+            part,
+            Part::AuthorName
+                | Part::AuthorEmail
+                | Part::AuthorTime
+                | Part::CommitterTime
+                | Part::Body
+        )
+    });
+    let mut parents = HashMap::new();
     let mut raw = HashMap::new();
-    let keep = !log.hash_only();
     let ids = walk::walk(start, max_count, |id| {
-        let object = repo.try_find_object(*id).ok()??;
-        if object.kind != gix::object::Kind::Commit {
-            return None;
-        }
-        let commit = walk::parse(&object.data)?;
-        if keep {
-            raw.insert(*id, object.data.clone());
+        let commit = if let Some((graph, commit)) = graph
+            .as_ref()
+            .and_then(|graph| Some((graph, graph.commit_by_id(*id)?)))
+        {
+            walk::Commit {
+                date: commit.committer_timestamp(),
+                parents: commit
+                    .iter_parents()
+                    .map(|pos| Some(graph.id_at(pos.ok()?).to_owned()))
+                    .collect::<Option<_>>()?,
+            }
+        } else {
+            check_packs()?;
+            let mut object = repo.find_commit(*id).ok()?;
+            let commit = walk::parse(&object.data)?;
+            if wants_text {
+                raw.insert(*id, object.take_data());
+            }
+            commit
+        };
+        if wants_parents {
+            parents.insert(*id, commit.parents.clone());
         }
         Some(commit)
     })?;
@@ -66,8 +94,24 @@ pub(super) fn answer(log: &Log, repo: &gix::Repository) -> Option<Vec<u8>> {
         if log.ending == Ending::Separator && index > 0 {
             out.push(line_ending);
         }
-        let raw = raw.get(id).map(Vec::as_slice);
-        expand(&mut out, &log.template, id, raw, &readers)?;
+        let object = if wants_text && !raw.contains_key(id) {
+            check_packs()?;
+            Some(repo.find_commit(*id).ok()?)
+        } else {
+            None
+        };
+        let text = object
+            .as_ref()
+            .map(|object| object.data.as_slice())
+            .or_else(|| raw.get(id).map(Vec::as_slice));
+        expand(
+            &mut out,
+            &log.template,
+            id,
+            text,
+            parents.get(id).map(Vec::as_slice),
+            &readers,
+        )?;
         if log.ending == Ending::Terminator {
             out.push(line_ending);
         }
@@ -92,7 +136,11 @@ struct Readers {
 }
 
 impl Readers {
-    fn new(log: &Log, repo: &gix::Repository) -> Option<Self> {
+    fn new(
+        log: &Log,
+        repo: &gix::Repository,
+        check_packs: impl FnOnce() -> Option<()>,
+    ) -> Option<Self> {
         let mut readers = Self::default();
         // git formats in UTF-8 and converts the whole output, ids too, to
         // the log output encoding.
@@ -120,6 +168,7 @@ impl Readers {
             if filters.iter().any(|key| set(repo, key)) {
                 return None;
             }
+            check_packs()?;
             readers.decorations = Some(decorations::load(repo)?);
         }
         Some(readers)
@@ -156,13 +205,13 @@ fn read_mailmap(repo: &gix::Repository) -> Option<Mailmap> {
     }
 }
 
-/// Appends commit `id` written by `template`. `raw` is the commit object,
-/// there for every template but one of ids only.
+/// Appends commit `id` written by `template`.
 fn expand(
     out: &mut Vec<u8>,
     template: &[Part],
     id: &ObjectId,
     raw: Option<&[u8]>,
+    parents: Option<&[ObjectId]>,
     readers: &Readers,
 ) -> Option<()> {
     let text = match raw {
@@ -174,8 +223,7 @@ fn expand(
             Part::Literal(text) => out.extend_from_slice(text.as_bytes()),
             Part::Hash => out.extend_from_slice(id.to_string().as_bytes()),
             Part::Parents => {
-                let parents = walk::parse(raw?)?.parents;
-                let hex: Vec<String> = parents.iter().map(ToString::to_string).collect();
+                let hex: Vec<String> = parents?.iter().map(ToString::to_string).collect();
                 out.extend_from_slice(hex.join(" ").as_bytes());
             }
             Part::AuthorName | Part::AuthorEmail => {
