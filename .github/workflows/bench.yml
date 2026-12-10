@@ -3,6 +3,10 @@ name: bench
 on:
   workflow_dispatch:
     inputs:
+      git_versions:
+        type: boolean
+        description: Run the Ubuntu and Windows Git 2.44/2.56 verification matrix
+        default: false
       legacy:
         type: boolean
         description: Run the pre-M3 comparison suite
@@ -20,12 +24,16 @@ env:
   TARGET_REPO_SHA: 63f1979ed782bd3b910ea8c9488db8ff1d472b59
 
 jobs:
+  git-versions:
+    if: inputs.git_versions
+    uses: ./.github/workflows/git-version-matrix.yml
+
   m3:
-    if: '!inputs.legacy && !inputs.simulator_only'
+    if: '!inputs.git_versions && !inputs.legacy && !inputs.simulator_only'
     uses: ./.github/workflows/m3-matrix.yml
 
   bench:
-    if: inputs.legacy && !inputs.simulator_only
+    if: '!inputs.git_versions && inputs.legacy && !inputs.simulator_only'
     strategy:
       fail-fast: false
       matrix:
@@ -178,7 +186,7 @@ jobs:
 
   # Node replay (C0, C0w, C1, C2): the same call sequence in one Node process.
   node-ubuntu:
-    if: inputs.legacy && !inputs.simulator_only
+    if: '!inputs.git_versions && inputs.legacy && !inputs.simulator_only'
     name: node-ubuntu (${{ matrix.cond }})
     strategy:
       fail-fast: false
@@ -232,7 +240,7 @@ jobs:
           if-no-files-found: warn
 
   node-windows:
-    if: inputs.legacy && !inputs.simulator_only
+    if: '!inputs.git_versions && inputs.legacy && !inputs.simulator_only'
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -329,7 +337,7 @@ jobs:
 
   node-summary:
     needs: [node-ubuntu, node-windows]
-    if: always() && inputs.legacy && !inputs.simulator_only
+    if: always() && !inputs.git_versions && inputs.legacy && !inputs.simulator_only
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -354,7 +362,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   simulator:
-    if: inputs.legacy || inputs.simulator_only
+    if: '!inputs.git_versions && (inputs.legacy || inputs.simulator_only)'
     name: simulator (${{ matrix.condition }})
     runs-on: ubuntu-latest
     # P2 can rescan thousands of files in each cold session on a fresh checkout.

@@ -3,6 +3,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::sync::OnceLock;
 
 use tempfile::TempDir;
 
@@ -56,9 +57,47 @@ impl Fixture {
         // Windows working trees cannot contain the literal double quote.
         match self {
             Self::SpecialPaths if cfg!(windows) => Some("Windows forbids double quotes in paths"),
+            Self::Reftable if reftable_unsupported() => Some("Git does not support reftable"),
             _ => None,
         }
     }
+}
+
+fn scratch() -> io::Result<PathBuf> {
+    let scratch = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(2)
+        .ok_or_else(|| io::Error::other("cannot locate workspace root"))?
+        .join(".scratch");
+    fs::create_dir_all(&scratch)?;
+    Ok(scratch)
+}
+
+fn reftable_unsupported() -> bool {
+    static UNSUPPORTED: OnceLock<bool> = OnceLock::new();
+    *UNSUPPORTED.get_or_init(|| {
+        let probe = || -> io::Result<bool> {
+            let dir = tempfile::tempdir_in(scratch()?)?;
+            let git = Git::new(&dir.path().join("gitconfig"))?;
+            let output = git.run(
+                dir.path(),
+                &[
+                    "init",
+                    "-q",
+                    "--bare",
+                    "--template=",
+                    "--ref-format=reftable",
+                    "probe.git",
+                ],
+            )?;
+            Ok(output.status.code() == Some(128)
+                && output
+                    .stderr
+                    .starts_with(b"fatal: unknown ref storage format 'reftable'"))
+        };
+        // Other failures must surface when setting up the real fixture.
+        probe().unwrap_or(false)
+    })
 }
 
 /// Owns the temporary worktree, its Git config, and any sibling repositories.
@@ -73,13 +112,7 @@ impl Repo {
         if let Some(reason) = fixture.skip_reason() {
             return Err(io::Error::new(io::ErrorKind::Unsupported, reason));
         }
-        let scratch = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .ancestors()
-            .nth(2)
-            .ok_or_else(|| io::Error::other("cannot locate workspace root"))?
-            .join(".scratch");
-        fs::create_dir_all(&scratch)?;
-        let temp = tempfile::tempdir_in(scratch)?;
+        let temp = tempfile::tempdir_in(scratch()?)?;
         let path = temp.path().join("repo");
         fs::create_dir(&path)?;
         let git = Git::new(&temp.path().join("gitconfig"))?;

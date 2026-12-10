@@ -36,6 +36,9 @@ fn upstream_format_through_gitc_and_daemon() {
         (Fixture::Reftable, Fallback),
         (Fixture::Replaced, Fallback),
     ] {
+        if fixture.skip_reason().is_some() {
+            continue;
+        }
         let harness = Harness::new(fixture);
         harness.assert(
             &[
