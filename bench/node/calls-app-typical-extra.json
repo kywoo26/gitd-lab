@@ -1,0 +1,8 @@
+[
+  ["ls-files", "--stage", "-z", "--", "docs/readme.txt"],
+  ["rev-list", "--parents", "main..topic"],
+  ["log", "--reverse", "--format=%H%x00%s", "main..topic", "--"],
+  ["stash", "list", "--format=%H%x00%ct%x00%gs"],
+  ["diff", "--cached", "--name-only", "HEAD", "--"],
+  ["for-each-ref", "--format=%(upstream:remotename)%00%(upstream:remoteref)", "refs/heads/topic"]
+]

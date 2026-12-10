@@ -89,7 +89,7 @@ async function measureMode({ git, connect }, { gitd, env, profile, maxConnection
   }
 }
 
-function gitFirst(env, git) {
+export function gitFirst(env, git) {
   if (basename(git) === git) return env;
   const key = Object.keys(env).find(name => name.toUpperCase() === 'PATH') ?? 'PATH';
   return { ...env, [key]: [dirname(git), env[key]].filter(Boolean).join(delimiter) };
