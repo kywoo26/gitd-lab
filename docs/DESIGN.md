@@ -91,12 +91,14 @@ Node, pwsh, zsh가 의존성 없이 말할 수 있게 단순하게 둔다. 아�
 | C0w | Windows Node에서 래퍼(`cmd\git.exe`)를 거쳐 실행 | 2 + git의 자식 |
 | C1 | Node 프로세스 안에서 소켓으로 공유 데몬에 요청 | 0 (+ fallback이면 git) |
 | C1u | Windows named pipe의 왕복 비용 측정. 서버 신원 미확인, 벤치 전용 | 0 (+ fallback이면 git) |
-| C2 | Node 프로세스가 한 번 띄운 helper에 stdin·stdout으로 요청 | 0 (+ fallback이면 git) |
+| C2 | Node 프로세스가 띄운 helper에 stdin·stdout으로 요청 | 0 (+ fallback이면 git) |
 | E | 데몬 없이 같은 라우터를 한 번 실행 | 1 |
 
 판단의 중심은 같은 Node 프로세스 안에서 같은 호출 순서를 재생한 결과다. Linux에서는 C0 대 C1·C2, Windows에서는 C0·C0w 대 C2를 비교한다. 데몬이나 helper가 꺼진 첫 호출과 반복 호출을 따로 잰다. A0 대 B는 얇은 exe를 거치는 비용을 볼 뿐이다.
 
-Windows의 Node는 파이프 서버 신원을 확인할 수 없어 [공유 데몬에 연결하지 않는다](PROTOCOL.md#서버-신원-확인). 제품 경로는 앱이 직접 띄우는 C2다. C1u는 같은 Node 재생 벤치에서 Windows 파이프 비용을 따로 측정할 때만 `--allow-unverified-pipe`로 켠다.
+Windows의 Node는 파이프 서버 신원을 확인할 수 없어 [공유 데몬에 연결하지 않는다](PROTOCOL.md#서버-신원-확인). 제품 경로는 앱이 직접 띄우는 C2다. Node의 `createClient({ maxConnections: 4 })`는 겹친 호출에 필요한 연결을 상한까지 연다. 기본 상한은 4다. 소켓 연결은 한 데몬을 공유하고, stdio 연결마다 helper를 하나 띄운다. 재생 벤치에서 `--max-connections`로 상한을 바꿔 비교할 수 있다.
+
+C1u는 같은 Node 재생 벤치에서 Windows 파이프 비용을 따로 측정할 때만 `--allow-unverified-pipe`로 켠다.
 
 - **동등한 git을 기준으로 잰다.** Windows C0는 실제 `git.exe`의 절대 경로로 부른다. C0w는 래퍼를 거치는 비용을 보여 준다. A1 옵션(fsmonitor, maintenance)은 하나씩 켜서 잰다.
 - **직접 처리 비율을 함께 낸다.** 호출 전체를 분모로 직접 처리, fallback, 출력 불일치 건수를 싣고, fallback으로 진짜 git을 돌린 시간도 총시간에 넣는다. 불일치는 숨기지 않고 실패로 센다.

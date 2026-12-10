@@ -101,6 +101,7 @@ fn same_environment(request: &Request) -> bool {
 /// missing one on stderr), configuration git accepts (`config`), read
 /// from the files git reads (`config_files`).
 fn open(cwd: &Path, form: &Form) -> Option<gix::Repository> {
+    let _span = gix::trace::coarse!("gitd.open");
     let repo = gix::discover(cwd).ok()?;
     let config = repo.config_snapshot();
     let files_refs = config

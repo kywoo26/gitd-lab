@@ -33,12 +33,15 @@ pub(super) fn answer(
 ) -> Option<Vec<u8>> {
     let config = repo.config_snapshot();
     let cwd = Path::new(&request.cwd);
-    let untracked = supported(status, repo, &config)?;
+    let untracked = gix::trace::coarse!("gitd.status_checks")
+        .into_scope(|| supported(status, repo, &config))?;
     // git looks HEAD up in the commit graph, and says so if it cannot
     // load one.
-    super::commit_graph::load(repo).ok()?;
-    let head = super::head(repo)?;
-    let head_tree = repo.find_commit(head).ok()?.tree_id().ok()?.detach();
+    let (head, head_tree) = gix::trace::coarse!("gitd.head").into_scope(|| {
+        super::commit_graph::load(repo).ok()?;
+        let head = super::head(repo)?;
+        Some((head, repo.find_commit(head).ok()?.tree_id().ok()?.detach()))
+    })?;
     let prefix = prefix(repo, &config, cwd)?;
     let layout = v2::Layout {
         nul: status.nul,
@@ -47,13 +50,16 @@ pub(super) fn answer(
     };
     let mut out = Vec::new();
     if status.branch {
-        v2::header(head, &branch::branch(repo, head)?, layout, &mut out);
+        let branch =
+            gix::trace::coarse!("gitd.branch").into_scope(|| branch::branch(repo, head))?;
+        v2::header(head, &branch, layout, &mut out);
     }
     let copies = ["status.renames", "diff.renames"]
         .into_iter()
         .find_map(|key| config.string(key))
         .is_some_and(|value| value == "copy" || value == "copies");
     let changes = collect::changes(repo, head_tree, untracked, copies, refreshes(request)?)?;
+    let _span = gix::trace::coarse!("gitd.output");
     match status.format {
         Format::V1 => v1::body(&changes, &mut out),
         Format::V2 => v2::body(&changes, layout, &mut out),

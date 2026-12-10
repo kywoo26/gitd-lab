@@ -24,7 +24,12 @@ test('real daemon on a protected Unix socket, and unavailable daemon', {
   ].includes(key)) delete env[key];
   const gitd = resolve('target/debug/gitd');
   const absent = createClient({ env, gitd: '' });
-  const client = createClient({ env, gitd });
+  let launches = 0, connections = 0;
+  const client = createClient({ env, gitd, maxConnections: 2, async connect(options) {
+    const connection = await connectSocket({ ...options, onLaunch: () => launches++ });
+    if (connection) connections++;
+    return connection;
+  } });
   t.after(async () => {
     client.close();
     absent.close();
@@ -35,13 +40,16 @@ test('real daemon on a protected Unix socket, and unavailable daemon', {
     const expected = await runGit(argv, { cwd, env });
     assert.deepEqual(await absent.run(argv, { cwd }), { ...expected, route: 'fallback', daemon: false });
   }
-  for (const argv of [['status', '--porcelain=v2', '-b'], ['rev-parse', '--verify', 'missing']]) {
-    const expected = await runGit(argv, { cwd, env });
-    const { route, daemon, ...output } = await client.run(argv, { cwd });
+  await Promise.all([['status', '--porcelain=v2', '-b'], ['rev-parse', '--verify', 'missing']].map(async argv => {
+    const [expected, { route, daemon, ...output }] = await Promise.all([
+      runGit(argv, { cwd, env }), client.run(argv, { cwd }),
+    ]);
     assert.equal(daemon, true);
     assert.ok(['git', 'native', 'fallback'].includes(route));
     assert.deepEqual(output, { stdout: expected.stdout, stderr: expected.stderr, code: expected.code });
-  }
+  }));
+  assert.equal(launches, 1);
+  assert.equal(connections, 2);
   // The daemon started with this env answers a born HEAD in-process.
   const identity = ['-c', 'user.name=T', '-c', 'user.email=t@example.invalid'];
   assert.equal((await runGit([...identity, 'commit', '-q', '--allow-empty', '-m', 'x'], { cwd, env })).code, 0);
