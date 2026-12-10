@@ -8,11 +8,13 @@
 //! `native::answer`.
 
 mod cat_file;
+mod config_get;
 mod log;
 mod rev_parse;
 mod submodule_status;
 mod tree_path;
 
+pub use config_get::ConfigGet;
 pub use log::{Ending, Log};
 pub use tree_path::{Rev, TreePath};
 
@@ -25,6 +27,8 @@ pub enum Form {
     Log(Log),
     /// `git cat-file -s <rev>:<path>`
     CatFileSize(TreePath),
+    /// `git config --get <key>`
+    ConfigGet(ConfigGet),
     /// `git submodule status`
     SubmoduleStatus,
 }
@@ -41,6 +45,7 @@ pub fn parse(argv: &[String]) -> Option<Form> {
         "rev-parse" => rev_parse::parse(rest),
         "log" => log::parse(rest).map(Form::Log),
         "cat-file" => cat_file::parse(rest),
+        "config" => config_get::parse(rest).map(Form::ConfigGet),
         "submodule" => submodule_status::parse(rest),
         _ => None,
     }
@@ -59,19 +64,26 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
         rev: Rev::Head,
         path: "tracked.txt".to_owned(),
     };
+    let config_get = ConfigGet {
+        section: "core".to_owned(),
+        subsection: None,
+        name: "bare".to_owned(),
+    };
     [
         Form::RevParseHead,
         Form::Log(log),
         Form::CatFileSize(size),
+        Form::ConfigGet(config_get),
         Form::SubmoduleStatus,
     ]
     .into_iter()
     .map(|form| {
         let argv: &'static [&'static str] = match form {
             Form::RevParseHead => &["rev-parse", "HEAD"],
-            Form::SubmoduleStatus => &["submodule", "status"],
             Form::Log(_) => &["log", "-n", "1", "--format=%H"],
             Form::CatFileSize(_) => &["cat-file", "-s", "HEAD:tracked.txt"],
+            Form::ConfigGet(_) => &["config", "--get", "core.bare"],
+            Form::SubmoduleStatus => &["submodule", "status"],
         };
         (form, argv)
     })
@@ -111,6 +123,15 @@ mod tests {
                 &["--no-pager", "--no-pager", "log", "-1", "--format=%H"],
                 Some(log),
             ),
+            (
+                &["config", "--get", "commit.template"],
+                Some(Form::ConfigGet(ConfigGet {
+                    section: "commit".to_owned(),
+                    subsection: None,
+                    name: "template".to_owned(),
+                })),
+            ),
+            (&["config", "commit.template"], None),
             (&[], None),
             (&["--no-pager"], None),
             (&["-c", "x.y=z", "rev-parse", "HEAD"], None),
