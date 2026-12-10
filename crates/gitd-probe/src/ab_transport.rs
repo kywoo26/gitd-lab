@@ -179,4 +179,5 @@ pub(crate) fn exchange(
     reply: &mut Reply,
 ) -> io::Result<Outcome> {
     client::exchange(writer, reader, request, &mut reply.1, &mut reply.2)
+        .map_err(|failure| failure.error)
 }

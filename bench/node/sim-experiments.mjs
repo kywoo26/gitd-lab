@@ -50,6 +50,7 @@ async function sample(run) {
 try {
   await checked(['clone', '--quiet', '--local', '--no-hardlinks', resolve(source), repo], 'git', temp, env);
   await git('remote', 'set-url', '--push', 'origin', 'DISABLED_no_push');
+  await checked(['bench/prepare-repo.py', repo, resolve(dest, 'repo-preparation.json')], 'python3', process.cwd(), env);
   const base = (await git('rev-parse', 'HEAD')).stdout.toString().trim();
   const write = {};
   for (const command of ['add', 'commit']) {

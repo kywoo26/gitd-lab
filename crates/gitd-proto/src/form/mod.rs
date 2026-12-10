@@ -8,6 +8,7 @@
 //! `native::answer`.
 
 mod config_get;
+mod diff;
 mod for_each_ref;
 mod log;
 mod rev_parse;
@@ -17,7 +18,7 @@ mod submodule_status;
 pub use config_get::ConfigGet;
 pub use for_each_ref::{Atom, ForEachRef};
 pub use log::{Ending, Log, Part};
-pub use status::{Status, Untracked};
+pub use status::{Format, Status, Untracked};
 
 /// A call the daemon may answer in-process.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,8 +28,10 @@ pub enum Form {
     /// `git log -n <N> --format=<template> [-z]` and its spellings, maybe
     /// after `-c i18n.logOutputEncoding=UTF-8`.
     Log(Log),
-    /// `git status --porcelain=v2` and its switches.
+    /// `git status --porcelain=v2` and its switches, and `git status -z`.
     Status(Status),
+    /// `git diff --name-status -z --diff-filter=ADMR --`
+    DiffNameStatus,
     ForEachRef(ForEachRef),
     /// `git config --get <key>`
     ConfigGet(ConfigGet),
@@ -59,6 +62,7 @@ pub fn parse(argv: &[String]) -> Option<Form> {
         "for-each-ref" => for_each_ref::parse(rest).map(Form::ForEachRef),
         "log" => log::parse(rest, false).map(Form::Log),
         "status" => status::parse(rest).map(Form::Status),
+        "diff" => diff::parse(rest),
         "config" => config_get::parse(rest).map(Form::ConfigGet),
         "submodule" => submodule_status::parse(rest),
         _ => None,
@@ -77,9 +81,16 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
         utf8_output: false,
     };
     let status = Status {
+        format: Format::V2,
         branch: true,
         nul: false,
         untracked: None,
+    };
+    let status_v1 = Status {
+        format: Format::V1,
+        branch: false,
+        nul: true,
+        untracked: Some(Untracked::All),
     };
     let log_template = Log {
         max_count: 1,
@@ -116,6 +127,8 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
         Form::Log(log),
         Form::Log(log_template),
         Form::Status(status),
+        Form::Status(status_v1),
+        Form::DiffNameStatus,
         Form::ConfigGet(config_get),
         Form::ForEachRef(refs),
         Form::ForEachRef(objects),
@@ -135,7 +148,9 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
                 "-z",
             ],
             Form::Log(_) => &["log", "-n", "1", "--format=%H"],
+            Form::Status(status) if status.format == Format::V1 => &["status", "-z", "-uall"],
             Form::Status(_) => &["status", "--porcelain=v2", "-b"],
+            Form::DiffNameStatus => &["diff", "--name-status", "-z", "--diff-filter=ADMR", "--"],
             Form::ConfigGet(_) => &["config", "--get", "core.bare"],
             Form::ForEachRef(refs) if refs.atoms.contains(&Atom::PeeledObjectName) => object_query,
             Form::SubmoduleStatus => &["submodule", "status"],
@@ -234,11 +249,17 @@ mod tests {
             (
                 &["--no-optional-locks", "status", "--porcelain=2", "-z"],
                 Some(Form::Status(Status {
+                    format: Format::V2,
                     branch: false,
                     nul: true,
                     untracked: None,
                 })),
             ),
+            (
+                &["diff", "--name-status", "-z", "--diff-filter=ADMR", "--"],
+                Some(Form::DiffNameStatus),
+            ),
+            (&["diff"], None),
             (&[], None),
             (&["--no-pager"], None),
             (&["--no-optional-locks"], None),

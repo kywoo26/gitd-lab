@@ -581,8 +581,10 @@ pub(super) fn rules(form: &Form) -> impl Iterator<Item = &'static Rule> {
     let log = matches!(form, Form::Log(_) | Form::SubmoduleStatus);
     // `status` reads the index, the submodules and, for its branch lines,
     // the remotes; its diff settings are those of `diff`.
+    // `diff` reads the first two as well.
     let status = matches!(form, Form::Status(_));
-    let submodule = status || matches!(form, Form::SubmoduleStatus);
+    let diff = matches!(form, Form::DiffNameStatus);
+    let submodule = status || diff || matches!(form, Form::SubmoduleStatus);
     let upstream = matches!(form, Form::Status(status) if status.branch)
         || matches!(form, Form::ForEachRef(refs) if refs.atoms.contains(&Atom::Track));
     (CONFIG_GET_RULES.iter().filter(move |_| config_get))
@@ -591,7 +593,7 @@ pub(super) fn rules(form: &Form) -> impl Iterator<Item = &'static Rule> {
         .chain(RULES.iter().filter(move |rule| {
             !config_get
                 && match rule.section {
-                    "diff" => log || status,
+                    "diff" => log || status || diff,
                     "log" | "grep" | "format" | "pretty" | "notes" => log,
                     _ => true,
                 }

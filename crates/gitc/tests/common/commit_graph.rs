@@ -15,9 +15,9 @@ fn git(harness: &Harness, args: &[&str]) {
 fn check(harness: &Harness, expected: Expect) {
     for (form, argv) in gitd_proto::form::examples() {
         let route = match form {
-            gitd_proto::form::Form::RevParseHead | gitd_proto::form::Form::ConfigGet(_) => {
-                Expect::Native
-            }
+            gitd_proto::form::Form::RevParseHead
+            | gitd_proto::form::Form::ConfigGet(_)
+            | gitd_proto::form::Form::DiffNameStatus => Expect::Native,
             gitd_proto::form::Form::Log(_)
             | gitd_proto::form::Form::ForEachRef(_)
             | gitd_proto::form::Form::Status(_) => expected,

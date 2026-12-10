@@ -1,0 +1,3 @@
+[[scenario]]
+name = "status"
+args = ["status", "--porcelain=v2", "-b"]

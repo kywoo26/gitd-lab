@@ -12,9 +12,9 @@ pub const FORCE_ENV: &str = "GITC_FORCE_DAEMON";
 pub enum Plan {
     /// Run the real git.
     Git,
-    /// Ask the daemon; run the real git if the daemon cannot be reached.
+    /// Ask the daemon; fall back on transport failure before delivering output.
     Daemon,
-    /// Ask the daemon; fail if it cannot be reached.
+    /// Ask the daemon; fail on transport errors.
     DaemonOrFail,
 }
 

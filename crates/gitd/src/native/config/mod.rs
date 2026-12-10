@@ -257,7 +257,10 @@ mod tests {
             key.section == "submodule" || key.section == "index" && key.name == "threads"
         };
         for (form, _) in gitd_proto::form::examples() {
-            let reads = matches!(form, Form::SubmoduleStatus | Form::Status(_));
+            let reads = matches!(
+                form,
+                Form::SubmoduleStatus | Form::Status(_) | Form::DiffNameStatus
+            );
             assert_eq!(keys(&form).iter().any(extra), reads, "{form:?}");
         }
     }

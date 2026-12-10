@@ -1,11 +1,14 @@
-//! `git status --porcelain=v2`.
+//! `git status --porcelain=v2` and `git status -z`.
 //!
-//! 1. arguments: `form::Status`: the branch lines, `-z`, the untracked
-//!    mode.
+//! 1. arguments: `form::Status`: the format, the branch lines, `-z`, the
+//!    untracked mode.
 //! 2. repository: a state in which git's lines are known (`supported`,
 //!    `branch::branch`, `collect::changes`). Anything else is git's.
 //! 3. output: the branch lines, a line per changed path, a line per
-//!    untracked path (`v2`).
+//!    untracked path (`v2`, `v1`).
+//!
+//! `git diff` compares the index with the work tree the same way, so its
+//! module takes that half from here (`unstaged`, `worktree_supported`).
 
 mod branch;
 mod collect;
@@ -13,11 +16,13 @@ mod distance;
 mod rules;
 mod staged;
 mod untracked;
+mod v1;
 mod v2;
+mod worktree;
 
 use std::path::Path;
 
-use gitd_proto::form::{Status, Untracked};
+use gitd_proto::form::{Format, Status, Untracked};
 use gitd_proto::request::Request;
 
 pub(super) fn answer(
@@ -45,9 +50,14 @@ pub(super) fn answer(
         .find_map(|key| config.string(key))
         .is_some_and(|value| value == "copy" || value == "copies");
     let changes = collect::changes(repo, head_tree, untracked, copies, refreshes(request)?)?;
-    v2::body(&changes, layout, &mut out);
+    match status.format {
+        Format::V1 => v1::body(&changes, &mut out),
+        Format::V2 => v2::body(&changes, layout, &mut out),
+    }
     Some(out)
 }
+
+pub(super) use collect::unstaged;
 
 /// What git keeps in its directory while one of these is under way.
 const UNDER_WAY: [&str; 7] = [
@@ -68,13 +78,10 @@ const BOOLEAN: [&str; 9] = ["", "true", "false", "yes", "no", "on", "off", "1", 
 /// - without `-z`, a directory below the top of the work tree: paths are
 ///   then relative to it;
 /// - `status.showStash`: a line with the number of stashes;
-/// - sparse checkout: git looks at files the index says to skip;
 /// - a merge, rebase, cherry-pick, revert or bisect under way: git reads
 ///   its state, and names the upstream of a detached HEAD from it;
-/// - an ignore or attributes file given by a relative path, which git
-///   takes from the caller's directory and gix from the daemon's;
-/// - `core.fsmonitor` naming a hook, which git would run;
 /// - `diff.orderFile`, which git reads, and dies if it cannot;
+/// - what `worktree_supported` lists.
 fn supported(
     status: &Status,
     repo: &gix::Repository,
@@ -82,26 +89,12 @@ fn supported(
     cwd: &Path,
 ) -> Option<Untracked> {
     let at_top = repo.workdir().is_some_and(|workdir| workdir == cwd);
-    let enabled = |key: &str| config.boolean(key).unwrap_or(false);
-    let relative = |key: &str| {
-        config.string(key).is_some_and(|path| {
-            let home = path.starts_with(b"~/");
-            !home && !gix::path::from_bstr(path).is_ok_and(|path| path.is_absolute())
-        })
-    };
     let under_way = |name: &&str| repo.git_dir().join(name).symlink_metadata().is_ok();
-    let hook = config
-        .string("core.fsmonitor")
-        .is_some_and(|value| !BOOLEAN.iter().any(|word| value == *word));
     let refused = (!status.nul && !at_top)
-        || hook
         || config.string("diff.orderFile").is_some()
-        || enabled("status.showStash")
-        || enabled("core.sparseCheckout")
-        || relative("core.excludesFile")
-        || relative("core.attributesFile")
+        || config.boolean("status.showStash").unwrap_or(false)
         || UNDER_WAY.iter().any(under_way);
-    if refused {
+    if refused || !worktree_supported(config) {
         return None;
     }
     status.untracked.or_else(|| {
@@ -113,6 +106,26 @@ fn supported(
             Some(_) => None,
         }
     })
+}
+
+/// Whether git and gix look at the same files of the work tree. Not with:
+///
+/// - sparse checkout: git looks at files the index says to skip;
+/// - an ignore or attributes file given by a relative path, which git
+///   takes from the caller's directory and gix from the daemon's;
+/// - `core.fsmonitor` naming a hook, which git would run.
+pub(super) fn worktree_supported(config: &gix::config::Snapshot<'_>) -> bool {
+    let relative = |key: &str| {
+        config.string(key).is_some_and(|path| {
+            let home = path.starts_with(b"~/");
+            !home && !gix::path::from_bstr(path).is_ok_and(|path| path.is_absolute())
+        })
+    };
+    let hook = config
+        .string("core.fsmonitor")
+        .is_some_and(|value| !BOOLEAN.iter().any(|word| value == *word));
+    let sparse = config.boolean("core.sparseCheckout").unwrap_or(false);
+    !(hook || sparse || relative("core.excludesFile") || relative("core.attributesFile"))
 }
 
 /// Whether the caller's git would write the index it refreshed

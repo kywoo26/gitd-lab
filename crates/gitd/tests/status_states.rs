@@ -4,7 +4,8 @@
 //! things that happen to a work tree (`steps::STEPS`): edits within the
 //! second of the commit, deletions, mode and type changes, untracked files
 //! and directories, ignore rules, attributes, staging, commits, upstreams,
-//! settings. Then every status form is sent to `gitd --stdio`. A fallback
+//! settings. Then every status form and the diff form are sent to
+//! `gitd --stdio`. A fallback
 //! is always right; an in-process answer must be git's stdout to the
 //! byte, with nothing on stderr and exit code 0. A case that differs is
 //! reported with its seed and steps.
@@ -27,8 +28,9 @@ use std::time::Instant;
 use lab::Lab;
 use steps::{Rng, STEPS, Step};
 
-/// The forms, those that leave the index alone first: a plain `status`
-/// lets git write the index it refreshed, which the later ones would see.
+/// The forms, those that leave the index alone first: a plain `status` or
+/// a `diff` lets git write the index it refreshed, which the later ones
+/// would see.
 const FORMS: &[&[&str]] = &[
     &["--no-optional-locks", "status", "--porcelain=v2", "-b"],
     &[
@@ -42,7 +44,11 @@ const FORMS: &[&[&str]] = &[
     &["--no-optional-locks", "status", "--porcelain=v2", "-uno"],
     &["status", "--porcelain=v2", "-b"],
     &["status", "--porcelain=v2", "-z", "-unormal"],
+    &["status", "-z", "-uall"],
+    &["status", "-z"],
+    DIFF,
 ];
+const DIFF: &[&str] = &["diff", "--name-status", "-z", "--diff-filter=ADMR", "--"];
 
 /// How many cases a run generates; `STATUS_CASES` asks for more.
 fn cases() -> u64 {
@@ -202,7 +208,8 @@ fn common_states_are_answered_in_process() {
 
 /// An unchanged file whose time is not the index's: a git that may write
 /// the index refreshes it, so the call is git's. A caller that keeps git
-/// from writing gets the answer in-process, compared by content.
+/// from writing gets the answer in-process, compared by content. `git
+/// diff` writes the index whatever it is told about locks.
 #[test]
 fn stale_stat_data_is_left_to_a_git_that_refreshes() {
     let mut lab = Lab::new();
@@ -215,8 +222,12 @@ fn stale_stat_data_is_left_to_a_git_that_refreshes() {
     for _ in 0..2 {
         assert_eq!(lab.ask(&quiet), Some(lab.git(&quiet).stdout));
         assert_eq!(lab.ask(plain), None);
+        assert_eq!(lab.ask(&["status", "-z", "-uall"]), None);
+        assert_eq!(lab.ask(DIFF), None);
+        assert_eq!(lab.ask(&[&["--no-optional-locks"], DIFF].concat()), None);
     }
     // git refreshes the index, and the next call is the daemon's.
     let refreshed = lab.git(plain).stdout;
     assert_eq!(lab.ask(plain), Some(refreshed));
+    assert_eq!(lab.ask(DIFF), Some(lab.git(DIFF).stdout));
 }
