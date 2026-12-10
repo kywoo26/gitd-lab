@@ -14,10 +14,12 @@
 mod cat_file;
 pub(crate) mod config;
 mod environment;
+mod gitdir;
 mod log;
 mod ls_files;
 mod rev_parse;
 mod show;
+mod submodule_status;
 mod tree_path;
 
 use std::path::Path;
@@ -50,6 +52,7 @@ pub(crate) fn answer(request: &Request) -> Answer {
                 Form::CatFileSize(target) => cat_file::answer(&target, &repo),
                 Form::LsFilesStage(files) => ls_files::answer(&files, &repo, cwd),
                 Form::Show(target) => show::answer(&target, &repo, cwd),
+                Form::SubmoduleStatus => submodule_status::answer(&repo, Path::new(&request.cwd)),
             }
         });
     stdout.map_or(Answer::Fallback, Answer::Native)
@@ -85,6 +88,7 @@ fn open(cwd: &Path) -> Option<gix::Repository> {
         && files_refs
         && !alternates.exists()
         && found_as_git_finds_it(cwd, repo.workdir()?)
+        && gitdir::supported(&repo)
         && config::supported(config.plumbing());
     supported.then_some(repo)
 }

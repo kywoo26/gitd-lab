@@ -12,6 +12,7 @@ mod log;
 mod ls_files;
 mod rev_parse;
 mod show;
+mod submodule_status;
 mod tree_path;
 
 pub use log::{Ending, Log};
@@ -32,6 +33,8 @@ pub enum Form {
     /// `git show --textconv <rev>:<path>`, with `-c i18n.logOutputEncoding=UTF-8`
     /// before `show` if the caller sets it.
     Show(TreePath),
+    /// `git submodule status`
+    SubmoduleStatus,
 }
 
 /// Recognizes `argv`, the arguments after `git`. `None` means the call is
@@ -64,6 +67,7 @@ pub fn parse(argv: &[String]) -> Option<Form> {
         "log" => log::parse(rest).map(Form::Log),
         "cat-file" => cat_file::parse(rest),
         "ls-files" => ls_files::parse(rest),
+        "submodule" => submodule_status::parse(rest),
         _ => None,
     }
 }
@@ -90,6 +94,7 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
         Form::CatFileSize(size.clone()),
         Form::LsFilesStage(files),
         Form::Show(size),
+        Form::SubmoduleStatus,
     ]
     .into_iter()
     .map(|form| {
@@ -99,6 +104,7 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
             Form::CatFileSize(_) => &["cat-file", "-s", "HEAD:tracked.txt"],
             Form::LsFilesStage(_) => &["ls-files", "--stage", "--", "tracked.txt"],
             Form::Show(_) => &["show", "--textconv", "HEAD:tracked.txt"],
+            Form::SubmoduleStatus => &["submodule", "status"],
         };
         (form, argv)
     })
