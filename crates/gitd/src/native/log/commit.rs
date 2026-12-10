@@ -61,7 +61,7 @@ pub(super) fn parse(raw: &[u8]) -> Option<Text<'_>> {
 
 /// Whether git takes the encoding `name` for UTF-8 (`same_encoding`): `utf`
 /// in any case, maybe `-`, then `8`.
-fn utf8(name: &[u8]) -> bool {
+pub(super) fn utf8(name: &[u8]) -> bool {
     let Some(rest) = name
         .get(..3)
         .filter(|utf| utf.eq_ignore_ascii_case(b"utf"))

@@ -5,10 +5,11 @@
 //! 2. repository: history as git sees it is the history in the objects
 //!    (no shallow file, grafts or replace refs) and no signature output.
 //!    Any template needs UTF-8 output (`-c i18n.logOutputEncoding=UTF-8`,
-//!    or no `i18n` encoding set) and a mailmap git reads without error,
-//!    from the work tree only (`mailmap`). A template that reads more than
-//!    ids also needs commits git reads as written (`commit`) and the
-//!    default decoration set (`decorations`).
+//!    or an `i18n` encoding git takes for UTF-8, or none) and mailmap
+//!    files git opens without error. `%aN`/`%aE` also need the mailmap of
+//!    the work tree only (`mailmap`). A template that reads more than ids
+//!    also needs commits git reads as written (`commit`) and the default
+//!    decoration set (`decorations`).
 //! 3. output: git's walk from HEAD (`walk`), each commit's template
 //!    expanded (`expand`), each followed by, or separated by, the line
 //!    ending.
@@ -88,21 +89,22 @@ impl Readers {
     fn new(log: &Log, repo: &gix::Repository) -> Option<Self> {
         let mut readers = Self::default();
         // git formats in UTF-8 and converts the whole output, ids too, to
-        // the log encoding.
-        let encodings = ["i18n.logOutputEncoding", "i18n.commitEncoding"];
-        if !log.utf8_output && encodings.iter().any(|key| set(repo, key)) {
+        // the log output encoding.
+        if !log.utf8_output && !output_in_utf8(repo)? {
             return None;
         }
-        // `log` reads the mailmap whenever `log.mailmap` is on, as it is by
-        // default, and `%aN`/`%aE` read it in any case; a mailmap git
-        // cannot read is an error on stderr either way.
+        // `%aN`/`%aE` read the mailmap to map with it. `log` also reads it
+        // whenever `log.mailmap` is on, as it is by default, and then only
+        // a file it cannot open shows, on stderr.
         let uses = |wanted: &[Part]| log.template.iter().any(|part| wanted.contains(part));
         let mailmap_on = repo
             .config_snapshot()
             .boolean("log.mailmap")
             .unwrap_or(true);
-        if mailmap_on || uses(&[Part::AuthorName, Part::AuthorEmail]) {
+        if uses(&[Part::AuthorName, Part::AuthorEmail]) {
             readers.mailmap = Some(read_mailmap(repo)?);
+        } else if mailmap_on {
+            mailmap_opens(repo)?;
         }
         if log.hash_only() {
             return Some(readers);
@@ -120,6 +122,47 @@ impl Readers {
         }
         Some(readers)
     }
+}
+
+/// Whether the output encoding git picks (`get_log_output_encoding`: the
+/// last `i18n.logOutputEncoding`, else the last `i18n.commitEncoding`, else
+/// UTF-8) is UTF-8 to `same_encoding`. `i18n.commitEncoding` names the
+/// encoding of new commits; how a commit is written is its own `encoding`
+/// header (`commit`). `None` for a key set without a value.
+fn output_in_utf8(repo: &gix::Repository) -> Option<bool> {
+    let config = repo.config_snapshot();
+    for key in ["i18n.logOutputEncoding", "i18n.commitEncoding"] {
+        if set(repo, key) {
+            return Some(commit::utf8(&config.string(key)?));
+        }
+    }
+    Some(true)
+}
+
+/// Whether git opens every mailmap file without an error: `.mailmap` (not
+/// followed if a symbolic link) and `mailmap.file` (followed) each missing
+/// or a regular file. `mailmap.blob` is left to git.
+fn mailmap_opens(repo: &gix::Repository) -> Option<()> {
+    if set(repo, "mailmap.blob") {
+        return None;
+    }
+    let top = repo.workdir()?;
+    match top.join(".mailmap").symlink_metadata() {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Ok(meta) if meta.is_file() => {}
+        _ => return None,
+    }
+    if set(repo, "mailmap.file") {
+        let value = repo.config_snapshot().string("mailmap.file")?;
+        let value = gix::path::from_bstring(value).ok()?;
+        // git runs in the top of the work tree and expands `~/`.
+        let path = match value.strip_prefix("~") {
+            Ok(rest) => std::path::PathBuf::from(std::env::var_os("HOME")?).join(rest),
+            Err(_) => top.join(value),
+        };
+        super::config_files::readable_or_missing(&path).then_some(())?;
+    }
+    Some(())
 }
 
 /// The mailmap git reads in a work tree: `.mailmap` at its top, opened

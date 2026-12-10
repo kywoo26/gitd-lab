@@ -178,6 +178,8 @@ fn tag_target(raw: &[u8]) -> Option<(ObjectId, &[u8])> {
     if declared.len() >= 20 {
         return None;
     }
+    // git compares the type as a C string: up to the first NUL.
+    let declared = declared.split(|&byte| byte == 0).next().unwrap_or_default();
     Some((ObjectId::from_hex(object).ok()?, declared))
 }
 

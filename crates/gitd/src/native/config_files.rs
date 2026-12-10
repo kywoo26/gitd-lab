@@ -153,7 +153,7 @@ fn include_targets(section: &SectionRef<'_>) -> Option<Vec<PathBuf>> {
 }
 
 /// A regular file that opens, or nothing at all.
-fn readable_or_missing(path: &Path) -> bool {
+pub(super) fn readable_or_missing(path: &Path) -> bool {
     match std::fs::metadata(path) {
         Err(error) => error.kind() == std::io::ErrorKind::NotFound,
         Ok(meta) => meta.is_file() && std::fs::File::open(path).is_ok(),

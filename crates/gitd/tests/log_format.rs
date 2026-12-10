@@ -327,10 +327,16 @@ enum MailmapCase {
     Fine,
     LongLine,
     Directory,
-    MailmapFile,
+    /// `mailmap.file` names nothing: git reads no file and says nothing.
+    MissingMailmapFile,
+    /// `mailmap.file` names a file at the top of the work tree.
+    ReadableMailmapFile,
     IncludedMailmapFile,
     #[cfg(unix)]
     SymbolicLink,
+    /// `mailmap.file` is a loop of symbolic links: git reports it.
+    #[cfg(unix)]
+    MailmapFileLoop,
 }
 
 impl MailmapCase {
@@ -338,10 +344,13 @@ impl MailmapCase {
         Self::Fine,
         Self::LongLine,
         Self::Directory,
-        Self::MailmapFile,
+        Self::MissingMailmapFile,
+        Self::ReadableMailmapFile,
         Self::IncludedMailmapFile,
         #[cfg(unix)]
         Self::SymbolicLink,
+        #[cfg(unix)]
+        Self::MailmapFileLoop,
     ];
 
     fn apply(self, worker: &Worker) {
@@ -353,8 +362,12 @@ impl MailmapCase {
                 std::fs::write(mailmap, long).unwrap();
             }
             Self::Directory => std::fs::create_dir(mailmap).unwrap(),
-            Self::MailmapFile => {
-                worker.git(&["config", "mailmap.file", "/nowhere"], None);
+            Self::MissingMailmapFile => {
+                worker.git(&["config", "mailmap.file", "nowhere.txt"], None);
+            }
+            Self::ReadableMailmapFile => {
+                std::fs::write(worker.repo.join("map.txt"), "P <p@x> <author@x>\n").unwrap();
+                worker.git(&["config", "mailmap.file", "map.txt"], None);
             }
             Self::IncludedMailmapFile => {
                 append(&worker.git_dir.join("config"), "[Include]\n\tpath = inc\n");
@@ -366,6 +379,13 @@ impl MailmapCase {
                 let target = worker.repo.join("map");
                 std::fs::write(&target, "P <p@x> <author@x>\n").unwrap();
                 std::os::unix::fs::symlink(&target, mailmap).unwrap();
+            }
+            #[cfg(unix)]
+            Self::MailmapFileLoop => {
+                let looped = worker.repo.join("loop.txt");
+                let _ = std::fs::remove_file(&looped);
+                std::os::unix::fs::symlink("loop.txt", looped).unwrap();
+                worker.git(&["config", "mailmap.file", "loop.txt"], None);
             }
         }
     }
@@ -392,15 +412,24 @@ fn mailmaps_git_reads_otherwise_fall_back() {
                 let name = format!("{case:?} {setting:?} {template}");
                 let native = worker.check(&name, &argv);
                 // A mailmap is read only when the template or the setting
-                // asks for it; one git reads must be answered. An include
-                // section spelled otherwise falls back in any case.
+                // asks for it. Read to map with, only `.mailmap` itself is
+                // answered; read for nothing, any file git opens quietly.
+                // An include section spelled otherwise falls back in any
+                // case.
                 let off = setting.contains("false")
                     || setting.ends_with("=\n")
                     || setting.contains("= 0");
-                let read = !off || template == FORMAT;
-                let doubt =
-                    case == MailmapCase::IncludedMailmapFile || (case != MailmapCase::Fine && read);
-                assert!(native || doubt, "{name}: fell back");
+                let maps = template == FORMAT;
+                let opens = matches!(
+                    case,
+                    MailmapCase::Fine
+                        | MailmapCase::LongLine
+                        | MailmapCase::MissingMailmapFile
+                        | MailmapCase::ReadableMailmapFile
+                );
+                let must = case != MailmapCase::IncludedMailmapFile
+                    && (case == MailmapCase::Fine || (!maps && (off || opens)));
+                assert!(native || !must, "{name}: fell back");
             }
         }
     }
@@ -600,32 +629,62 @@ fn merges_and_every_shape_of_output() {
     worker.report();
 }
 
+/// Encoding names, and whether git takes them for UTF-8.
+const OUTPUT_ENCODINGS: [(&str, bool); 8] = [
+    ("UTF-8", true),
+    ("utf8", true),
+    ("Utf-8", true),
+    ("UTF8", true),
+    ("UTF-16LE", false),
+    ("ISO-8859-1", false),
+    ("cp949", false),
+    ("euc-kr", false),
+];
+
 #[test]
 fn output_encodings_under_every_template() {
     let mut worker = Worker::new();
     let base = worker.base.clone();
     let commit = worker.commit(AUTHOR, b"", "tip \u{e9}\n".as_bytes(), &[&base]);
     let keys = ["i18n.logOutputEncoding", "i18n.commitEncoding"];
-    let values = ["UTF-8", "utf8", "UTF-16LE", "ISO-8859-1"];
     let templates = ["--format=%H", "--format=tformat:text%%", FORMAT];
+    // One key set; both, the output key deciding; one key twice, the last
+    // deciding.
+    let mut settings: Vec<(Vec<(&str, &str)>, bool)> = Vec::new();
     for key in keys {
-        for value in values {
-            worker.reset(&commit);
-            worker.git(&["config", key, value], None);
-            for template in templates {
-                let with_c = [
-                    "-c",
-                    "i18n.logOutputEncoding=UTF-8",
-                    "log",
-                    "-n",
-                    "2",
-                    template,
-                ]
-                .map(str::to_owned);
-                let case = format!("{key}={value} {template}");
-                assert!(worker.check(&case, &with_c), "{case}: fell back with -c");
-                worker.check(&format!("{case} without -c"), &with_c[2..]);
-            }
+        for (value, utf8) in OUTPUT_ENCODINGS {
+            settings.push((vec![(key, value)], utf8));
+        }
+    }
+    let [output, commit_key] = keys;
+    settings.extend([
+        (vec![(output, "UTF-8"), (commit_key, "cp949")], true),
+        (vec![(commit_key, "cp949"), (output, "UTF-8")], true),
+        (vec![(output, "cp949"), (commit_key, "UTF-8")], false),
+        (vec![(output, "cp949"), (output, "UTF-8")], true),
+        (vec![(output, "UTF-8"), (output, "cp949")], false),
+        (vec![(commit_key, "cp949"), (commit_key, "utf8")], true),
+        (vec![(commit_key, "utf8"), (commit_key, "euc-kr")], false),
+    ]);
+    for (values, utf8) in settings {
+        worker.reset(&commit);
+        for (key, value) in &values {
+            worker.git(&["config", "--add", key, value], None);
+        }
+        for template in templates {
+            let with_c = [
+                "-c",
+                "i18n.logOutputEncoding=UTF-8",
+                "log",
+                "-n",
+                "2",
+                template,
+            ]
+            .map(str::to_owned);
+            let case = format!("{values:?} {template}");
+            assert!(worker.check(&case, &with_c), "{case}: fell back with -c");
+            let native = worker.check(&format!("{case} without -c"), &with_c[2..]);
+            assert!(native || !utf8, "{case}: fell back without -c");
         }
     }
     worker.report();
@@ -669,6 +728,8 @@ fn tags_of_every_declared_and_actual_type() {
         format!("object {commit}\ntype tag\ntag \n"),
         format!("object {commit}x\ntype commit\ntag v1\n\nmessage\n"),
         format!("object {short}\ntype commit\ntag v1\n\nmessage here\n"),
+        // git reads the type up to a NUL.
+        format!("object {commit}\ntype commit\0x\ntag v1\n\nmessage\n"),
         // A type of 20 bytes is not read; of 19 it is, and unknown.
         format!("object {commit}\ntype commitcommitcommitco\ntag v1\n\nm\n"),
         format!("type commit\nobject {commit}\ntag v1\n\nmessage\n"),
@@ -684,5 +745,10 @@ fn tags_of_every_declared_and_actual_type() {
     let tag = worker.object("tag", raw.as_bytes());
     worker.set_ref("refs/tags/v1", &tag);
     worker.check("unknown type of 19 bytes", &argv);
+    worker.reset(&commit);
+    let raw = format!("object {commit}\ntype tree\0commit\ntag v1\n\nm\n");
+    let tag = worker.object("tag", raw.as_bytes());
+    worker.set_ref("refs/tags/v1", &tag);
+    worker.check("a tree up to the NUL", &argv);
     worker.report();
 }
