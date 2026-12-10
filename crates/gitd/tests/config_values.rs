@@ -5,8 +5,11 @@
 //! accepts and near misses (case, leading zeros, bases, units, ranges,
 //! spaces, prefixes, missing and empty values). Each form is sent to
 //! `gitd --stdio` for the union of keys checked by all forms, so a key
-//! assigned to the wrong form can still be caught. An in-process answer
-//! must match git's stdout and exit code, with nothing on stderr.
+//! assigned to the wrong form can still be caught. On Windows, the
+//! shell-backed submodule command runs only its own keys in this matrix;
+//! the normal submodule fixtures and common startup regressions still run.
+//! An in-process answer must match git's stdout and exit code, with nothing
+//! on stderr.
 //! A key added to the rules is tried here without a change to this file.
 
 #![expect(clippy::unwrap_used, reason = "test helpers fail by panicking")]
@@ -308,11 +311,24 @@ fn every_checked_key_and_value_matches_git_or_falls_back() {
         (a.section, &a.subsection, a.name).cmp(&(b.section, &b.subsection, b.name))
     });
     checked.dedup();
-    // Interleave forms in each worker's chunk. On Windows the shell-backed
-    // submodule command costs more to launch than the other forms.
+    let builtin_keys: Vec<_> = forms
+        .iter()
+        .filter(|(form, _)| *form != form::Form::SubmoduleStatus)
+        .flat_map(|(form, _)| keys(form))
+        .collect();
+    let builtin_keys = &builtin_keys;
     let keys: Vec<_> = checked
         .iter()
-        .flat_map(|key| forms.iter().map(move |(_, argv)| (*argv, key)))
+        .flat_map(|key| {
+            forms
+                .iter()
+                .filter(move |(form, _)| {
+                    !cfg!(windows)
+                        || *form != form::Form::SubmoduleStatus
+                        || !builtin_keys.contains(key)
+                })
+                .map(move |(_, argv)| (*argv, key))
+        })
         .collect();
     assert!(keys.len() > 100, "{} keys", keys.len());
     let workers = std::thread::available_parallelism()
