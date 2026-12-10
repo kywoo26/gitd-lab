@@ -105,16 +105,17 @@ pub(in crate::native) fn unstaged(repo: &gix::Repository) -> Option<Vec<(BString
     // git opens the object database, and with it the pack indexes, in two
     // cases. diff_filespec_check_stat_unmatch reads the indexed size even
     // for name-status, when both sides exist and the mode is the same; it
-    // runs when the index is refreshed. And a link whose stat data does not
-    // settle whether it changed is compared with the indexed target,
-    // refreshed or not.
+    // runs when the index is refreshed. And an entry whose stat data does
+    // not settle whether it changed is compared by content, refreshed or
+    // not; for a link, and for a file whose line endings git guesses at,
+    // that reads the blob the index names.
     let refreshes = repo.config_snapshot().boolean("diff.autoRefreshIndex");
     let sizes_read = refreshes.unwrap_or(true)
         && seen
             .changed
             .iter()
             .any(|(_, mode, _, state)| *state == Worktree::Changed(*mode));
-    if sizes_read || seen.link_read {
+    if sizes_read || seen.blob_read {
         super::super::pack_index::check(repo)?;
     }
     let mut changed: Vec<(BString, u8)> = seen

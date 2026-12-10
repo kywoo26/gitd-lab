@@ -247,68 +247,92 @@ fn worktree_diff_and_status_open_pack_indexes_when_needed() {
     }
 }
 
-/// A link as new as the index is compared with the target the index
-/// records, which git reads from the object database whether or not it
-/// refreshes the index (`read-cache.c`, `ce_compare_link`).
+/// An entry as new as the index is compared by content, whether or not git
+/// refreshes the index. For a link git reads the target the index records
+/// from the object database (`read-cache.c`, `ce_compare_link`), and for a
+/// file whose line endings it converts by guessing it reads the indexed
+/// blob (`convert.c`, `has_crlf_in_index`). A file it does not convert is
+/// hashed without a look at the object database.
 #[cfg(unix)]
 #[test]
-fn diff_opens_pack_indexes_to_compare_a_link() {
+fn diff_opens_pack_indexes_to_compare_content() {
     const DIFF: &[&str] = &["diff", "--name-status", "-z", "--diff-filter=ADMR", "--"];
-    for damaged_midx in [true, false] {
-        for refresh in ["true", "false"] {
-            let mut h = Harness::new(Fixture::Clean);
-            let link = h.repo.path().join("link");
-            std::os::unix::fs::symlink("tracked.txt", &link).unwrap();
-            git(&h, &["add", "link"]);
-            git(&h, &["commit", "-qm", "link"]);
-            git(&h, &["gc"]);
-            git(&h, &["multi-pack-index", "write"]);
-            git(&h, &["config", "diff.autoRefreshIndex", refresh]);
-            // The link is made again until the index that records it is
-            // written within the same second.
-            let seconds = |path: &Path| {
-                let modified = fs::symlink_metadata(path).unwrap().modified().unwrap();
-                modified
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap()
-                    .as_secs()
-            };
-            let index = h.repo.path().join(".git/index");
-            loop {
-                fs::remove_file(&link).unwrap();
-                std::os::unix::fs::symlink("tracked.txt", &link).unwrap();
-                git(&h, &["update-index", "--really-refresh"]);
-                if seconds(&index) <= seconds(&link) {
-                    break;
+    // The entry, `core.autocrlf`, the attributes, and whether git reads
+    // the blob.
+    let kinds = [
+        ("link", "false", "", true),
+        ("file", "input", "", true),
+        ("file", "true", "", true),
+        ("file", "false", "racy text=auto\n", true),
+        ("file", "false", "", false),
+    ];
+    for (kind, autocrlf, attributes, git_reads) in kinds {
+        for damaged_midx in [true, false] {
+            for refresh in ["true", "false"] {
+                let mut h = Harness::new(Fixture::Clean);
+                git(&h, &["config", "core.autocrlf", autocrlf]);
+                let info = h.repo.path().join(".git/info");
+                fs::create_dir_all(&info).unwrap();
+                fs::write(info.join("attributes"), attributes).unwrap();
+                let path = h.repo.path().join("racy");
+                let make = |path: &Path| {
+                    if kind == "link" {
+                        std::os::unix::fs::symlink("tracked.txt", path).unwrap();
+                    } else {
+                        fs::write(path, "content\n").unwrap();
+                    }
+                };
+                make(&path);
+                git(&h, &["add", "racy"]);
+                git(&h, &["commit", "-qm", "racy"]);
+                git(&h, &["gc"]);
+                git(&h, &["multi-pack-index", "write"]);
+                git(&h, &["config", "diff.autoRefreshIndex", refresh]);
+                // The entry is made again until the index that records it
+                // is written within the same second.
+                let seconds = |path: &Path| {
+                    let modified = fs::symlink_metadata(path).unwrap().modified().unwrap();
+                    modified
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap()
+                        .as_secs()
+                };
+                let index = h.repo.path().join(".git/index");
+                loop {
+                    fs::remove_file(&path).unwrap();
+                    make(&path);
+                    git(&h, &["update-index", "--really-refresh"]);
+                    if seconds(&index) <= seconds(&path) {
+                        break;
+                    }
                 }
+                let what = format!(
+                    "{kind} as new as the index, autocrlf {autocrlf}, {attributes:?}, refresh {refresh}"
+                );
+                h.name.clone_from(&what);
+                h.assert(DIFF, Native);
+                let pack = h.repo.path().join(".git/objects/pack");
+                let damaged = if damaged_midx {
+                    pack.join("multi-pack-index")
+                } else {
+                    fs::remove_file(pack.join("multi-pack-index")).unwrap();
+                    fs::read_dir(&pack)
+                        .unwrap()
+                        .find_map(|entry| {
+                            let path = entry.unwrap().path();
+                            path.extension()
+                                .is_some_and(|ext| ext == "idx")
+                                .then_some(path)
+                        })
+                        .unwrap()
+                };
+                fs::rename(&damaged, damaged.with_extension("saved")).unwrap();
+                fs::write(&damaged, b"bad").unwrap();
+                h.name = format!("{what}, {} damaged", damaged.display());
+                let said = !h.git(DIFF).stderr.is_empty();
+                assert_eq!(said, git_reads, "{}: whether git reads the blob", h.name);
+                h.assert(DIFF, if git_reads { Fallback } else { Native });
             }
-            let pack = h.repo.path().join(".git/objects/pack");
-            h.name = format!("link as new as the index, refresh {refresh}");
-            h.assert(DIFF, Native);
-            let damaged = if damaged_midx {
-                pack.join("multi-pack-index")
-            } else {
-                fs::remove_file(pack.join("multi-pack-index")).unwrap();
-                fs::read_dir(&pack)
-                    .unwrap()
-                    .find_map(|entry| {
-                        let path = entry.unwrap().path();
-                        path.extension()
-                            .is_some_and(|ext| ext == "idx")
-                            .then_some(path)
-                    })
-                    .unwrap()
-            };
-            fs::rename(&damaged, damaged.with_extension("saved")).unwrap();
-            fs::write(&damaged, b"bad").unwrap();
-            h.name = format!("{} damaged, refresh {refresh}", damaged.display());
-            let said = h.git(DIFF);
-            assert!(
-                !said.stderr.is_empty(),
-                "{}: git reads the link's target",
-                h.name
-            );
-            h.assert(DIFF, Fallback);
         }
     }
 }
