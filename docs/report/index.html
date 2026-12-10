@@ -70,6 +70,7 @@
 <p>#83은 한 요청 안에서 추적 검사와 미추적 탐색이 Windows 디렉터리 열거를 공유하는 실험이다. cargo의 열거 중앙값은 3,235 → 1,649회였고 Git 대비 격차가 줄었다. 합성 저장소에서는 공유할 중복 열거가 적었으며, 운영 경로 채택은 보류했다. Linux의 open/stat 비용 주입은 일부 libc 심볼만 계측한다. 별도 패치 실험과 최종 후보 운영 경로의 측정은 각각의 조건에서 읽는다. <a href="https://github.com/kywoo26/gitd-lab/blob/main/docs/research/R12b-status-sharing.md">R12b 실험 조건·패치·원자료</a></p>
 
 <h3>현장 재생</h3>
+<p>#110의 현장 Windows 실측에서는 합성 저장소를 Node에서 재생했고 stdout과 종료 코드를 비교했다. 당시 실험은 최종 후보의 stderr 대조나 앱 통합 검증까지 포함하지 않았다. 동일한 PC에서 v0.3.0 후보를 재생한 결과는 아직 없다. <a href="https://github.com/kywoo26/gitd-lab/issues/110">#110 현장 실험 조건</a></p>
 <p>Windows 또는 Linux x64 묶음을 푼 폴더에서 Git 2.44 이상과 Node.js 24 이상으로 실행한다.</p>
 <pre><code>node bench/node/field-replay.mjs</code></pre>
 <p>Linux 묶음의 <code>--linux-delays</code>는 비용 모사다. 현장 Windows PC에서 기본 명령을 실행해야 그 PC의 실제 시간을 얻는다. 결과를 공유할 때 회사·앱·보안 제품의 이름은 공개 보고에서 제외한다. <a href="https://github.com/kywoo26/gitd-lab/blob/main/docs/FIELD-GUIDE.md">현장 가이드</a></p>
