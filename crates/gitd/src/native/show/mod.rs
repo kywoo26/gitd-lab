@@ -4,9 +4,10 @@
 //!    sets it, `-c i18n.logOutputEncoding=UTF-8`, which `show` does not use
 //!    for a blob.
 //! 2. repository: `show` of a blob prints its bytes, unless a driver of the
-//!    path has a `textconv`, so no `diff.<driver>.textconv` is set. What it
-//!    reads to find a driver (the attribute files on the way) must not make
-//!    git write to stderr (`attributes`). `show` reads its argument as a
+//!    path has a `textconv` (`diff.<driver>.textconv`; Git for Windows sets
+//!    one for `astextplain`), so no attribute file may name such a driver for
+//!    the path. What git reads to find a driver (the attribute files on the
+//!    way) must not make it write to stderr (`attributes`). `show` reads its argument as a
 //!    revision first, so no file may have the name of the argument (git
 //!    would refuse the call as ambiguous). The path names a blob
 //!    (`tree_path`) of a size that is held in memory.
@@ -36,15 +37,16 @@ pub(super) fn answer(target: &TreePath, repo: &gix::Repository, cwd: &Path) -> O
         "attr.tree",
         "notes.displayRef",
     ];
-    if moved.iter().any(|key| config.string(*key).is_some()) || textconv(config.plumbing()) {
+    if moved.iter().any(|key| config.string(*key).is_some()) {
         return None;
     }
+    let drivers = textconv_drivers(config.plumbing());
     // git dies on an argument that is also the name of a file.
     match cwd.join(target.name()).symlink_metadata() {
         Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {}
         _ => return None,
     }
-    attributes::quiet(repo, &target.path)?;
+    attributes::quiet(repo, &target.path, &drivers)?;
     let id = super::tree_path::blob(repo, target)?;
     let header = repo.find_header(id).ok()?;
     if header.kind() != Kind::Blob || header.size() > LIMIT {
@@ -53,15 +55,18 @@ pub(super) fn answer(target: &TreePath, repo: &gix::Repository, cwd: &Path) -> O
     Some(repo.find_object(id).ok()?.detach().data)
 }
 
-/// Whether any driver, whichever the attributes name, has a `textconv`.
-fn textconv(config: &gix::config::File) -> bool {
-    config.sections().any(|section| {
-        let header = section.header();
-        header.name().eq_ignore_ascii_case(b"diff")
-            && header.subsection_name().is_some()
-            && section
-                .body()
-                .value_names()
-                .any(|key| key.eq_ignore_ascii_case("textconv"))
-    })
+/// The diff drivers with a `textconv`. With `show --textconv` git runs it
+/// for a path whose `diff` attribute names one, and prints what it writes.
+fn textconv_drivers(config: &gix::config::File) -> Vec<String> {
+    config
+        .sections()
+        .filter(|section| {
+            section.header().name().eq_ignore_ascii_case(b"diff")
+                && section
+                    .body()
+                    .value_names()
+                    .any(|key| key.eq_ignore_ascii_case("textconv"))
+        })
+        .filter_map(|section| section.header().subsection_name().map(ToString::to_string))
+        .collect()
 }

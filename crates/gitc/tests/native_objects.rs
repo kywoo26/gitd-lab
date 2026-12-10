@@ -1462,6 +1462,85 @@ mod show {
         Probe::new(&harness).expect(&call, Fallback);
     }
 
+    /// A driver with a `textconv` is in the way only where the attributes
+    /// give it to the path, as Git for Windows' own `astextplain` is given to
+    /// `*.doc` and the like.
+    #[test]
+    fn a_textconv_driver_in_the_way_is_left_to_git() {
+        // The attribute file, whether the daemon answers for `w.txt`, and
+        // for `w.doc`.
+        let cases: &[(&str, &str, Expect, Expect)] = &[
+            ("", "", Native, Native),
+            ("*.doc diff=astextplain\n", "info", Native, Fallback),
+            ("*.doc diff=other\n", "info", Native, Native),
+            ("*.doc -diff\n*.doc diff\n", "info", Native, Native),
+            ("*.DOC diff=astextplain\n", "info", Native, Fallback),
+            ("w.doc diff=astextplain\n", "info", Native, Fallback),
+            ("w.txt diff=astextplain\n", "info", Fallback, Native),
+            ("**/*.doc diff=astextplain\n", "info", Fallback, Fallback),
+            (
+                "*.doc text diff=astextplain eol=lf\n",
+                "root",
+                Native,
+                Fallback,
+            ),
+            (
+                "[attr]word diff=astextplain\n*.doc word\n",
+                "root",
+                Native,
+                Fallback,
+            ),
+            (
+                "[attr]a diff=astextplain\n[attr]b a\n*.doc b\n",
+                "root",
+                Native,
+                Fallback,
+            ),
+            (
+                "[attr]word diff=other\n*.doc word\n",
+                "root",
+                Native,
+                Native,
+            ),
+            ("*.doc diff=astextplain\n", "dir", Native, Native),
+            ("*.doc diff=astextplain\n", "xdg", Native, Fallback),
+        ];
+        for (content, place, txt, doc) in cases {
+            let mut harness = Harness::new(Fixture::Clean);
+            let home = isolate(&mut harness);
+            format!("{place} {content:?}").clone_into(&mut harness.name);
+            for name in ["w.txt", "w.doc", "dir/w.doc"] {
+                fs::create_dir_all(harness.repo.path().join(name).parent().unwrap()).unwrap();
+                fs::write(harness.repo.path().join(name), "banana\n").unwrap();
+            }
+            git(&harness.repo, &["add", "w.txt", "w.doc", "dir/w.doc"]);
+            commit(&harness.repo);
+            git(
+                &harness.repo,
+                &["config", "diff.astextplain.textconv", "sed s/a/Z/"],
+            );
+            let file = match *place {
+                "root" => harness.repo.path().join(".gitattributes"),
+                "dir" => harness.repo.path().join("other/.gitattributes"),
+                "info" => harness.repo.path().join(".git/info/attributes"),
+                _ => home.join(".config/git/attributes"),
+            };
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(&file, content).unwrap();
+            let mut probe = Probe::new(&harness);
+            for call in calls("HEAD:w.txt") {
+                probe.expect(&argv(&call), *txt);
+            }
+            for call in calls("HEAD:w.doc") {
+                probe.expect(&argv(&call), *doc);
+            }
+            if *place == "info" && *doc == Fallback && !content.contains("**") {
+                // The same file name in a directory.
+                probe.expect(&["show", "--textconv", "HEAD:dir/w.doc"], Fallback);
+            }
+        }
+    }
+
     /// A driver with a `textconv` changes what git prints, wherever it is
     /// set; the daemon leaves every call to git then.
     #[test]
@@ -1481,14 +1560,15 @@ mod show {
             ),
             ("textconv", &[("diff.x.textconv", "sed s/a/Z/")], Fallback),
             (
+                // Drivers are named as written.
                 "textconv, other case",
                 &[("Diff.X.TextConv", "sed s/a/Z/")],
-                Fallback,
+                Native,
             ),
             (
                 "textconv of another driver",
                 &[("diff.y.textconv", "sed s/a/Z/")],
-                Fallback,
+                Native,
             ),
             ("an unrelated textconv", &[("textconv.x", "y")], Native),
             (

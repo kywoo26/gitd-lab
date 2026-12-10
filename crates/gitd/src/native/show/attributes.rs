@@ -5,7 +5,9 @@
 //! `show --textconv` prints, but git reads the attribute files on the way to
 //! find that out, and warns about what it cannot read: an attribute name that
 //! is not valid, a pattern that is negated, a line that is too long, a
-//! macro where none is allowed, a file it cannot open. The files git reads,
+//! macro where none is allowed, a file it cannot open. And it is these files
+//! that say whether a path has a driver with a `textconv`, so they are read
+//! for that too. The files git reads,
 //! for a path in the work tree: `.gitattributes` in every directory from the
 //! top down to the path's own (only the work tree's: the index is not
 //! consulted), `$GIT_DIR/info/attributes`, the user's
@@ -21,21 +23,27 @@ use std::path::{Path, PathBuf};
 const MAX_FILE: u64 = 1 << 20;
 const MAX_LINE: usize = 2000;
 
-/// `Some` if every attribute file git reads for `path` is as described.
-pub(super) fn quiet(repo: &gix::Repository, path: &str) -> Option<()> {
+/// `Some` if every attribute file git reads for `path` is as described, and
+/// none of them can give the path one of the diff `drivers` (the ones with a
+/// `textconv`).
+pub(super) fn quiet(repo: &gix::Repository, path: &str, drivers: &[String]) -> Option<()> {
+    // The files that may define macros come first.
+    let mut files = vec![
+        load(
+            &gix::path::env::system_config()?.with_file_name("gitattributes"),
+            true,
+        )?,
+        load(&user_file(|name| std::env::var_os(name))?, true)?,
+        load(&repo.workdir()?.join(".gitattributes"), true)?,
+        load(&repo.common_dir().join("info").join("attributes"), true)?,
+    ];
     let mut dir = repo.workdir()?.to_path_buf();
-    clean_file(&dir.join(".gitattributes"), true)?;
     let names: Vec<&str> = path.split('/').collect();
     for name in &names[..names.len().checked_sub(1)?] {
         dir.push(name);
-        clean_file(&dir.join(".gitattributes"), false)?;
+        files.push(load(&dir.join(".gitattributes"), false)?);
     }
-    clean_file(&repo.common_dir().join("info").join("attributes"), true)?;
-    clean_file(&user_file(|name| std::env::var_os(name))?, true)?;
-    clean_file(
-        &gix::path::env::system_config()?.with_file_name("gitattributes"),
-        true,
-    )
+    (drivers.is_empty() || !selects(&files, path, drivers)).then_some(())
 }
 
 /// `$XDG_CONFIG_HOME/git/attributes` if the variable is not empty, else
@@ -50,19 +58,91 @@ fn user_file(var: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
     Some(PathBuf::from(home).join(".config/git/attributes"))
 }
 
-/// A file that is not there is quiet. One that is must be a plain file, not
-/// a link, and clean. `macros` is whether it may define macros: only the
-/// top-level files may (`READ_ATTR_MACRO_OK`), and git complains of one
-/// anywhere else.
-fn clean_file(path: &Path, macros: bool) -> Option<()> {
+/// The text of a file, which is empty if there is none. A file that is
+/// there must be a plain file, not a link, and clean. `macros` is whether it
+/// may define macros: only the top-level files may (`READ_ATTR_MACRO_OK`),
+/// and git complains of one anywhere else.
+fn load(path: &Path, macros: bool) -> Option<Vec<u8>> {
     match path.symlink_metadata() {
         Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
-            Some(())
+            Some(Vec::new())
         }
         Ok(meta) if meta.is_file() && meta.len() < MAX_FILE => {
-            clean(&std::fs::read(path).ok()?, macros).then_some(())
+            let text = std::fs::read(path).ok()?;
+            clean(&text, macros).then_some(text)
         }
         _ => None,
+    }
+}
+
+/// The words of a line that is not blank or a comment: the pattern, and
+/// the attributes after it.
+fn words(line: &[u8]) -> Vec<&[u8]> {
+    let words: Vec<&[u8]> = line
+        .split(|&byte| byte == b' ' || byte == b'\t' || byte == b'\r')
+        .filter(|word| !word.is_empty())
+        .collect();
+    if words.first().is_some_and(|first| first.starts_with(b"#")) {
+        return Vec::new();
+    }
+    words
+}
+
+fn lines(text: &[u8]) -> Vec<Vec<&[u8]>> {
+    text.split(|&byte| byte == b'\n').map(words).collect()
+}
+
+/// Whether some line can set `diff` of the path to one of the drivers, by
+/// naming it (`diff=driver`) or through a macro that does. A pattern is
+/// taken to match unless it is a plain name or `*.` and a plain suffix, which
+/// are compared without regard to case, as on a file system that has none.
+fn selects(files: &[Vec<u8>], path: &str, drivers: &[String]) -> bool {
+    let names_driver = |word: &[u8]| {
+        word.strip_prefix(b"diff=")
+            .is_some_and(|value| drivers.iter().any(|driver| driver.as_bytes() == value))
+    };
+    let mut macros: Vec<&[u8]> = Vec::new();
+    loop {
+        let known = macros.len();
+        for text in files {
+            for line in lines(text) {
+                if let Some(name) = line.first().and_then(|word| word.strip_prefix(b"[attr]"))
+                    && !macros.contains(&name)
+                    && line[1..]
+                        .iter()
+                        .any(|&word| names_driver(word) || macros.contains(&word))
+                {
+                    macros.push(name);
+                }
+            }
+        }
+        if macros.len() == known {
+            break;
+        }
+    }
+    files.iter().any(|text| {
+        lines(text).iter().any(|line| {
+            line.split_first().is_some_and(|(pattern, attributes)| {
+                !pattern.starts_with(b"[attr]")
+                    && could_match(pattern, path)
+                    && attributes
+                        .iter()
+                        .any(|&word| names_driver(word) || macros.contains(&word))
+            })
+        })
+    })
+}
+
+fn could_match(pattern: &[u8], path: &str) -> bool {
+    let base = path.rsplit('/').next().unwrap_or(path).as_bytes();
+    let plain = |text: &[u8]| !text.iter().any(|byte| b"*?[\\/".contains(byte));
+    match pattern.strip_prefix(b"*") {
+        Some(suffix) if suffix.starts_with(b".") && plain(suffix) => {
+            base.len() >= suffix.len()
+                && base[base.len() - suffix.len()..].eq_ignore_ascii_case(suffix)
+        }
+        _ if plain(pattern) => base.eq_ignore_ascii_case(pattern),
+        _ => true,
     }
 }
 
@@ -203,28 +283,5 @@ mod tests {
         assert_eq!(user_file(vars(&[("HOME", "/h")])), home);
         assert_eq!(user_file(vars(&[])), None);
         assert_eq!(user_file(vars(&[("HOME", "")])), None);
-    }
-}
-
-#[cfg(test)]
-mod debug_windows {
-    #[test]
-    fn debug_system_attributes() {
-        let config = gix::path::env::system_config();
-        let file = config.map(|c| c.with_file_name("gitattributes"));
-        let text = file.as_ref().map(|f| {
-            (
-                f.symlink_metadata().map(|m| m.len()).ok(),
-                std::fs::read_to_string(f).ok(),
-            )
-        });
-        let user = super::user_file(|n| std::env::var_os(n));
-        let user_state = user
-            .as_ref()
-            .map(|f| f.symlink_metadata().map(|m| m.len()).ok());
-        assert_eq!(
-            format!("DEBUG {config:?} {file:?} {text:?} user={user:?} {user_state:?}"),
-            ""
-        );
     }
 }
