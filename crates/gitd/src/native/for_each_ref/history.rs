@@ -13,7 +13,10 @@ use std::{
 use gix::{
     ObjectId, Repository,
     commitgraph::{File, GENERATION_NUMBER_MAX, Graph},
+    objs::Kind,
 };
+
+use super::check_kind;
 
 const LIMIT: usize = 4096;
 // Unindexed commits do not have a trustworthy topological order. Bound
@@ -71,6 +74,13 @@ impl<'repo> History<'repo> {
                 walk.paint(graph, parent, sides)?;
             }
         }
+        // Shared boundary commits still have to be readable. In particular
+        // a symbolic upstream may resolve to a tree instead of a commit.
+        for (&id, node) in &walk.nodes {
+            if node.pending && node.parents.is_none() {
+                self.parents(graph, id)?;
+            }
+        }
         let count = |side| {
             walk.nodes
                 .values()
@@ -88,7 +98,11 @@ impl<'repo> History<'repo> {
     fn parents(&self, graph: Option<&Graph>, id: ObjectId) -> Option<Vec<ObjectId>> {
         let commit = self.repo.find_commit(id).ok()?;
         let commit = commit.decode().ok()?;
+        check_kind(self.repo, commit.tree(), Kind::Tree)?;
         let parents: Vec<_> = commit.parents().collect();
+        for &parent in &parents {
+            check_kind(self.repo, parent, Kind::Commit)?;
+        }
         if let Some(record) = graph.and_then(|g| g.commit_by_id(id)) {
             let graph = graph?;
             let cached: Vec<_> = record

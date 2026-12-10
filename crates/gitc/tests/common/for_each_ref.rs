@@ -267,6 +267,37 @@ fn packed_refs_variants_use_the_common_repository_gate() {
     }
 }
 
+#[test]
+fn a_shared_boundary_with_a_non_commit_object_falls_back() {
+    let harness = Harness::new(Fixture::AheadBehind);
+    let tree = harness.git(&["rev-parse", "HEAD^{tree}"]);
+    assert!(tree.status.success());
+    let tree = String::from_utf8(tree.stdout).unwrap();
+    let tree = tree.trim();
+    git_ok(&harness, &["update-ref", "refs/remotes/origin/main", tree]);
+    fs::write(
+        harness.repo.path().join("bad-parent"),
+        format!(
+            "tree {tree}\nparent {tree}\nauthor t <t@t> 1 +0000\ncommitter t <t@t> 1 +0000\n\nx\n"
+        ),
+    )
+    .unwrap();
+    let git = harness.git(&[
+        "hash-object",
+        "-t",
+        "commit",
+        "-w",
+        "--literally",
+        "bad-parent",
+    ]);
+    assert!(git.status.success(), "{git:?}");
+    fs::write(harness.repo.path().join(".git/refs/heads/main"), git.stdout).unwrap();
+    compare_stdio(
+        &harness,
+        &[(&["for-each-ref", "--format", TRACK], Some(Fallback))],
+    );
+}
+
 const UPSTREAMS: &[(&str, &str, &str, Option<Expect>)] = &[
     ("origin", "refs/heads/main", "", Some(Native)),
     ("origin", "refs/heads/missing", "", Some(Native)),
