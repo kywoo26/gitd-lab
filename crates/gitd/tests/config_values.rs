@@ -167,6 +167,9 @@ impl Worker {
             assert!(status.success(), "git {args:?}");
         };
         git(&["init", "-q"]);
+        // The forms that read a path need one.
+        std::fs::write(repo.join("tracked.txt"), "tracked\n").unwrap();
+        git(&["add", "tracked.txt"]);
         git(&[
             "-c",
             "user.name=T",
