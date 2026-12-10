@@ -8,7 +8,8 @@
 //!    one for `astextplain`), so no attribute file may name such a driver for
 //!    the path. What git reads to find a driver (the attribute files on the
 //!    way) must not make it write to stderr (`attributes`). `show` loads
-//!    the default notes ref too, so there is none. `show` reads its argument as a
+//!    the default notes ref too, so there is none, and the mailmap, so no file
+//!    of it may be one git cannot open (`mailmap_files`). `show` reads its argument as a
 //!    revision first, so no file may have the name of the argument (git
 //!    would refuse the call as ambiguous). The path names a blob
 //!    (`tree_path`) of a size that is held in memory.
@@ -49,6 +50,11 @@ pub(super) fn answer(target: &TreePath, repo: &gix::Repository, cwd: &Path) -> O
         || !matches!(repo.try_find_reference("refs/notes/commits"), Ok(None))
     {
         return None;
+    }
+    // And it reads the mailmap, whatever the blob is, and says on stderr of
+    // a file it cannot open.
+    if super::mailmap_files::on(repo) {
+        super::mailmap_files::opens(repo)?;
     }
     let drivers = textconv_drivers(config.plumbing());
     // git dies on an argument that is also the name of a file. On Windows a

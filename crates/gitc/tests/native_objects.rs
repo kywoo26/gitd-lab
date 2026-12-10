@@ -1997,6 +1997,146 @@ mod show_reads {
             Fallback,
         );
     }
+
+    /// The mailmap git reads for every `show` unless `log.mailmap` is off:
+    /// `.mailmap` at the top of the work tree (not followed if a link),
+    /// `mailmap.file` and `mailmap.blob`. A file it cannot open shows on
+    /// stderr.
+    #[test]
+    fn the_mailmap_is_read_as_git_reads_it() {
+        let top = |r: &Repo, name: &str| r.path().join(name);
+        run("no mailmap", |_| {}, Native);
+        run(
+            "a .mailmap",
+            |r| fs::write(top(r, ".mailmap"), "A <a@example.invalid>\n").unwrap(),
+            Native,
+        );
+        run(
+            "an empty .mailmap",
+            |r| fs::write(top(r, ".mailmap"), "").unwrap(),
+            Native,
+        );
+        run(
+            ".mailmap and mailmap.file",
+            |r| {
+                fs::write(top(r, ".mailmap"), "A <a@example.invalid>\n").unwrap();
+                fs::write(top(r, "other-map"), "B <b@example.invalid>\n").unwrap();
+                git(r, &["config", "mailmap.file", "other-map"]);
+            },
+            Native,
+        );
+        run(
+            "a mailmap.file that is not there",
+            |r| {
+                git(r, &["config", "mailmap.file", "nowhere"]);
+            },
+            Native,
+        );
+        run(
+            "a .mailmap that is a directory",
+            |r| fs::create_dir(top(r, ".mailmap")).unwrap(),
+            Fallback,
+        );
+        run(
+            "mailmap.blob",
+            |r| {
+                git(r, &["config", "mailmap.blob", "HEAD"]);
+            },
+            Fallback,
+        );
+        run(
+            "mailmap.blob that is not there",
+            |r| {
+                git(r, &["config", "mailmap.blob", &"1".repeat(40)]);
+            },
+            Fallback,
+        );
+        run(
+            "mailmap.blob that is a blob",
+            |r| {
+                git(r, &["config", "mailmap.blob", "HEAD:tracked.txt"]);
+            },
+            Fallback,
+        );
+        // With `log.mailmap` off git reads none of them.
+        run(
+            "mailmap.blob, log.mailmap off",
+            |r| {
+                git(r, &["config", "log.mailmap", "false"]);
+                git(r, &["config", "mailmap.blob", "HEAD"]);
+            },
+            Native,
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_mailmap_git_cannot_open_is_left_to_it() {
+        use std::os::unix::fs::{PermissionsExt as _, symlink};
+        let top = |r: &Repo, name: &str| r.path().join(name);
+        // A file nobody may read, unless the test runs as root, which
+        // opens it, and git says nothing.
+        let unreadable = |path: &std::path::Path| {
+            fs::write(path, "A <a@example.invalid>\n").unwrap();
+            fs::set_permissions(path, fs::Permissions::from_mode(0o000)).unwrap();
+            fs::File::open(path).is_err()
+        };
+        run(
+            "a .mailmap that is a link",
+            |r| {
+                fs::write(top(r, "real-map"), "A <a@example.invalid>\n").unwrap();
+                symlink("real-map", top(r, ".mailmap")).unwrap();
+            },
+            Fallback,
+        );
+        run(
+            "a .mailmap that is a link to nothing",
+            |r| symlink("nowhere", top(r, ".mailmap")).unwrap(),
+            Fallback,
+        );
+        run(
+            "a .mailmap that is a link, log.mailmap off",
+            |r| {
+                git(r, &["config", "log.mailmap", "false"]);
+                symlink("nowhere", top(r, ".mailmap")).unwrap();
+            },
+            Native,
+        );
+        for (name, key) in [
+            ("an unreadable .mailmap", None),
+            ("an unreadable mailmap.file", Some("mailmap.file")),
+        ] {
+            let mut harness = Harness::new(Fixture::Clean);
+            name.clone_into(&mut harness.name);
+            let file = top(&harness.repo, ".mailmap");
+            if !unreadable(&file) {
+                continue;
+            }
+            if let Some(key) = key {
+                fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
+                fs::rename(&file, top(&harness.repo, "unreadable")).unwrap();
+                git(&harness.repo, &["config", key, "unreadable"]);
+                fs::set_permissions(
+                    top(&harness.repo, "unreadable"),
+                    fs::Permissions::from_mode(0o000),
+                )
+                .unwrap();
+            }
+            let mut probe = Probe::new(&harness);
+            for args in CALLS {
+                probe.expect(args, Fallback);
+            }
+            // `log` reads the same files, and shares the check.
+            probe.expect(&["log", "-n", "1", "--format=%H"], Fallback);
+            // Put back, so the directory can be removed.
+            for file in [
+                top(&harness.repo, ".mailmap"),
+                top(&harness.repo, "unreadable"),
+            ] {
+                let _ = fs::set_permissions(file, fs::Permissions::from_mode(0o644));
+            }
+        }
+    }
 }
 
 /// A key the daemon does not know, in a section these forms read or one

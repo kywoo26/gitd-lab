@@ -19,6 +19,7 @@ mod environment;
 mod gitdir;
 mod log;
 mod ls_files;
+mod mailmap_files;
 mod rev_parse;
 mod show;
 mod submodule_status;

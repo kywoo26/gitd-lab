@@ -27,6 +27,8 @@ use gix::ObjectId;
 use decorations::Decorations;
 use mailmap::Mailmap;
 
+use super::mailmap_files;
+
 pub(super) fn answer(log: &Log, repo: &gix::Repository) -> Option<Vec<u8>> {
     let replace_refs = repo.references().ok()?;
     let replaced = replace_refs
@@ -97,14 +99,10 @@ impl Readers {
         // whenever `log.mailmap` is on, as it is by default, and then only
         // a file it cannot open shows, on stderr.
         let uses = |wanted: &[Part]| log.template.iter().any(|part| wanted.contains(part));
-        let mailmap_on = repo
-            .config_snapshot()
-            .boolean("log.mailmap")
-            .unwrap_or(true);
         if uses(&[Part::AuthorName, Part::AuthorEmail]) {
             readers.mailmap = Some(read_mailmap(repo)?);
-        } else if mailmap_on {
-            mailmap_opens(repo)?;
+        } else if mailmap_files::on(repo) {
+            mailmap_files::opens(repo)?;
         }
         if log.hash_only() {
             return Some(readers);
@@ -137,32 +135,6 @@ fn output_in_utf8(repo: &gix::Repository) -> Option<bool> {
         }
     }
     Some(true)
-}
-
-/// Whether git opens every mailmap file without an error: `.mailmap` (not
-/// followed if a symbolic link) and `mailmap.file` (followed) each missing
-/// or a regular file. `mailmap.blob` is left to git.
-fn mailmap_opens(repo: &gix::Repository) -> Option<()> {
-    if set(repo, "mailmap.blob") {
-        return None;
-    }
-    let top = repo.workdir()?;
-    match top.join(".mailmap").symlink_metadata() {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Ok(meta) if meta.is_file() => {}
-        _ => return None,
-    }
-    if set(repo, "mailmap.file") {
-        let value = repo.config_snapshot().string("mailmap.file")?;
-        let value = gix::path::from_bstring(value).ok()?;
-        // git runs in the top of the work tree and expands `~/`.
-        let path = match value.strip_prefix("~") {
-            Ok(rest) => std::path::PathBuf::from(std::env::var_os("HOME")?).join(rest),
-            Err(_) => top.join(value),
-        };
-        super::config_files::readable_or_missing(&path).then_some(())?;
-    }
-    Some(())
 }
 
 /// The mailmap git reads in a work tree: `.mailmap` at its top, opened
