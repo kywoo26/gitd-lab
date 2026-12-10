@@ -241,7 +241,7 @@
 <h3>지키는 방법</h3>
 <ul>
   <li><strong>진짜 git과의 대조 시험.</strong> 시험용 저장소(깨끗한 것, 수정된 것, 서브모듈, linked worktree, 특수 문자 경로 등)를 만들어 같은 호출을 진짜 git과 데몬에 보내고 stdout, stderr, 종료 코드를 바이트로 비교한다. 경우를 더하려면 표에 한 줄을 더한다.</li>
-  <li><strong>생성식 시험.</strong> 설정 키마다 종류별 값(유효한 값, 철자가 다른 값, 범위를 넘는 값, 빈 값)을 넣어 git이 받아들이는지 거부하는지를 데몬의 판정과 대조한다. 설정 한 가지에서만 형태와 키의 조합 [[CFG_PAIRS]]쌍, 요청 [[CFG_REQUESTS]]건을 대조한다. status는 무작위로 만든 작업 트리 상태 [[STATUS_CASES]]건을 대조한다.</li>
+  <li><strong>생성식 시험.</strong> 설정 키마다 종류별 값(유효한 값, 철자가 다른 값, 범위를 넘는 값, 빈 값)을 넣어 git이 받아들이는지 거부하는지를 데몬의 판정과 대조한다. 설정 한 가지에서만 형태와 키의 조합 4,185쌍에 요청 125,085건을 보내고, 데몬이 직접 답한 81,992건을 git의 답과 대조한다. status는 무작위로 만든 작업 트리 상태 240개에 요청 3,368건을 보내 같은 방식으로 대조한다.</li>
   <li><strong>git 두 버전.</strong> 기준의 아래쪽인 2.44.0과 최신 2.56.0 양쪽에서 같은 시험을 돌린다. 두 버전의 동작이 갈리는 입력은 넘긴다.</li>
   <li><strong>두 OS.</strong> 모든 PR은 ubuntu와 windows 러너에서 같은 검사를 통과해야 병합된다.</li>
   <li><strong>다른 모델의 검토.</strong> 데몬의 답을 바꾸는 PR은 작성한 모델과 다른 모델이 검토한다. 대부분은 다른 회사의 모델이 맡았고, 막바지에는 같은 회사의 다른 모델이 맡은 것도 있다. 검토자는 코드를 읽는 데서 그치지 않고 저장소를 일부러 망가뜨려 git과 데몬의 답이 갈리는 입력을 찾는다.</li>
@@ -331,7 +331,7 @@
   <p class="viz-title">넘긴 호출: 호출당 시간</p>
   <p class="viz-sub">데몬이 직접 답하지 않아 호출자가 진짜 git을 실행한 호출. 쓰기처럼 늘 넘기는 것과, 직접 처리 형태지만 이 저장소의 조건 때문에 넘긴 것이 함께 있다.</p>
   <div class="viz-plot"></div>
-  <figcaption>넘긴 호출은 빨라지지 않는다. 늘 넘기는 호출은 클라이언트가 인자만 보고 알 수 있어서 묻지 않고 바로 git을 실행한다. 조건 때문에 넘기는 호출은 데몬이 저장소를 들여다본 뒤에야 알 수 있어서, 그 확인에 든 시간만큼 git을 바로 부를 때보다 느리다.</figcaption>
+  <figcaption>넘긴 호출은 빨라지지 않는다. 늘 넘기는 호출을 <code>gitc</code>는 인자만 보고 알아서 묻지 않고 바로 git을 실행하고, Node 클라이언트는 helper에 먼저 물은 뒤 실행하므로 그 왕복만큼 더 든다. 조건 때문에 넘기는 호출은 데몬이 저장소를 들여다본 뒤에야 알 수 있어서, 그 확인에 든 시간만큼 git을 바로 부를 때보다 느리다.</figcaption>
 </figure>
 
 <h3>8.2 호출열 전체</h3>
@@ -457,7 +457,7 @@ gitd-probe.exe ab --repo C:\path\to\repo --gitd gitd.exe --gitc gitc.exe
 <h2>10. 한계와 남은 일</h2>
 <ul>
   <li><strong>사내 PC에서 재지 않았다.</strong> 이 보고서의 Windows 수치는 Defender만 있는 GitHub 러너의 것이다. 사내 보안 제품의 단가, 검사 결과를 캐시하는지, named pipe나 상주 프로세스에 어떻게 반응하는지는 모른다. 결론은 9절의 프로브를 돌린 뒤에 내야 한다.</li>
-  <li><strong>모사는 구조만 닮았다.</strong> 모사기는 Defender를 켠 러너와 몇 가지 값이 맞는 것까지 확인했다. DRM의 DLL 주입, EDR의 사용자 모드 후킹, 드물게 수십 초씩 멈추는 지연은 담지 않았다. 모사기 틀 자체의 부하가 호출 방식 사이의 차이만큼 커서, 검사 에이전트 모사(v2)에서는 방식의 순위를 읽지 않는다. 데몬이 쓰는 라이브러리는 Linux에서 stat을 libc 없이 직접 불러 모사기에 잡히지 않으므로, 이번 측정에서는 stat에 비용을 붙이지 않았다.</li>
+  <li><strong>모사는 구조만 닮았다.</strong> 모사기는 Defender를 켠 러너와 몇 가지 값이 맞는 것까지 확인했다. DRM의 DLL 주입, EDR의 사용자 모드 후킹, 드물게 수십 초씩 멈추는 지연은 담지 않았다. 모사기 틀 자체의 부하가 호출 방식 사이의 차이만큼 커서, 검사 에이전트 모사(v2)에서는 방식 사이의 작은 차이를 읽지 않는다. 데몬이 쓰는 라이브러리는 Linux에서 stat을 libc 없이 직접 불러 모사기에 잡히지 않으므로, 이번 측정에서는 stat에 비용을 붙이지 않았다.</li>
   <li><strong>표본이 적다.</strong> 형태별 측정은 조건마다 <span data-count="form-n"></span>회, 세션은 <span data-count="session-n"></span>회를 쟀다. 이 수로는 수 %의 차이를 가릴 수 없다. Defender를 켠 조건과 끈 조건, 동시 호출 수가 다른 조건은 서로 다른 러너에서 쟀으므로 같은 줄 안의 방식끼리만 비교한다. 호출열의 순서는 고정이고, 세션의 첫 호출에는 helper나 데몬을 띄우는 비용이 들어 있다.</li>
   <li><strong>직접 처리하는 형태가 좁다.</strong> 10개 명령의 정해진 인자만 직접 답한다. 사내 앱이 실제로 보내는 호출의 기록을 받아 그 형태를 기준으로 넓혀야 한다. 넘기는 호출이 많으면 이득도 그만큼 준다.</li>
   <li><strong>status는 파일 접근이 그대로다.</strong> 데몬은 프로세스를 없앨 뿐 작업 트리 확인은 그대로 한다. Windows에서 디렉터리가 많은 저장소는 데몬의 status가 git보다 느리다. git은 디렉터리를 한 번 읽어 두 검사가 같이 쓰고 데몬은 두 번 읽는다. 고치려면 라이브러리(gix)에 손을 대야 해서 후속으로 남겼다(8.5절, <a href="https://github.com/kywoo26/gitd-lab/issues/83">#83</a>).</li>
@@ -471,12 +471,17 @@ gitd-probe.exe ab --repo C:\path\to\repo --gitd gitd.exe --gitc gitc.exe
 <section id="process">
 <h2>11. 진행 기록</h2>
 <p>조사, 구현, 검토는 여러 AI 에이전트가 이슈 하나를 세션 하나, PR 하나로 나눠 맡았다. 조율 세션이 일을 나누고 병합했다. 사람이 개입한 것은 처음의 요청과 방향 결정뿐이다.</p>
-<div class="tiles" data-tiles="process"></div>
+<div class="tiles">
+  <div class="tile"><div class="t-label">에이전트 세션</div><div class="t-value">[[N_SESSIONS]]<small>개</small></div><div class="t-sub">구현 [[N_IMPL]] · 검토 [[N_REVIEW]] · 조사 [[N_RESEARCH]]</div></div>
+  <div class="tile"><div class="t-label">병합한 PR</div><div class="t-value">[[N_PRS]]<small>개</small></div><div class="t-sub">닫은 이슈 [[N_ISSUES]]개. PR마다 ubuntu와 windows 검사 통과</div></div>
+  <div class="tile"><div class="t-label">Rust 코드</div><div class="t-value">[[N_LINES]]<small>줄</small></div><div class="t-sub">그 가운데 시험이 [[N_TEST_LINES]]줄. crate [[N_CRATES]]개</div></div>
+  <div class="tile"><div class="t-label">조사 문서</div><div class="t-value">15<small>편</small></div><div class="t-sub">선례, git 소스, 라이브러리, 보안 제품, 제품화 조건</div></div>
+</div>
 <div class="table-wrap"><table>
 <thead><tr><th>역할</th><th>맡은 모델</th><th>일</th></tr></thead>
 <tbody>
 <tr><td>조율</td><td>Claude Fable 5.2</td><td>계획, 이슈 작성, 결정, 병합, 이 보고서</td></tr>
-<tr><td>조사</td><td>Claude Opus, Codex Sol·Astra</td><td>선례, git 소스, 라이브러리, 보안 제품의 개입 방식, 제품화 조건 등 문서 14편</td></tr>
+<tr><td>조사</td><td>Claude Opus, Codex Sol·Astra</td><td>선례, git 소스, 라이브러리, 보안 제품의 개입 방식, 제품화 조건 등 문서 15편</td></tr>
 <tr><td>구현</td><td>Codex Sol·Astra, Claude Fable·Opus·Sonnet, Gemini Orchestrator Neon</td><td>규약과 데몬, 직접 처리 형태, 모사기, 벤치, 프로브</td></tr>
 <tr><td>검토</td><td>작성자와 다른 모델(Codex Sol, Gemini Neon, Claude)</td><td>데몬의 답을 바꾸는 PR마다 git과의 대조 검토</td></tr>
 </tbody></table></div>
