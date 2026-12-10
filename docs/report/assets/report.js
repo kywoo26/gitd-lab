@@ -12,8 +12,12 @@
   // 세션 하나(읽기 호출열)의 프로세스 수 행. subject는 문자열이거나 {kind, calls, repo} 객체다.
   const isReadLoop = row => row.subject === 'read-loop'
     || (row.subject?.kind === 'session' && row.subject?.calls === 'read-loop');
-  const sessionProcs = (os, mode, defender) => processes.find(row => row.os === os && row.mode === mode && isReadLoop(row)
-    && (defender === undefined || row.defender === undefined || String(row.defender ?? 'none') === String(defender ?? 'none')));
+  // 순서대로 보낸 세션(동시성 1)의 행을 고르고, 여럿이면 helper 상한이 가장 작은 것을 쓴다.
+  const sessionProcs = (os, mode, defender, repo) => processes.filter(row => row.os === os && row.mode === mode && isReadLoop(row)
+    && (repo === undefined || row.subject?.repo === undefined || row.subject.repo === repo)
+    && (row.subject?.concurrency ?? row.concurrency ?? 1) === 1
+    && (defender === undefined || row.defender === undefined || String(row.defender ?? 'none') === String(defender ?? 'none')))
+    .sort((a, b) => (a.subject?.helpers ?? a.helpers ?? 1) - (b.subject?.helpers ?? b.helpers ?? 1))[0];
   // routes는 여러 세션의 합일 수 있어서 세션 하나의 호출 수에 맞춘다.
   const perSession = row => {
     const sum = row.routes.native + row.routes.fallback + row.routes.git;
@@ -140,7 +144,7 @@
       ] });
     },
     'process-count'(figure) {
-      const rows = MODE_ORDER.map(mode => sessionProcs(env().os, mode, env().defender)).filter(Boolean);
+      const rows = MODE_ORDER.map(mode => sessionProcs(env().os, mode, env().defender, state.repo)).filter(Boolean);
       if (!rows.length) return empty(figure);
       bars(figure, {
         unit: '개', labelWidth: 280, axisTitle: '세션 하나에서 새로 만든 프로세스',
@@ -257,7 +261,7 @@
       if (kind === 'form') value = median(forms.find(row => match(row) && row.form === name)?.variants[key]);
       if (kind === 'session') value = sequential(sessions.filter(match)).find(row => row.mode === name)?.session_ms.median ?? null;
       if (kind === 'procs') {
-        const audit = sessionProcs(os, name, defender === 'none' ? null : defender);
+        const audit = sessionProcs(os, name, defender === 'none' ? null : defender, repo);
         value = audit ? audit.total * (48 / (audit.n_calls ?? 48)) : null;
       }
       node.textContent = num(value, kind === 'procs' || kind === 'session');
@@ -283,7 +287,7 @@
       for (const mode of MODE_ORDER) {
         const row = base.find(item => item.mode === mode);
         // 프로세스 수는 호출 48건짜리 세션 하나로 맞춘다. conhost도 프로세스 하나로 센다.
-        const audit = sessionProcs('windows', mode, 'off');
+        const audit = sessionProcs('windows', mode, 'off', 'cargo');
         if (!row || !audit) continue;
         const spawned = audit.total * (48 / (audit.n_calls ?? 48));
         const tr = document.createElement('tr');
