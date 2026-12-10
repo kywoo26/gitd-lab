@@ -1,10 +1,9 @@
-//! `git status --porcelain=v2`, with or without `-b`, `-z` and an untracked
-//! mode, and `git status -z`, which is the first porcelain format.
+//! Machine-readable status layouts and their work tree options.
 
 /// The lines git prints.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {
-    /// `XY path`, what `-z` means when no format is named.
+    /// `XY path`, also selected by a lone `-z`.
     V1,
     /// `--porcelain=v2`.
     V2,
@@ -20,6 +19,13 @@ pub enum Untracked {
     All,
 }
 
+/// Explicit policy for inspecting a checked-out gitlink.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IgnoreSubmodules {
+    None,
+    Dirty,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Status {
     pub format: Format,
@@ -29,26 +35,19 @@ pub struct Status {
     pub nul: bool,
     /// `None` leaves the mode to `status.showUntrackedFiles`.
     pub untracked: Option<Untracked>,
+    pub ignore_submodules: Option<IgnoreSubmodules>,
 }
 
-/// One `--porcelain=v2` and, at most once each and in any order, a branch
-/// switch, `-z` and an untracked mode. Or no format, `-z`, and at most one
-/// untracked mode: without a format `-z` selects the first porcelain
-/// format, whose branch line is not written here. The spellings are the
-/// ones the parity tests run against git:
-///
-/// - format: `--porcelain=v2`, `--porcelain=2`
-/// - branch: `-b`, `--branch`
-/// - untracked: `-u<mode>`, `--untracked-files=<mode>` with `no`, `normal`
-///   or `all`
-///
-/// Path arguments, `--`, clustered switches (`-bz`), a bare `-u` and every
-/// other option stay with git.
+/// Each option occurs at most once. A branch header requires v2.
 pub(super) fn parse(args: &[String]) -> Option<Status> {
     let (mut format, mut branch, mut nul, mut untracked) = (None, None, None, None);
+    let mut ignore_submodules = None;
     for arg in args {
         let fresh = match arg.as_str() {
-            "--porcelain=v2" | "--porcelain=2" => format.replace(()).is_none(),
+            "--porcelain=v2" | "--porcelain=2" => format.replace(Format::V2).is_none(),
+            "--porcelain" | "--porcelain=v1" | "--porcelain=1" => format.replace(Format::V1).is_none(),
+            "--ignore-submodules=none" => ignore_submodules.replace(IgnoreSubmodules::None).is_none(),
+            "--ignore-submodules=dirty" => ignore_submodules.replace(IgnoreSubmodules::Dirty).is_none(),
             "-b" | "--branch" => branch.replace(()).is_none(),
             "-z" => nul.replace(()).is_none(),
             _ => {
@@ -67,15 +66,17 @@ pub(super) fn parse(args: &[String]) -> Option<Status> {
         fresh.then_some(())?;
     }
     let format = match format {
-        Some(()) => Format::V2,
+        Some(Format::V2) => Format::V2,
+        Some(Format::V1) if branch.is_none() => Format::V1,
         None if nul.is_some() && branch.is_none() => Format::V1,
-        None => return None,
+        _ => return None,
     };
     Some(Status {
         format,
         branch: branch.is_some(),
         nul: nul.is_some(),
         untracked,
+        ignore_submodules,
     })
 }
 
@@ -94,6 +95,7 @@ mod tests {
             branch,
             nul,
             untracked,
+            ignore_submodules: None,
         }
     }
 
@@ -154,6 +156,23 @@ mod tests {
     }
 
     #[test]
+    fn explicit_porcelain_and_submodule_modes() {
+        for format in ["--porcelain", "--porcelain=1", "--porcelain=v1"] {
+            for (arg, mode) in [
+                ("--ignore-submodules=dirty", IgnoreSubmodules::Dirty),
+                ("--ignore-submodules=none", IgnoreSubmodules::None),
+            ] {
+                let expected = Status {
+                    format: Format::V1,
+                    ignore_submodules: Some(mode),
+                    ..status(false, false, Some(Untracked::All))
+                };
+                assert_eq!(parsed(&[arg, format, "-uall"]), Some(expected));
+            }
+        }
+    }
+
+    #[test]
     fn anything_else_stays_with_git() {
         let cases: &[&[&str]] = &[
             &[],
@@ -162,16 +181,14 @@ mod tests {
             &["-z", "-b"],
             &["-z", "--branch"],
             &["-z", "-z"],
-            &["-z", "--porcelain"],
-            &["-z", "--porcelain=v1"],
             &["-z", "-s"],
             &["-z", "--short"],
             &["-z", "--long"],
             &["-z", "--"],
+            &["--porcelain", "-b"],
+            &["--porcelain", "--ignore-submodules=dirty", "--ignore-submodules=none"],
+            &["--porcelain", "--ignore-submodules=all"],
             &["--null"],
-            &["--porcelain"],
-            &["--porcelain=v1"],
-            &["--porcelain=1"],
             &["--porcelain=V2"],
             &["--porcelain", "v2"],
             &["--porcelain=v2", "--porcelain=v2"],

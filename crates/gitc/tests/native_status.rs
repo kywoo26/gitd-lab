@@ -54,6 +54,8 @@ const FIXTURES: &[(Fixture, Expect)] = &[
 fn forms_match_git_in_every_fixture() {
     let spellings: &[&[&str]] = &[
         V2_BRANCH,
+        &["status", "--porcelain"],
+        &["status", "--porcelain", "-z"],
         DESKTOP,
         QUIET,
         &["status", "--porcelain=2"],
@@ -72,8 +74,6 @@ fn forms_match_git_in_every_fixture() {
     // Not forms. git also accepts these; the daemon hands them back.
     let others: &[&[&str]] = &[
         &["status"],
-        &["status", "--porcelain"],
-        &["status", "--porcelain", "-z"],
         &["status", "-z", "-b"],
         &["status", "--porcelain=v2", "--show-stash"],
         &["status", "--porcelain=v2", "-u"],
