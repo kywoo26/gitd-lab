@@ -3,8 +3,11 @@ use super::*;
 /// Use a real content change of the same length and a distinct mtime so
 /// both git and the daemon have to read the file and its attributes.
 fn compare_content(h: &Harness) {
-    modified(h);
     let path = h.repo.path().join("module/tracked.txt");
+    // Keep the checkout's line endings, including CRLF with autocrlf.
+    let mut content = fs::read(&path).unwrap();
+    content[0] = b'M';
+    fs::write(&path, content).unwrap();
     let old = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_600_000_000);
     fs::File::options()
         .write(true)

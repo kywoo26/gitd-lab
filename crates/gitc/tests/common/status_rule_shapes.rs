@@ -15,6 +15,11 @@ fn changed_with_rule(harness: &Harness, name: &str, rule: &str) {
     git(harness, &["add", "--", name]);
     git(harness, &["commit", "-q", "--no-gpg-sign", "-m", "crlf"]);
     write(harness, ".gitattributes", rule);
+    change_tracked_crlf(harness, name);
+}
+
+/// Keep the file modified after either the caller or the oracle runs Git.
+fn change_tracked_crlf(harness: &Harness, name: &str) {
     write(harness, name, "xyz\r\n");
     fs::File::options()
         .write(true)
@@ -38,6 +43,7 @@ const STATES: &[Case] = &[
             git(h, &["add", "."]);
             git(h, &["commit", "-q", "--no-gpg-sign", "-m", "bom"]);
             fs::remove_file(h.repo.path().join(".gitattributes")).unwrap();
+            change_tracked_crlf(h, "with space");
         },
         Fallback,
     ),
