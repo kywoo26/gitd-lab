@@ -11,7 +11,7 @@ const WITNESS_ADDRESS: &str = "GITD_TEST_TREE_WITNESS";
 const CLEANUP_TIMEOUT: Duration = Duration::from_secs(20);
 
 // Git's shell alias starts this test executable with both response pipes
-// inherited. EOF on the separate witness socket proves the descendant exited,
+// inherited. Closure of the witness socket proves the descendant exited,
 // even if Git was already reaped and the daemon itself could exit.
 #[test]
 #[ignore = "run only as a descendant of the test Git command"]
@@ -78,7 +78,10 @@ fn interrupted_response_stops_git_descendants() {
             drop(reader.take());
         }
         let observed = witness.read(&mut [0]);
-        assert!(matches!(observed, Ok(0)), "{name}: {observed:?}");
+        let reset = observed
+            .as_ref()
+            .is_err_and(|e| e.kind() == std::io::ErrorKind::ConnectionReset);
+        assert!(matches!(observed, Ok(0)) || reset, "{name}: {observed:?}");
         daemon.wait_for_idle(CLEANUP_TIMEOUT);
     }
 }
