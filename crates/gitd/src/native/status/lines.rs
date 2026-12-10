@@ -15,11 +15,24 @@ const MAX_LINE: usize = 1024;
 const MAX_STARS: usize = 16;
 
 /// Whether the ignore file has common lines and patterns.
-pub(super) fn common(bytes: &[u8]) -> bool {
+pub(super) fn common(bytes: &[u8], ignore_case: bool) -> bool {
     common_lines(bytes, |line| {
-        line.is_empty()
-            || line.starts_with(b"#")
-            || common_pattern(line.strip_prefix(b"!").unwrap_or(line))
+        if line.is_empty() || line.starts_with(b"#") {
+            return true;
+        }
+        let pattern = line.strip_prefix(b"!").unwrap_or(line);
+        let end = pattern
+            .iter()
+            .rposition(|&byte| byte != b' ')
+            .map_or(0, |last| last + 1);
+        let unpadded = &pattern[..end];
+        // A trailing space escaped by a backslash is part of the pattern.
+        let pattern = if unpadded.ends_with(b"\\") {
+            pattern
+        } else {
+            unpadded
+        };
+        common_pattern(pattern, ignore_case)
     })
 }
 
@@ -53,7 +66,7 @@ fn common_lines(bytes: &[u8], check: impl Fn(&[u8]) -> bool) -> bool {
 }
 
 /// Accept only the glob shapes both matchers are known to handle alike.
-fn common_pattern(mut pattern: &[u8]) -> bool {
+fn common_pattern(mut pattern: &[u8], ignore_case: bool) -> bool {
     if pattern.iter().all(u8::is_ascii_whitespace) {
         return false;
     }
@@ -65,15 +78,16 @@ fn common_pattern(mut pattern: &[u8]) -> bool {
                 _ => return false,
             },
             b'[' => match rest.iter().position(|&byte| byte == b']') {
-                Some(end) if common_class(&rest[..end]) => &rest[end + 1..],
+                Some(end) if common_class(&rest[..end], ignore_case) => &rest[end + 1..],
                 _ => return false,
             },
             b'*' => {
                 let end = rest.iter().take_while(|&&byte| byte == b'*').count();
-                if end != 0 && rest[end..].starts_with(b"/") && !component_start {
+                let tail = &rest[end..];
+                if end != 0 && !component_start && (tail.is_empty() || tail.starts_with(b"/")) {
                     return false;
                 }
-                &rest[end..]
+                tail
             }
             _ => rest,
         };
@@ -84,7 +98,7 @@ fn common_pattern(mut pattern: &[u8]) -> bool {
 
 /// Allow literal class members and simple ASCII ranges. Nested brackets,
 /// escaped members and chained ranges are left to git.
-fn common_class(class: &[u8]) -> bool {
+fn common_class(class: &[u8], ignore_case: bool) -> bool {
     let mut members = match class {
         [b'!' | b'^', rest @ ..] => rest,
         _ => class,
@@ -92,21 +106,27 @@ fn common_class(class: &[u8]) -> bool {
     if members.is_empty() || members.iter().any(|byte| matches!(byte, b'[' | b'\\')) {
         return false;
     }
+    // Git folds the input byte but leaves class literals unchanged.
+    let (mut uppercase, mut lowercase) = (0u32, 0u32);
     while let [first, rest @ ..] = members {
-        members = match rest {
-            [b'-', last, tail @ ..] => {
-                let same_kind = (first.is_ascii_digit() && last.is_ascii_digit())
-                    || (first.is_ascii_lowercase() && last.is_ascii_lowercase())
-                    || (first.is_ascii_uppercase() && last.is_ascii_uppercase());
-                if !same_kind || first > last || matches!(tail, [b'-', _, ..]) {
-                    return false;
-                }
-                tail
+        members = if let [b'-', last, tail @ ..] = rest {
+            let same_kind = (first.is_ascii_digit() && last.is_ascii_digit())
+                || (first.is_ascii_lowercase() && last.is_ascii_lowercase())
+                || (first.is_ascii_uppercase() && last.is_ascii_uppercase());
+            if !same_kind || first > last || matches!(tail, [b'-', _, ..]) {
+                return false;
             }
-            _ => rest,
+            tail
+        } else {
+            match first {
+                b'A'..=b'Z' if ignore_case => uppercase |= 1 << (first - b'A'),
+                b'a'..=b'z' if ignore_case => lowercase |= 1 << (first - b'a'),
+                _ => {}
+            }
+            rest
         };
     }
-    true
+    uppercase & !lowercase == 0
 }
 
 /// Whether git reads these attribute lines without a diagnostic and as
@@ -115,8 +135,8 @@ fn common_class(class: &[u8]) -> bool {
 /// pattern that starts with `!`, or defines a macro where it may not
 /// (`macros`). A quoted pattern must have a non-whitespace byte and no
 /// escapes. gix drops a whitespace-only pattern after unquoting it.
-pub(super) fn quiet(lines: &[u8], macros: bool) -> bool {
-    common_lines(lines, |line| line_quiet(line, macros))
+pub(super) fn quiet(lines: &[u8], macros: bool, ignore_case: bool) -> bool {
+    common_lines(lines, |line| line_quiet(line, macros, ignore_case))
 }
 
 fn blank(byte: u8) -> bool {
@@ -129,7 +149,7 @@ fn named(name: &[u8]) -> bool {
     !name.is_empty() && name[0] != b'-' && name.iter().all(plain) && !name.starts_with(b"builtin_")
 }
 
-fn line_quiet(line: &[u8], macros: bool) -> bool {
+fn line_quiet(line: &[u8], macros: bool, ignore_case: bool) -> bool {
     let start = line.iter().position(|&byte| !blank(byte));
     let Some(line) = start.map(|start| &line[start..]) else {
         return true;
@@ -157,7 +177,7 @@ fn line_quiet(line: &[u8], macros: bool) -> bool {
     };
     let pattern_quiet = match pattern.strip_prefix(b"[attr]") {
         Some(name) if !name.is_empty() && line[0] != b'"' => macros && named(name),
-        _ => !pattern.starts_with(b"!") && common_pattern(pattern),
+        _ => !pattern.starts_with(b"!") && common_pattern(pattern, ignore_case),
     };
     let attribute = |word: &[u8]| {
         let name = word.split(|&byte| byte == b'=').next().unwrap_or(word);
@@ -175,10 +195,12 @@ fn line_quiet(line: &[u8], macros: bool) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{common, quiet};
+    fn common(lines: &[u8]) -> bool {
+        super::common(lines, false)
+    }
 
     fn lines_quiet(lines: &[u8], macros: bool) -> bool {
-        quiet(lines, macros)
+        super::quiet(lines, macros, false)
     }
 
     #[test]
