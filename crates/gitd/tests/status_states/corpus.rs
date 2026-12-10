@@ -107,4 +107,9 @@ pub(crate) const SETTINGS: &[(&str, &str)] = &[
         "remote.origin.fetch",
         "+refs/heads/main:refs/remotes/origin/other",
     ),
+    // git reads every remote for the branch lines.
+    ("remote.other.fetch", "a b"),
+    ("remote.other.push", "+"),
+    ("remote.other.url", "https://user:word@example.invalid/x"),
+    ("transfer.credentialsInUrl", "warn"),
 ];

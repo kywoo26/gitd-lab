@@ -16,8 +16,10 @@ mod config_files;
 mod config_get;
 mod diff;
 mod environment;
+mod for_each_ref;
 mod gitdir;
 mod log;
+mod packed_refs;
 mod quote;
 mod rev_parse;
 mod status;
@@ -52,13 +54,14 @@ pub(crate) fn answer(request: &Request) -> Answer {
         .flatten()
         .and_then(|form| {
             let cwd = Path::new(&request.cwd);
-            let repo = open(cwd)?;
+            let repo = open(cwd, &form)?;
             if needs_work_tree(&form) && in_git_directory(cwd, repo.workdir()?) {
                 return None;
             }
             // Commands that print and exit with 0 give their stdout.
             let stdout = match form {
                 Form::RevParseHead => rev_parse::answer(&repo),
+                Form::ForEachRef(form) => for_each_ref::answer(&form, &repo),
                 Form::Log(log) => log::answer(&log, &repo),
                 Form::Status(status) => status::answer(&status, &repo, request),
                 Form::DiffNameStatus => diff::answer(&repo),
@@ -88,7 +91,7 @@ fn same_environment(request: &Request) -> bool {
 /// files refs (gix cannot read reftable), no alternates (git reports a
 /// missing one on stderr), configuration git accepts (`config`), read
 /// from the files git reads (`config_files`).
-fn open(cwd: &Path) -> Option<gix::Repository> {
+fn open(cwd: &Path, form: &Form) -> Option<gix::Repository> {
     let repo = gix::discover(cwd).ok()?;
     let config = repo.config_snapshot();
     let files_refs = config
@@ -102,7 +105,8 @@ fn open(cwd: &Path) -> Option<gix::Repository> {
         && !alternates.exists()
         && found_as_git_finds_it(cwd, repo.workdir()?)
         && gitdir::supported(&repo)
-        && config::supported(config.plumbing())
+        && packed_refs::supported(repo.common_dir())
+        && config::supported(form, config.plumbing())
         && config_files::read_as_git(&repo);
     supported.then_some(repo)
 }

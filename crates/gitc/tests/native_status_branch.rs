@@ -170,6 +170,47 @@ const BRANCHES: &[Case] = &[
         },
         Fallback,
     ),
+    // git reads every remote to find the upstream, and may die or warn.
+    case(
+        "another remote with a refspec git rejects",
+        |h| {
+            upstream(h);
+            config(h, "remote.other.fetch", "a b");
+        },
+        Fallback,
+    ),
+    case(
+        "a remote with a refspec git rejects, and no upstream",
+        |h| config(h, "remote.other.push", "a b"),
+        Fallback,
+    ),
+    case(
+        "a remote url with a password git warns about",
+        |h| {
+            upstream(h);
+            config(
+                h,
+                "remote.origin.url",
+                "https://user:word@example.invalid/x",
+            );
+            config(h, "transfer.credentialsInUrl", "warn");
+        },
+        Fallback,
+    ),
+    case(
+        "a second remote that is plain",
+        |h| {
+            upstream(h);
+            config(h, "remote.other.url", "https://example.invalid/y.git");
+            config(
+                h,
+                "remote.other.fetch",
+                "+refs/heads/*:refs/remotes/other/*",
+            );
+            config(h, "remote.other.pushurl", "https://example.invalid/z.git");
+        },
+        Native,
+    ),
     // History that is not what the objects say, or not plain to count.
     Case {
         fixture: Fixture::Shallow,
