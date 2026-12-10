@@ -33,7 +33,8 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         run: |
-          root="$PWD/.scratch/git-matrix"
+          # Git 2.56 builds a Rust crate. Keep it outside gitd-lab's Cargo workspace.
+          root="$RUNNER_TEMP/.scratch/git-matrix"
           mkdir -p "$root"
           archive="git-$MATRIX_GIT.tar.xz"
           case "$MATRIX_GIT" in
