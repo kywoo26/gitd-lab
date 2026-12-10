@@ -16,6 +16,7 @@ def first_response(binary, repo, env, argv, expected):
     compared = {k: v for k, v in env.items()
                 if k in NAMES or k.startswith(("GIT_", "LC_"))}
     request = json.dumps(dict(v=2, cwd=str(repo), argv=argv, env=compared)).encode() + b"\n"
+    begin = time.time_ns() // 1_000_000
     started = time.perf_counter_ns()
     with subprocess.Popen([binary, "--stdio"], env=env, stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE) as helper:
@@ -28,7 +29,7 @@ def first_response(binary, repo, env, argv, expected):
         extra, stderr = helper.communicate(timeout=10)
         assert (frames, extra, stderr, helper.returncode) == (expected, b"", b"", 0), (
             frames, extra, stderr)
-    return ms, helper.pid
+    return dict(ms=ms, pid=helper.pid, begin=begin, end=time.time_ns() // 1_000_000)
 
 
 def main():
@@ -64,8 +65,8 @@ def main():
             binaries = [("before", before), ("after", after)]
             for label, binary in binaries[::1 if i % 2 == 0 else -1]:
                 for case, (argv, expected) in cases.items():
-                    ms, pid = first_response(binary, repo, env, argv, expected)
-                    samples.append(dict(binary=label, case=case, ms=ms, pid=pid))
+                    sample = first_response(binary, repo, env, argv, expected)
+                    samples.append(dict(binary=label, case=case, **sample))
         (scratch / "cold-start.json").write_text(json.dumps(samples))
         print(version.decode().strip())
         print("Median ms (30 samples, process launch through first complete reply)")
