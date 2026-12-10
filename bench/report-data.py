@@ -8,6 +8,7 @@ from pathlib import Path
 import statistics
 import subprocess
 import tempfile
+from zipfile import ZipFile
 
 from report_audit import WindowsAudit, sample_window
 
@@ -252,13 +253,16 @@ def baseline_sessions(directory, context, kind, windows, data):
             data["processes"].append(session_process(row, source, images))
 
 
-def build(run, artifacts):
-    meta = dict(commit=run["head_sha"], run_url=run["html_url"], date=run["created_at"], runners={}, repos={}, cells={})
+def build(run, artifacts, missing=()):
+    meta = dict(commit=run["head_sha"], run_url=run["html_url"], date=run["created_at"], runners={}, repos={},
+                cells={}, missing=sorted(missing))
     data = dict(meta=meta, forms=[], sessions=[], simulator=[], processes=[], submodules=[], probe={})
     directories = sorted(artifacts.glob("matrix-*"), key=lambda path: ("-forms-" not in path.name, path.name))
     if not directories:
         raise ValueError("No M3 matrix artifacts found")
     for directory in directories:
+        if directory.name in missing:
+            continue
         spec = load(directory/"matrix.json")
         context = {key: spec[key] for key in ("os", "defender", "repo")}
         os_name, repo, kind = spec["os"], spec["repo"], spec["kind"]
@@ -302,26 +306,85 @@ def build(run, artifacts):
     return data
 
 
+def measurement_ready(job):
+    if job["status"] != "completed":
+        return False
+    if job["conclusion"] == "success":
+        return True
+    measured = uploaded = False
+    for step in job["steps"]:
+        name, result = step["name"], step["conclusion"]
+        if name.startswith("Run py=") and result == "success":
+            measured = True
+        if name.startswith("Run actions/upload-artifact@") and result == "success":
+            uploaded = True
+        if result not in ("success", "skipped") and not (uploaded and name.startswith("Post Run ")):
+            return False
+    return measured and uploaded
+
+
+def required_cells(jobs, missing):
+    cells = {"matrix-" + job["name"].removeprefix("m3 / ").replace(" / ", "-"): measurement_ready(job)
+             for job in jobs if job["name"].startswith(("m3 / ubuntu / ", "m3 / windows / "))}
+    if unknown := missing - cells.keys():
+        raise ValueError(f"Unknown matrix cells: {', '.join(sorted(unknown))}")
+    required = cells.keys() - missing
+    if incomplete := {name for name in required if not cells[name]}:
+        raise ValueError(f"Incomplete matrix cells: {', '.join(sorted(incomplete))}")
+    if not required:
+        raise ValueError("No completed matrix cells to convert")
+    return required
+
+
+def download_artifacts(run_id, expected, root):
+    catalog = json.loads(subprocess.check_output([
+        "gh", "api", "-X", "GET", f"repos/{REPO}/actions/runs/{run_id}/artifacts?per_page=100",
+    ]))["artifacts"]
+    by_name = {name: [] for name in expected}
+    for artifact in catalog:
+        if not artifact["expired"] and artifact["name"] in by_name:
+            by_name[artifact["name"]].append(artifact)
+    if unavailable := {name for name, matches in by_name.items() if not matches}:
+        raise ValueError(f"Missing matrix artifacts: {', '.join(sorted(unavailable))}")
+    unique = sorted(name for name, matches in by_name.items() if len(matches) == 1)
+    if unique:
+        names = [arg for name in unique for arg in ("--name", name)]
+        target = root if len(unique) > 1 else root/unique[0]
+        subprocess.run(["gh", "run", "download", str(run_id), "-R", REPO, "--dir", str(target), *names], check=True)
+    for name, matches in by_name.items():
+        if len(matches) > 1:
+            # A retry can upload a complete artifact alongside the earlier partial one.
+            artifact = max(matches, key=lambda item: (item["created_at"], item["id"]))
+            archive = root/f"{artifact['id']}.zip"
+            with archive.open("wb") as output:
+                subprocess.run(["gh", "api", "--allow-escape-sequences", "-X", "GET",
+                                f"repos/{REPO}/actions/artifacts/{artifact['id']}/zip"], stdout=output, check=True)
+            with ZipFile(archive) as files:
+                files.extractall(root/name)
+    if unavailable := expected - {path.name for path in root.glob("matrix-*")}:
+        raise ValueError(f"Missing matrix artifacts: {', '.join(sorted(unavailable))}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run", required=True, type=int)
+    parser.add_argument("--allow-missing", action="append", default=[], metavar="ARTIFACT",
+                        help="omit this named matrix cell and record it in meta.missing (repeatable)")
     args = parser.parse_args()
+    missing = set(args.allow_missing)
     run = json.loads(subprocess.check_output(["gh", "api", "-X", "GET", f"repos/{REPO}/actions/runs/{args.run}"]))
-    if run["conclusion"] != "success":
-        raise ValueError("A successful matrix run is required")
+    if run["status"] != "completed" and not missing:
+        raise ValueError("A completed matrix run is required")
     jobs = json.loads(subprocess.check_output([
-        "gh", "api", "-X", "GET", f"repos/{REPO}/actions/runs/{args.run}/jobs?per_page=100",
+        "gh", "api", "-X", "GET", f"repos/{REPO}/actions/runs/{args.run}/jobs?filter=latest&per_page=100",
     ]))["jobs"]
-    expected = {"matrix-" + name.removeprefix("m3 / ").replace(" / ", "-")
-                for job in jobs if (name := job["name"]).startswith(("m3 / ubuntu / ", "m3 / windows / "))}
+    expected = required_cells(jobs, missing)
     scratch = Path(".scratch")
     scratch.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=f"report-{args.run}-", dir=scratch) as artifacts:
-        subprocess.run(["gh", "run", "download", str(args.run), "-R", REPO, "--pattern", "matrix-*", "--dir", artifacts], check=True)
         root = Path(artifacts)
-        if missing := expected - {path.name for path in root.glob("matrix-*")}:
-            raise ValueError(f"Missing matrix artifacts: {', '.join(sorted(missing))}")
-        data = build(run, root)
+        download_artifacts(args.run, expected, root)
+        data = build(run, root, missing)
     OUTPUT.mkdir(parents=True, exist_ok=True)
     for name, value in data.items():
         save(OUTPUT/f"{name}.json", value)
