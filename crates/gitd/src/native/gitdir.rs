@@ -6,6 +6,8 @@ use std::fs::{self, File};
 use std::io::{ErrorKind, Read as _};
 use std::path::Path;
 
+use gix::config::Source;
+
 const GITFILE_LIMIT: u64 = 1 << 20;
 
 pub(super) fn supported(repo: &gix::Repository) -> bool {
@@ -35,14 +37,18 @@ fn validate(repo: &gix::Repository) -> Option<()> {
         return None;
     }
     let common_file = git_dir.join("commondir");
-    let common = match common_file.symlink_metadata() {
-        Ok(_) => git_dir.join(pointer(&read_regular(&common_file, GITFILE_LIMIT)?)?),
-        Err(error) if error.kind() == ErrorKind::NotFound => git_dir,
+    let (common, linked) = match common_file.symlink_metadata() {
+        Ok(_) => (
+            git_dir.join(pointer(&read_regular(&common_file, GITFILE_LIMIT)?)?),
+            true,
+        ),
+        Err(error) if error.kind() == ErrorKind::NotFound => (git_dir, false),
         Err(_) => return None,
     };
     if !same_directory(&common, repo.common_dir()) {
         return None;
     }
+    check_worktree(repo, linked)?;
     for name in ["objects", "refs"] {
         let path = common.join(name);
         if !path.symlink_metadata().ok()?.is_dir() {
@@ -52,6 +58,56 @@ fn validate(repo: &gix::Repository) -> Option<()> {
         rustix::fs::access(&path, rustix::fs::Access::EXEC_OK).ok()?;
         #[cfg(windows)]
         fs::read_dir(path).ok()?;
+    }
+    Some(())
+}
+
+fn check_worktree(repo: &gix::Repository, linked: bool) -> Option<()> {
+    let config = repo.config_snapshot();
+    let per_worktree = config.boolean("extensions.worktreeConfig") == Some(true);
+    // setup.c gets this value from the repository format files, without
+    // following includes. Linked worktrees ignore it without worktreeConfig.
+    let Ok(raw) = config
+        .plumbing()
+        .raw_value_filter("core.worktree", |section| {
+            section.level == 0
+                && match section.source {
+                    Source::Local => per_worktree || !linked,
+                    Source::Worktree => per_worktree,
+                    _ => false,
+                }
+        })
+    else {
+        return Some(());
+    };
+    if raw.is_empty() {
+        return None;
+    }
+    // Git enters the git dir before applying a relative core.worktree.
+    // Resolve the original spelling, so an invalid intermediate component
+    // or a symlink followed by ".." isn't erased by gix's normalization.
+    let path = repo.git_dir().join(gix::path::from_bstring(raw).ok()?);
+    check_parent_components(&path)?;
+    if !fs::metadata(&path).ok()?.is_dir() {
+        return None;
+    }
+    #[cfg(unix)]
+    rustix::fs::access(&path, rustix::fs::Access::EXEC_OK).ok()?;
+    #[cfg(windows)]
+    fs::read_dir(&path).ok()?;
+    same_directory(&path, repo.workdir()?).then_some(())
+}
+
+fn check_parent_components(path: &Path) -> Option<()> {
+    // Win32 can collapse ".." before checking the component it removes.
+    // Git also walks components itself when it canonicalizes a path.
+    if cfg!(windows) {
+        for (prefix, component) in path.ancestors().skip(1).zip(path.components().rev()) {
+            if component == std::path::Component::ParentDir && !fs::metadata(prefix).ok()?.is_dir()
+            {
+                return None;
+            }
+        }
     }
     Some(())
 }
@@ -83,7 +139,8 @@ fn pointer(text: &str) -> Option<&Path> {
 }
 
 fn same_directory(left: &Path, right: &Path) -> bool {
-    left == right
-        || fs::canonicalize(left)
-            .is_ok_and(|path| fs::canonicalize(right).is_ok_and(|other| path == other))
+    check_parent_components(left).is_some()
+        && (left == right
+            || fs::canonicalize(left)
+                .is_ok_and(|path| fs::canonicalize(right).is_ok_and(|other| path == other)))
 }
