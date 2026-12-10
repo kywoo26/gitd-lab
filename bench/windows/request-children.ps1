@@ -29,4 +29,7 @@ foreach ($s in $sessions) {
     }
     Write-Host "$($s.layout) $($s.transport): $($counts | ConvertTo-Json -Compress)"
     if (!$versionSeen) { throw 'Missing startup git --version control in 4688 records' }
+    if ($counts.first + $counts.repeat + $counts.other -ne 0) {
+        throw "Request-time child process in $($s.layout) $($s.transport)"
+    }
 }

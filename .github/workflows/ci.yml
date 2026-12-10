@@ -26,6 +26,9 @@ jobs:
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       - run: cargo xtask check
+      - name: Audit gitd request-time children (event 4688)
+        if: runner.os == 'Windows'
+        run: ./bench/windows/request-children.ps1
       - name: Run gitd-probe quick measurement
         run: cargo run --locked --release -p gitd-probe -- --quick --out "${{ runner.temp }}/gitd-probe.json"
       - uses: actions/setup-node@v7
