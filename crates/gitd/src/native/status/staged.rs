@@ -10,8 +10,9 @@ use gix::status::tree_index::TrackRenames;
 
 use super::collect::{Entry, Worktree};
 
-/// HEAD against the index, or `None` where git would look for renames or
-/// a submodule is involved.
+/// HEAD against the index, or `None` where git would look for renames.
+/// A submodule is compared by its commit alone, whatever is configured
+/// (`wt-status.c`, `wt_status_collect_changes_index`).
 pub(super) fn staged(
     repo: &gix::Repository,
     head_tree: &gix::hash::oid,
@@ -19,7 +20,7 @@ pub(super) fn staged(
     copies: bool,
 ) -> Option<BTreeMap<BString, Entry>> {
     let mut tracked = BTreeMap::new();
-    let (mut added, mut deleted, mut submodule) = (false, false, false);
+    let (mut added, mut deleted, mut refused) = (false, false, false);
     let side = |mode: Mode, id: &gix::hash::oid| Some((mode, id.to_owned()));
     repo.tree_index_status(
         head_tree,
@@ -53,28 +54,23 @@ pub(super) fn staged(
                     side(*entry_mode, id),
                 ),
                 ChangeRef::Rewrite { .. } => {
-                    submodule = true;
+                    refused = true;
                     return Ok(std::ops::ControlFlow::Break(()));
                 }
             };
             added |= head.is_none();
             deleted |= index.is_none();
-            submodule |= [head, index]
-                .iter()
-                .flatten()
-                .any(|(mode, _)| *mode == Mode::COMMIT);
             let worktree = Worktree::Unchanged;
             let entry = Entry {
                 head,
                 index,
                 worktree,
             };
-            let changed = tracked.insert(path.as_ref().to_owned(), entry).is_some();
-            submodule |= changed;
+            refused |= tracked.insert(path.as_ref().to_owned(), entry).is_some();
             Ok(std::ops::ControlFlow::Continue(()))
         },
     )
     .ok()?;
     let renames = added && (deleted || (copies && tracked.len() > 1));
-    (!submodule && !renames).then_some(tracked)
+    (!refused && !renames).then_some(tracked)
 }
