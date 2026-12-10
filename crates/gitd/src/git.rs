@@ -1,14 +1,19 @@
 //! Starting git and preparing the native path once per serving process.
 
-use std::io::Read as _;
+use std::io::{self, Read as _};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use process_wrap::std::{ChildWrapper, CommandWrap};
+
 // Both clients allow up to 10 seconds to connect to a new daemon.
 const VERSION_TIMEOUT: Duration = Duration::from_secs(2);
 const MAX_VERSION_OUTPUT: u64 = 1024;
+// A detached daemon would otherwise start a console host per child.
+#[cfg(windows)]
+const DETACHED_PROCESS: u32 = 0x0000_0008;
 
 pub(crate) fn command() -> Command {
     // Same executable lookup as gitc's fallback.
@@ -17,8 +22,6 @@ pub(crate) fn command() -> Command {
     {
         use std::os::windows::process::CommandExt as _;
 
-        // A detached daemon would otherwise start a console host per child.
-        const DETACHED_PROCESS: u32 = 0x0000_0008;
         command.creation_flags(DETACHED_PROCESS);
     }
     command
@@ -26,6 +29,22 @@ pub(crate) fn command() -> Command {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     command
+}
+
+/// Only transport tests run Git on behalf of a request. Isolate each test
+/// command before it can spawn children that inherit its output pipes.
+pub(crate) fn spawn_test_git(
+    request: &gitd_proto::request::Request,
+) -> io::Result<Box<dyn ChildWrapper>> {
+    let mut git = command();
+    git.args(&request.argv).current_dir(&request.cwd);
+    let mut git = CommandWrap::from(git);
+    #[cfg(unix)]
+    git.wrap(process_wrap::std::ProcessSession);
+    #[cfg(windows)]
+    git.wrap(process_wrap::std::CreationFlags(DETACHED_PROCESS))
+        .wrap(process_wrap::std::JobObject);
+    git.spawn()
 }
 
 pub(crate) fn prepare_native() -> bool {

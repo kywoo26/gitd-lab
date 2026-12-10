@@ -39,6 +39,7 @@ pub use diff::{DiffNames, DiffOutput, DiffTarget};
 pub use for_each_ref::{Atom, ForEachRef};
 pub use log::{Ending, Log, Part};
 pub use ls_files::LsFiles;
+pub use rev_list::RevList;
 pub use rev_parse::RevParsePart;
 pub use show::Show;
 pub use status::{Format, IgnoreSubmodules, Status, Untracked};
@@ -83,7 +84,9 @@ pub fn parse(argv: &[String]) -> Option<Form> {
 pub fn examples() -> Vec<(Form, &'static [&'static str])> {
     let log = Log {
         reference: None,
-        max_count: 1,
+        range: None,
+        reverse: false,
+        max_count: Some(1),
         ending: Ending::Terminator,
         nul: false,
         template: vec![Part::Hash],
@@ -98,9 +101,6 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
         nul: false,
     };
     let log_template = Log {
-        reference: None,
-        max_count: 1,
-        ending: Ending::Terminator,
         nul: true,
         template: vec![
             Part::Hash,
@@ -120,6 +120,7 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
             Part::Body,
         ],
         utf8_output: true,
+        ..log.clone()
     };
     let (refs, tracking) = for_each_ref::example();
     let (objects, object_query) = for_each_ref::objects_example();
@@ -129,7 +130,7 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
         Form::RevParse(rev_parse),
         Form::SymbolicRef,
         Form::MergeBase(["HEAD".into(), "HEAD".into()]),
-        Form::RevList(["HEAD".into(), "HEAD".into()]),
+        Form::RevList(RevList::Count(["HEAD".into(), "HEAD".into()])),
         Form::Log(log),
         Form::CatFile(CatFile::Size(size.clone())),
         Form::LsTree,
@@ -286,7 +287,9 @@ mod tests {
         let log = |utf8_output| {
             Form::Log(Log {
                 reference: None,
-                max_count: 1,
+                range: None,
+                reverse: false,
+                max_count: Some(1),
                 ending: Ending::Terminator,
                 nul: false,
                 template: vec![Part::Hash],

@@ -24,7 +24,7 @@ pub(in crate::native) struct Commit<Id> {
 /// git reads the start commit before the walk and the parents of every
 /// commit it shows, and dies on one it cannot read, so `read` is asked for
 /// exactly those and `None` from it ends the walk with `None`.
-pub(super) fn walk<Id: Copy + Eq + Hash + Ord>(
+pub(in crate::native) fn walk<Id: Copy + Eq + Hash + Ord>(
     start: Id,
     count: usize,
     mut read: impl FnMut(&Id) -> Option<Commit<Id>>,

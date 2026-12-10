@@ -1,8 +1,7 @@
 //! Call before answering a form that can make Git parse commits, including
 //! revision walks and ref formats that inspect objects. Pure ref resolution
 //! such as `rev-parse HEAD` does not open the commit graph.
-//! Check the file and chain at load time. Graph records are not verified
-//! against the object database.
+//! Check the file and chain at load time.
 
 use std::{
     fs,
@@ -45,6 +44,23 @@ pub(super) fn load(repo: &Repository) -> Result<Option<Graph>, ()> {
         check_bloom_chunks(&files).ok_or(())?;
     }
     Graph::new(files).map(Some).map_err(|_| ())
+}
+
+pub(super) fn walk_record(
+    graph: &Graph,
+    record: gix::commitgraph::file::Commit<'_>,
+) -> Option<super::log::Commit<ObjectId>> {
+    let num_commits = graph.num_commits();
+    Some(super::log::Commit {
+        date: record.committer_timestamp(),
+        parents: record
+            .iter_parents()
+            .map(|pos| {
+                let pos = pos.ok()?;
+                (pos.0 < num_commits).then(|| graph.id_at(pos).to_owned())
+            })
+            .collect::<Option<_>>()?,
+    })
 }
 
 fn open(path: &Path, kind: Kind) -> Option<File> {

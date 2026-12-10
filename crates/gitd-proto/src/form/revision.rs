@@ -11,6 +11,11 @@ pub(super) fn operands<'a>(
     })
 }
 
+pub(super) fn range(name: &str) -> Option<[String; 2]> {
+    let (left, right) = name.split_once("..")?;
+    pair(left, right)
+}
+
 pub(super) fn pair(left: &str, right: &str) -> Option<[String; 2]> {
     [left, right]
         .iter()
