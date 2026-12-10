@@ -77,14 +77,7 @@ fn listed(
         .into_iter()
         .find_map(|key| config.string(key))
         .is_some_and(|value| value == "copy" || value == "copies");
-    let changes = collect::changes(
-        repo,
-        head_tree,
-        untracked,
-        copies,
-        refresh,
-        status.format == Format::V2,
-    )?;
+    let changes = collect::changes(repo, head_tree, untracked, copies, refresh)?;
     Some((head, changes))
 }
 
@@ -95,8 +88,11 @@ fn inside(status: &Status, repo: &gix::Repository, refresh: bool) -> Option<coll
 }
 
 /// The index against the work tree for `git diff`, asked by `request`.
-pub(super) fn unstaged(repo: &gix::Repository) -> Option<Vec<(gix::bstr::BString, u8)>> {
-    collect::unstaged(repo)
+pub(super) fn unstaged(
+    repo: &gix::Repository,
+    request: &Request,
+) -> Option<Vec<(gix::bstr::BString, u8)>> {
+    collect::unstaged(repo, refreshes(request))
 }
 
 /// What git keeps in its directory while one of these is under way.

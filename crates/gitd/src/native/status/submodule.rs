@@ -33,8 +33,6 @@ pub(super) struct Look {
     /// The status inside lists untracked files: git runs it with `-uno`
     /// otherwise.
     pub(super) untracked: bool,
-    /// Only porcelain v2 handles checked-out submodules here.
-    pub(super) inspect: bool,
     /// Whether that status may write the index it refreshed, `None` if
     /// git would die of `GIT_OPTIONAL_LOCKS`.
     pub(super) refresh: Option<bool>,
@@ -79,7 +77,6 @@ impl Submodules {
             // Not checked out, and so not modified.
             return Some(Dirty::default());
         }
-        self.look.inspect.then_some(())?;
         self.plain.then_some(())?;
         let untracked = (!self.look.untracked).then_some(Untracked::No);
         let status = Status {
@@ -94,6 +91,8 @@ impl Submodules {
             new_commits: crate::native::head(&repo)? != recorded,
             ..Default::default()
         };
+        // Even when diff already knows the gitlink changed, establish that
+        // the checkout satisfies the same repository conditions as its parent.
         let changes = super::inside(&status, &repo, self.look.refresh?)?;
         dirty.untracked = !changes.untracked.is_empty();
         for entry in changes.tracked.values() {
