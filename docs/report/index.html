@@ -128,7 +128,7 @@
 
 <h3 id="m4-status">첫 응답과 status 파일 접근</h3>
 <p>#127은 인자·환경만으로 fallback이 확정된 요청에 곧바로 응답하도록 바꿨다. Windows 러너의 별도 30회 전후 실험에서 첫 fallback 프레임은 25.610 → 4.182 ms, 첫 native 응답은 27.463 → 27.099 ms였다. Windows 4688에서 helper의 첫 fallback 직계 자식은 1 → 0개였다. 첫 native 후보는 Git 버전 확인과 gix 초기화를 여전히 기다렸고 직계 자식은 전후 1개였다. 이 실험의 #112 호출열은 두 경우 모두 native 후보를 만나므로 세션 전체 Git 기동 수는 전후 같았다. <a href="https://github.com/kywoo26/gitd-lab/pull/157">#127 전후 로그와 계수</a></p>
-<p>#83은 한 요청 안에서 추적 검사와 미추적 탐색이 Windows 디렉터리 열거를 공유하는 실험이다. cargo의 열거 중앙값은 3,235 → 1,649회였고 Git 대비 격차가 줄었다. 1,617디렉터리 합성 저장소에서는 Git보다 빠른 status라는 목표에 미달했다. Windows에서 줄일 수 있는 중복 열거가 200회에 그쳤고, Linux 기본 경로의 추적 검사는 stat을 써 Windows와 같은 중복 열거가 없다. 공유 실험 빌드의 운영 경로 채택은 보류했다. Linux의 open/stat 비용 주입은 일부 libc 심볼만 계측한다. 별도 패치 실험과 최종 후보 운영 경로의 측정은 각각의 조건에서 읽는다. <a href="https://github.com/kywoo26/gitd-lab/blob/main/docs/research/R12b-status-sharing.md">R12b 실험 조건·패치·원자료</a></p>
+<p>#83은 한 요청 안에서 추적 검사와 미추적 탐색이 Windows 디렉터리 열거를 공유하는 실험이다. cargo의 열거 중앙값은 3,235 → 1,649회였고 Git 대비 격차가 줄었다. 1,617디렉터리 합성 저장소에서는 Git보다 빠른 status라는 목표에 미달했다. Windows에서 줄일 수 있는 중복 열거가 200회에 그쳤고, Linux 기본 경로의 추적 검사는 stat을 써 Windows와 같은 중복 열거가 없다. 공유 실험 빌드의 운영 경로 채택은 보류했다. Linux의 open/stat 비용 주입은 일부 libc 심볼만 계측한다. 별도 패치 실험과 v0.3.0 운영 경로의 측정은 각각의 조건에서 읽는다. <a href="https://github.com/kywoo26/gitd-lab/blob/main/docs/research/R12b-status-sharing.md">R12b 실험 조건·패치·원자료</a></p>
 
 <h4>운영 경로의 status open/stat</h4>
 <p>#112와 같은 저장소·인자로 프로세스 지연 없이 측정했다. 순수 Git에는 실행 시작 시간이 포함되고, helper는 예열 뒤 native 요청 한 건을 잰다. open/stat은 shim의 해당 프로세스 카운터 변화량이다. 운영 native는 stat 횟수를 줄였으나 open 횟수가 더 많았고, open 1 ms·stat 0.1 ms 주입 조건에서 두 Git 버전의 네 형태 모두 순수 Git보다 오래 걸렸다.</p>
