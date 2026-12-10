@@ -53,7 +53,7 @@
     const share = value => `${value * 100 < 10 ? (value * 100).toFixed(1) : Math.round(value * 100)}%`;
     const faster = ratios.filter(value => value < 1).length;
     const passed = rows.length - direct.length;
-    node.textContent = `이 조건에서 직접 처리 형태 ${rows.length}개 가운데 ${direct.length}개를 데몬이 직접 답했다. `
+    node.textContent = `이 조건에서 잰 직접 처리 형태 ${rows.length}개 가운데 ${direct.length}개를 데몬이 직접 답했다. `
       + `그 가운데 ${faster}개에서 helper가 git 실행보다 빨랐고, helper의 호출당 시간은 git 실행의 ${share(ratios[0])}에서 ${share(ratios.at(-1))} 사이다(중앙값 ${share(middle)}).`
       + (passed ? ` 나머지 ${passed}개는 이 저장소의 조건 때문에 넘겼고 아래 차트에 따로 표시했다.` : '');
   }
@@ -74,6 +74,7 @@
     // data-pick="form|windows|off|cargo|rev-parse HEAD|helper" 처럼 값을 짚어 넣는다.
     // 종류: form(호출당 ms), formprocs(호출 하나의 프로세스 수), sub(서브모듈 측정, 넷째 칸은 상태),
     // session(읽기 호출열 ms), session-s(같은 값을 초로), dev(쓰기 호출열 ms), procs(세션의 새 프로세스 수).
+    // dev-s는 dev를 초로. cell과 cell-s는 여섯째 칸에 "동시 호출 수:helper 상한"을 적어 그 조건의 읽기 호출열을 고른다.
     for (const node of document.querySelectorAll('[data-pick]')) {
       const [kind, os, defender, repo, name, key] = node.dataset.pick.split('|');
       const here = row => row.os === os && String(row.defender ?? 'none') === defender;
@@ -85,9 +86,15 @@
       if (kind === 'sub') value = D.median(D.submodules.find(row => here(row) && row.state === repo && row.form === name)?.variants[key]);
       if (kind === 'session') value = session();
       if (kind === 'session-s') value = session() === null ? null : session() / 1000;
-      if (kind === 'dev') value = D.sessions.find(row => match(row) && row.calls === 'dev-loop' && row.mode === name)?.session_ms?.median ?? null;
+      if (kind === 'dev' || kind === 'dev-s') value = D.sessions.find(row => match(row) && row.calls === 'dev-loop' && row.mode === name)?.session_ms?.median ?? null;
+      if (kind === 'cell' || kind === 'cell-s') {
+        const [concurrency, helpers] = (key ?? '').split(':').map(Number);
+        value = D.sessions.find(row => match(row) && row.calls === 'read-loop' && row.mode === name
+          && row.concurrency === concurrency && row.helpers === helpers)?.session_ms?.median ?? null;
+      }
+      if (kind.endsWith('-s') && kind !== 'session-s' && value !== null) value /= 1000;
       if (kind === 'procs') value = D.sessionProcs(os, name, defender === 'none' ? null : defender, repo)?.total ?? null;
-      node.textContent = num(value, ['procs', 'formprocs', 'session', 'dev'].includes(kind) || (typeof value === 'number' && value >= 100));
+      node.textContent = num(value, ['procs', 'formprocs', 'session', 'dev', 'cell'].includes(kind) || (typeof value === 'number' && value >= 100));
     }
     // data-sim="v1:delay-1000ms:C0": 모사기에서 읽기 호출열 세션의 초. 넷째 자리에 방식을 하나 더 적으면 두 방식의 차이.
     for (const node of document.querySelectorAll('[data-sim]')) {

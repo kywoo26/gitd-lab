@@ -45,8 +45,8 @@
 </div>
 <ul>
   <li><strong>되는 것.</strong> 자주 부르는 git 읽기 명령을 프로세스 없이, 진짜 git과 바이트까지 같은 답으로 낼 수 있다. Rust와 gitoxide(gix)로 만들었고, 답할 수 없는 호출은 출력 전에 진짜 git으로 넘기므로 git의 모든 기능이 그대로 동작한다.</li>
-  <li><strong>이득이 큰 곳.</strong> 이미 떠 있는 앱(Electron)이 helper에 직접 붙을 때다. <code>.git</code> 안의 파일 몇 개만 읽는 호출(<code>rev-parse</code>, <code>config --get</code>, <code>for-each-ref</code>, <code>log</code>, 객체 읽기)은 호출당 시간이 프로세스 생성 비용만큼 줄고, 서브모듈처럼 git이 자식을 수십 개 띄우는 명령은 그 수만큼 준다.</li>
-  <li><strong>이득이 작거나 없는 곳.</strong> <code>status</code>는 프로세스는 없어지지만 작업 트리의 파일 확인이 남는다. 쓰기와 네트워크(commit, checkout, fetch, push)는 넘기므로 그대로다. 터미널용 <code>gitc</code>는 그 자체가 프로세스 하나라서 프로세스 수는 줄지 않는다.</li>
+  <li><strong>이득이 큰 곳.</strong> 이미 떠 있는 앱(Electron)이 helper에 직접 붙을 때다. <code>.git</code> 안의 파일 몇 개만 읽는 호출(<code>rev-parse</code>, <code>config --get</code>, <code>log</code>, 객체 읽기)은 호출당 시간이 프로세스 생성 비용만큼 줄고, 서브모듈처럼 git이 자식을 수십 개 띄우는 명령은 그 수만큼 준다. <code>for-each-ref</code>는 저장소에 따라 갈렸다. cargo와 rust 저장소에서는 줄었고, git 저장소에서는 프로세스를 없애고도 데몬 쪽이 더 느렸다(8.1).</li>
+  <li><strong>이득이 작거나 없는 곳.</strong> <code>status</code>는 프로세스는 없어지지만 작업 트리의 파일 확인이 남는다. 쓰기와 네트워크(commit, checkout, fetch, push)는 넘기므로 그대로다. 터미널용 <code>gitc</code>는 그 자체가 프로세스 하나라서, git이 프로세스 하나로 끝내는 명령에서는 프로세스 수가 줄지 않는다. 줄어드는 것은 서브모듈처럼 git이 자식을 띄우는 명령뿐이다.</li>
   <li><strong>손해인 곳.</strong> Windows에서 서브모듈이 있는 큰 저장소(rust)의 <code>status</code>와 <code>diff</code>는 직접 답하지 못하고 넘겼고, 넘기기 전에 저장소를 훑느라 git을 바로 부를 때의 두 배가 걸렸다. 같은 코드가 Linux에서는 직접 답한다. 원인은 아직 찾지 못했고 조사 중이다(8.4, <a href="https://github.com/kywoo26/gitd-lab/issues/103">#103</a>).</li>
   <li><strong>프로세스 비용이 클수록 차이가 벌어진다.</strong> 모사에서 프로세스 하나의 비용을 0에서 1초로 올리면 git을 실행하는 방식은 호출 수에 비례해 느려지고, helper 방식은 helper를 띄우는 한 번과 넘긴 호출의 몫만큼만 느려진다. 다만 처음 보는 실행 파일을 비싸게 검사하는 환경을 가정하면, 검사 캐시가 빈 첫 세션에서는 helper 실행 파일을 검사하는 비용이 이득보다 클 수 있다(8.3).</li>
   <li><strong>아직 모르는 것.</strong> 사내 PC의 실제 단가다. 같은 측정을 사내에서 돌릴 프로브와 실행 파일 묶음을 준비했다. 결론은 그 결과를 보고 내야 한다.</li>
@@ -218,7 +218,7 @@
 <tr><td><code>show</code></td><td><code>--textconv &lt;rev&gt;:&lt;path&gt;</code></td><td>textconv 드라이버가 걸린 경로, notes ref</td></tr>
 <tr><td><code>submodule</code></td><td><code>status</code></td><td>옵션이나 경로 인자, 태그가 여럿 걸린 이름 계산</td></tr>
 </tbody></table></div>
-<p>처음 질문에 있던 명령으로 보면, <code>status</code>, <code>log</code>, <code>submodule status</code>는 위 형태로 직접 답한다. <code>checkout</code>과 <code>switch</code>, <code>submodule update</code>, <code>commit</code>, <code>fetch</code>, <code>pull</code>, <code>push</code>는 작업 트리나 저장소를 바꾸고 hook이 걸리므로 진짜 git에 넘긴다. 넘긴 호출의 시간은 git을 직접 부를 때와 같다.</p>
+<p>처음 질문에 있던 명령으로 보면, <code>status</code>, <code>log</code>, <code>submodule status</code>는 위 형태로 직접 답한다. <code>checkout</code>과 <code>switch</code>, <code>submodule update</code>, <code>commit</code>, <code>fetch</code>, <code>pull</code>, <code>push</code>는 작업 트리나 저장소를 바꾸고 hook이 걸리므로 진짜 git에 넘긴다. 넘긴 호출은 결과가 git을 직접 부를 때와 같고, 빨라지지 않는다. 넘기는 경로가 하나 더 있는 만큼 조금 더 걸릴 수 있다(8.1).</p>
 
 <h3>코드 구성</h3>
 <div class="table-wrap"><table>
@@ -284,7 +284,7 @@
 <thead><tr><th>기호</th><th>호출 방식</th><th>호출당 새 프로세스</th></tr></thead>
 <tbody>
 <tr><td>git</td><td>진짜 git 실행 파일을 절대 경로로 실행</td><td>1 + git의 자식</td></tr>
-<tr><td>git(래퍼)</td><td>Windows의 <code>cmd\git.exe</code>를 거쳐 실행. PATH의 <code>git</code>이 보통 이것이다.</td><td>2 + git의 자식</td></tr>
+<tr><td>git(래퍼)</td><td>Git for Windows의 래퍼 <code>bin\git.exe</code>를 거쳐 실행. PATH에 보통 잡히는 <code>cmd\git.exe</code>와 같은 바이너리다.</td><td>2 + git의 자식</td></tr>
 <tr><td>gitc</td><td>얇은 클라이언트 exe가 공유 데몬에 요청</td><td>1 (넘기면 + git)</td></tr>
 <tr><td>helper</td><td>상주하는 Node 프로세스가 한 번 띄운 <code>gitd --stdio</code>에 요청</td><td>0 (넘기면 git)</td></tr>
 </tbody></table></div>
@@ -318,7 +318,7 @@
 
 <section id="results">
 <h2>8. 결과</h2>
-<p>아래 차트는 모두 같은 워크플로 실행 한 번에서 나온 값이다. 조건을 바꾸면 이 절의 차트가 함께 바뀐다. 막대의 값은 중앙값이고, 각 차트 아래 "표로 보기"에 같은 값이 있다.</p>
+<p>8.1, 8.2, 8.4, 8.6의 차트는 같은 워크플로 실행 한 번에서 나온 값이고, 조건을 바꾸면 함께 바뀐다. 8.3의 모사는 같은 실행의 Linux 러너와 cargo 저장소로 고정이다. 8.5의 두 그림은 그 전에 따로 잰 값이라 조건을 바꿔도 그대로다. 막대의 값은 중앙값이고, 각 차트 아래 "표로 보기"에 같은 값이 있다.</p>
 <div class="filters" data-filters aria-label="결과 조건"></div>
 
 <h3>8.1 호출 하나의 시간</h3>
@@ -329,12 +329,13 @@
   <figcaption>git 실행은 진짜 git 실행 파일을 절대 경로로 부른 것이다. gitc는 얇은 exe가 공유 데몬에 붙은 것이고, helper는 상주하는 호출자가 이미 떠 있는 <code>gitd --stdio</code>에 요청한 것이다. 어느 차트에 넣을지는 예측이 아니라 계측한 경로로 정했다.</figcaption>
 </figure>
 <p data-note="forms-native"></p>
+<p>직접 답했다고 늘 빠른 것은 아니다. <code>status</code>와 <code>diff</code>는 8.5에서 따로 본다. <code>for-each-ref</code>는 git 저장소에서 두 형태 모두 데몬이 git 실행보다 느렸다. upstream을 함께 묻는 형태가 Windows 러너에서 git 실행 <span data-pick="form|windows|off|git|for-each-ref --format %(refname)%00%(upstream:short)%00%(objectname)%00%(upstream:track)%00%(upstream:remotename)%00%(upstream:remoteref) refs/heads refs/remotes|git"></span> ms, helper <span data-pick="form|windows|off|git|for-each-ref --format %(refname)%00%(upstream:short)%00%(objectname)%00%(upstream:track)%00%(upstream:remotename)%00%(upstream:remoteref) refs/heads refs/remotes|helper"></span> ms였고, Linux 러너에서는 <span data-pick="form|ubuntu|none|git|for-each-ref --format %(refname)%00%(upstream:short)%00%(objectname)%00%(upstream:track)%00%(upstream:remotename)%00%(upstream:remoteref) refs/heads refs/remotes|git"></span> ms 대 <span data-pick="form|ubuntu|none|git|for-each-ref --format %(refname)%00%(upstream:short)%00%(objectname)%00%(upstream:track)%00%(upstream:remotename)%00%(upstream:remoteref) refs/heads refs/remotes|helper"></span> ms였다. 같은 형태가 cargo와 rust 저장소에서는 helper 쪽이 빨랐다. 원인은 재지 않았다.</p>
 
 <figure class="viz" data-chart="forms-fallback" data-scoped>
   <p class="viz-title">넘긴 호출: 호출당 시간</p>
   <p class="viz-sub">데몬이 직접 답하지 않아 호출자가 진짜 git을 실행한 호출. 쓰기처럼 늘 넘기는 것과, 직접 처리 형태지만 이 저장소의 조건 때문에 넘긴 것이 함께 있다.</p>
   <div class="viz-plot"></div>
-  <figcaption>넘긴 호출은 빨라지지 않는다. 늘 넘기는 호출을 <code>gitc</code>는 인자만 보고 알아서 묻지 않고 바로 git을 실행하고, Node 클라이언트는 helper에 먼저 물은 뒤 실행하므로 그 왕복만큼 더 든다. 조건 때문에 넘기는 호출은 데몬이 저장소를 들여다본 뒤에야 알 수 있어서, 그 확인에 든 시간만큼 git을 바로 부를 때보다 느리다.</figcaption>
+  <figcaption>넘긴 호출은 빨라지지 않는다. 늘 넘기는 호출을 <code>gitc</code>는 인자만 보고 알아서 묻지 않고 바로 git을 실행하고, Node 클라이언트는 helper에 먼저 물은 뒤 실행하므로 경로가 하나 더 있다. 러너에서 잰 차이는 호출마다 달랐고 표본 오차와 섞여 있어서, 더 드는 양을 숫자로 말하지는 않는다. 조건 때문에 넘기는 호출은 데몬이 저장소를 들여다본 뒤에야 알 수 있어서, 그 확인에 든 시간만큼 git을 바로 부를 때보다 느리다.</figcaption>
 </figure>
 
 <h3>8.2 호출열 전체</h3>
@@ -357,7 +358,7 @@
   <figcaption>프로세스 생성에 비용이 붙는 PC에서는 이 수가 곧 시간이다.</figcaption>
 </figure>
 
-<p>쓰기가 섞인 호출열(add, commit, switch를 포함한 8건)은 대부분 넘기는 호출이라 방식 사이에 차이가 없다. Windows 러너의 cargo 저장소에서 git 실행이 <span data-pick="dev|windows|off|cargo|C0"></span> ms, helper가 <span data-pick="dev|windows|off|cargo|C2"></span> ms였다.</p>
+<p>쓰기가 섞인 호출열(add, commit, switch를 포함한 8건)은 대부분 넘기는 호출이라 이득을 기대할 수 없다. Windows 러너의 cargo 저장소에서는 git 실행이 <span data-pick="dev|windows|off|cargo|C0"></span> ms, helper가 <span data-pick="dev|windows|off|cargo|C2"></span> ms로 차이가 없었다. rust 저장소에서는 러너마다 방향이 달랐다. Linux에서 <span data-pick="dev-s|ubuntu|none|rust|C0"></span>초 대 <span data-pick="dev-s|ubuntu|none|rust|C2"></span>초, Defender를 켠 Windows에서 <span data-pick="dev-s|windows|on|rust|C0"></span>초 대 <span data-pick="dev-s|windows|on|rust|C2"></span>초였다. 표본이 방식마다 2~3회라서 이 차이는 해석하지 않는다.</p>
 
 <h3>8.3 프로세스 생성에 비용이 붙을 때</h3>
 <p>Linux 러너에서 모사기로 프로세스 하나마다 정해진 지연을 붙이고 같은 48건을 재생했다. 지연이 커질수록 git을 실행하는 방식은 호출 수에 비례해 느려지고, 프로세스를 만들지 않는 방식은 처음 한 번만 느려진다. helper를 띄울 때 프로세스가 둘 생기기 때문이다(<code>gitd</code> 자신과, 기동하면서 git 버전을 확인하는 한 번). 이 저장소에서는 48건을 모두 직접 답해서 넘긴 호출의 몫은 없다.</p>
@@ -365,7 +366,7 @@
   <p class="viz-title">프로세스당 지연에 따른 세션 시간</p>
   <p class="viz-sub">모사기 v1(프로세스 시작마다 상수 지연), Linux 러너, cargo 저장소, 호출 48건.</p>
   <div class="viz-plot"></div>
-  <figcaption>사내 PC에서 본 "명령 하나에 1초"는 가로축의 오른쪽 끝에 해당한다.</figcaption>
+  <figcaption>가로축은 프로세스 하나를 시작할 때마다 붙인 지연이다. 사내 PC에서 본 "명령 하나에 1초"가 프로세스 하나의 값인지, 명령이 만드는 프로세스 전부를 합친 값인지는 아직 모른다. 축의 어디에 해당하는지는 9절의 프로브로 정해야 한다.</figcaption>
 </figure>
 <figure class="viz" data-chart="sim-profiles">
   <p class="viz-title">검사 에이전트 모사에서의 세션 시간</p>
@@ -377,7 +378,7 @@
 <ul>
   <li><strong>검사 캐시가 빈 첫 세션이다.</strong> 세션마다 검사 에이전트를 새로 띄우므로, 저장소의 파일과 실행 파일을 처음 검사하는 비용이 세션 시간의 대부분이다. 이 비용은 호출 방식과 무관하게 붙는다. 캐시가 찬 뒤에는 훨씬 작아서, P1에서 <code>rev-parse HEAD</code> 한 번은 <span data-simform="v2:P1:rev-parse HEAD:git"></span> ms다.</li>
   <li><strong>틀 자체의 부하가 방식 간 차이만큼 크다.</strong> 검사 비용을 0으로 둔 P0′에서도 세션이 기준선보다 길어지고, 늘어나는 폭이 방식마다 다르다. 그래서 v2에서는 방식 사이의 작은 차이를 읽지 않는다.</li>
-  <li><strong>P2에서는 helper 쪽이 더 느리다.</strong> 두 방식의 차이 <span data-sim="v2:P2:C2:C0"></span>초는 세션의 첫 호출에서 난다(첫 호출이 git 실행은 <span data-simfirst="v2:P2:C0"></span>초, helper는 <span data-simfirst="v2:P2:C2"></span>초). P2는 처음 보는 실행 파일 하나에 2초를 매기고, helper 방식은 <code>gitd</code>라는 새 실행 파일을 띄우므로 캐시가 빈 세션에서 이 비용을 낸다. 차이의 크기가 이 값과 비슷하고, 프로세스 48개를 없애서 버는 시간(P2에서 프로세스 하나에 20 ms 남짓)보다 크다. 원인을 따로 떼어 재지는 않았다. 이 비용은 검사 결과가 캐시되는 동안 다시 내지 않는다. 처음 보는 실행 파일을 비싸게 검사하는 환경이라면 helper를 오래 살려 두고, 실행 파일을 고정된 경로에 두고 서명하는 일이 속도만큼 중요하다.</li>
+  <li><strong>P2에서는 helper 쪽이 더 느리다.</strong> 두 방식의 차이 <span data-sim="v2:P2:C2:C0"></span>초의 대부분은 세션의 첫 호출에서 난다(첫 호출이 git 실행은 <span data-simfirst="v2:P2:C0"></span>초, helper는 <span data-simfirst="v2:P2:C2"></span>초). P2는 처음 보는 실행 파일 하나에 2초를 매기고, helper 방식은 <code>gitd</code>라는 새 실행 파일을 띄우므로 캐시가 빈 세션에서 이 비용을 낸다. 차이의 크기가 이 값과 비슷하고, 프로세스 46개를 줄여서 버는 시간(P2에서 프로세스 하나에 20 ms 남짓)보다 크다. 원인을 따로 떼어 재지는 않았다. 이 비용은 검사 결과가 캐시되는 동안 다시 내지 않는다. 처음 보는 실행 파일을 비싸게 검사하는 환경이라면 helper를 오래 살려 두고, 실행 파일을 고정된 경로에 두고 서명하는 일이 속도만큼 중요하다.</li>
 </ul>
 
 <h3>8.4 서브모듈</h3>
@@ -392,11 +393,11 @@
   <p class="viz-sub">같은 저장소, 같은 두 상태. git은 서브모듈마다 그 안에서 status를 한 번씩 더 실행한다.</p>
   <div class="viz-plot"></div>
 </figure>
-<p><code>submodule status</code>는 세 환경 모두에서 직접 답했고 가장 크게 줄었다. Windows 러너에서 <span data-pick="sub|windows|off|clean|submodule status|git"></span> ms가 <span data-pick="sub|windows|off|clean|submodule status|helper"></span> ms가 됐다.</p>
+<p><code>submodule status</code>는 값이 있는 두 환경(Linux, Defender를 끈 Windows)에서 직접 답했고 가장 크게 줄었다. Windows 러너에서 <span data-pick="sub|windows|off|clean|submodule status|git"></span> ms가 <span data-pick="sub|windows|off|clean|submodule status|helper"></span> ms가 됐다.</p>
 <p><code>status</code>는 환경에 따라 갈렸다.</p>
 <ul>
   <li><strong>Linux에서는 직접 답했고 git보다 빨랐다.</strong> <code>status --porcelain=v2 -b</code>가 <span data-pick="sub|ubuntu|none|clean|status --porcelain=v2 -b|git"></span> ms에서 <span data-pick="sub|ubuntu|none|clean|status --porcelain=v2 -b|helper"></span> ms가 됐다. 서브모듈마다 뜨던 프로세스가 없어진 효과다.</li>
-  <li><strong>Windows에서는 다섯 형태가 모두 넘어갔고, 더 느렸다.</strong> 같은 형태가 git 실행으로 <span data-pick="sub|windows|off|clean|status --porcelain=v2 -b|git"></span> ms, helper로 <span data-pick="sub|windows|off|clean|status --porcelain=v2 -b|helper"></span> ms였다. 데몬이 저장소를 다 훑은 뒤에야 넘기기로 하고, 그 뒤에 호출자가 git을 다시 실행하기 때문이다. 같은 코드가 Linux에서는 답하므로 Windows에서만 걸리는 조건이 있는 것인데, 이 보고서를 쓰는 시점에는 그 조건을 찾지 못했다(<a href="https://github.com/kywoo26/gitd-lab/issues/103">#103</a>).</li>
+  <li><strong>Windows에서는 <code>status</code> 네 형태가 모두 넘어갔고, 더 느렸다.</strong> 같은 형태가 git 실행으로 <span data-pick="sub|windows|off|clean|status --porcelain=v2 -b|git"></span> ms, helper로 <span data-pick="sub|windows|off|clean|status --porcelain=v2 -b|helper"></span> ms였다. 데몬이 저장소를 다 훑은 뒤에야 넘기기로 하고, 그 뒤에 호출자가 git을 다시 실행하기 때문이다. 같은 저장소의 <code>diff --name-status</code>도 넘어가서 git 실행 <span data-pick="form|windows|off|rust|diff --name-status -z --diff-filter=ADMR --|git"></span> ms가 helper로 <span data-pick="form|windows|off|rust|diff --name-status -z --diff-filter=ADMR --|helper"></span> ms였다. 같은 코드가 Linux에서는 답하므로 Windows에서만 걸리는 조건이 있는 것인데, 이 보고서를 쓰는 시점에는 그 조건을 찾지 못했다(<a href="https://github.com/kywoo26/gitd-lab/issues/103">#103</a>).</li>
 </ul>
 <p>호출 48건 세션도 같은 이유로 Windows의 rust 저장소에서는 helper 쪽이 느리다. Defender를 끈 러너에서 git 실행이 <span data-pick="session-s|windows|off|rust|C0"></span>초, helper가 <span data-pick="session-s|windows|off|rust|C2"></span>초였다. Linux에서는 <span data-pick="session-s|ubuntu|none|rust|C0"></span>초가 <span data-pick="session-s|ubuntu|none|rust|C2"></span>초로 줄었다. 원인을 고치기 전에는 Windows에서 서브모듈이 있는 큰 저장소의 <code>status</code>를 데몬에 보내면 손해다. 넘길 호출이라면 저장소를 훑기 전에 넘겨야 한다는 것도 이 결과가 보여 준 설계의 빈 곳이다.</p>
 
@@ -420,7 +421,7 @@
   <li><strong>데몬은 두 번 읽는다.</strong> 데몬이 쓰는 라이브러리(gix)도 디렉터리 단위로 읽지만 두 검사가 결과를 나누지 않는다. 그래서 디렉터리가 1,649개인 cargo에서는 git보다 29 ms 느리고(87.7 ms 대 58.7 ms), 디렉터리가 225개인 git 저장소에서는 프로세스를 띄우지 않는 만큼 빠르다(28.0 ms 대 43.2 ms).</li>
   <li><strong>고치려면 라이브러리가 바뀌어야 한다.</strong> 지금의 공개 API로는 열거 결과를 두 검사에 넘길 수 없다. 포크를 유지하거나 탐색기를 새로 만드는 일은 시제품의 범위를 넘어서 후속으로 남겼다(<a href="https://github.com/kywoo26/gitd-lab/issues/83">#83</a>). 측정의 전체는 <a href="https://github.com/kywoo26/gitd-lab/blob/main/docs/research/R12-windows-status.md">R12</a>에 있다.</li>
 </ul>
-<p>이 차이는 프로세스 생성에 비용이 붙지 않는 러너에서의 것이다. 프로세스 하나에 수백 ms가 붙는 PC에서는 29 ms의 차이보다 프로세스 하나를 없애는 쪽이 크다. 다만 디렉터리 열거에도 건당 비용이 붙는 환경이라면 데몬의 status는 그 비용을 git의 두 배로 낸다. 어느 쪽인지는 9절의 프로브가 알려 준다.</p>
+<p>이 차이는 프로세스 생성에 비용이 붙지 않는 러너에서의 것이다. 프로세스 하나에 수백 ms가 붙는 PC에서는 29 ms의 차이보다 프로세스 하나를 없애는 쪽이 크다. 다만 디렉터리 열거에도 건당 비용이 붙는 환경이라면, 같은 디렉터리를 두 검사가 따로 읽는 데몬이 그 비용을 git보다 더 낸다. 몇 배인지는 재지 않았다(<a href="https://github.com/kywoo26/gitd-lab/issues/83">#83</a>). 사내 PC가 어느 쪽인지는 9절의 프로브가 알려 준다.</p>
 
 <h3>8.6 호출이 겹칠 때</h3>
 <figure class="viz" data-chart="concurrency" data-scoped>
@@ -429,7 +430,8 @@
   <div class="viz-plot"></div>
   <figcaption>helper 하나는 요청을 차례로 처리한다. 앱이 호출을 겹쳐 보내면 클라이언트가 helper를 상한까지 늘려 나눠 보낸다.</figcaption>
 </figure>
-<p>프로세스 생성이 싼 러너에서는 호출을 겹쳐 보내면 git 실행도 코어 수만큼 빨라진다. 그래서 helper 상한이 동시 호출 수보다 작으면 helper 쪽이 git 실행보다 느리고, 상한을 동시 호출 수만큼 올리면 비슷해진다. 프로세스 생성에 비용이 붙는 PC에서는 git 실행 쪽에 그 비용이 호출 수만큼 더해지므로 이 차트의 순서를 그대로 옮겨 읽을 수 없다. 겹쳐 보내는 앱이라면 helper 상한을 앱의 동시 호출 수에 맞춰야 한다는 것까지가 이 측정이 말해 주는 것이다.</p>
+<p>프로세스 생성이 싼 러너에서는 호출을 겹쳐 보내면 git 실행도 여러 개가 함께 돌아 빨라진다. Windows 러너(vCPU 4개)의 cargo 저장소에서 git 실행은 직렬 <span data-pick="cell|windows|off|cargo|C0|1:1"></span> ms가 동시 4건에서 <span data-pick="cell|windows|off|cargo|C0|4:4"></span> ms가 됐다. helper 하나는 요청을 차례로 처리하므로 이 저장소에서는 상한이 1이면 겹쳐 보내도 그대로였고(<span data-pick="cell|windows|off|cargo|C2|4:1"></span> ms), 상한을 올리면 git 실행과 비슷해졌다(<span data-pick="cell|windows|off|cargo|C2|4:4"></span> ms).</p>
+<p>이것을 규칙으로 옮길 수는 없다. 저장소가 바뀌면 순서가 달라진다. Linux의 rust 저장소에서는 동시 4건에 상한 2로도 helper가 빨랐고(git 실행 <span data-pick="cell-s|ubuntu|none|rust|C0|4:2"></span>초, helper <span data-pick="cell-s|ubuntu|none|rust|C2|4:2"></span>초), Windows의 rust 저장소에서는 <code>status</code>가 넘어가는 탓에 상한을 동시 호출 수에 맞춰도 helper가 두 배쯤 걸렸다(<span data-pick="cell-s|windows|on|rust|C0|4:4"></span>초 대 <span data-pick="cell-s|windows|on|rust|C2|4:4"></span>초). 이 측정이 말해 주는 것은 호출을 겹쳐 보내는 앱에서 helper 하나가 병목이 될 수 있다는 것까지다. 상한을 몇으로 둘지는 앱의 호출 기록으로 따로 재야 한다. 프로세스 생성에 비용이 붙는 PC에서는 git 실행 쪽에 그 비용이 호출 수만큼 더해지므로 이 차트의 순서를 그대로 옮겨 읽을 수도 없다.</p>
 </section>
 
 <section id="projection">
@@ -454,7 +456,7 @@
 gitd-probe.exe calibrate --out calibrate.json           # 처음 보는 실행 파일과 반복 실행, 쓴 파일 닫기의 비용
 gitd-probe.exe ab --repo C:\path\to\repo --out ab.json  # 같은 호출 48건을 git, gitc, helper로 번갈아 재고 결과가 같은지 대조</code></pre>
 <p class="meta"><code>gitd.exe</code>와 <code>gitc.exe</code>가 다른 폴더에 있으면 <code>--gitd</code>, <code>--gitc</code>로 경로를 준다.</p>
-<p>세 번째 명령의 표가 이 보고서의 8.1과 8.2를 사내 PC에서 다시 잰 것이 된다. 가져올 것은 출력된 표와 JSON 파일이고, 저장소 경로나 파일 내용은 들어가지 않는다. 절차는 <a href="https://github.com/kywoo26/gitd-lab/blob/main/docs/FIELD-GUIDE.md">FIELD-GUIDE.md</a>에 있다.</p>
+<p>세 번째 명령은 8.2와 같은 읽기 호출 48건을 사내 PC에서 git, <code>gitc</code>, helper로 재고 결과를 대조한다. 같은 호출이지만 같은 측정은 아니다. 프로브는 helper 하나를 네 바퀴 동안 계속 쓰고, 8.2는 Node 앱이 세션마다 helper를 새로 띄운다. 쓰기 호출과, Node 앱이 공유 데몬에 붙는 방식은 프로브에 없다. 가져올 것은 출력된 표와 JSON 파일이고, 저장소 경로나 파일 내용은 들어가지 않는다. 절차는 <a href="https://github.com/kywoo26/gitd-lab/blob/main/docs/FIELD-GUIDE.md">FIELD-GUIDE.md</a>에 있다.</p>
 <div class="table-wrap"><table>
 <thead><tr><th>프로브가 보여 주는 것</th><th>뜻</th></tr></thead>
 <tbody>
@@ -471,7 +473,7 @@ gitd-probe.exe ab --repo C:\path\to\repo --out ab.json  # 같은 호출 48건을
 <ul>
   <li><strong>사내 PC에서 재지 않았다.</strong> 이 보고서의 Windows 수치는 Defender만 있는 GitHub 러너의 것이다. 사내 보안 제품의 단가, 검사 결과를 캐시하는지, named pipe나 상주 프로세스에 어떻게 반응하는지는 모른다. 결론은 9절의 프로브를 돌린 뒤에 내야 한다.</li>
   <li><strong>모사는 구조만 닮았다.</strong> 모사기는 Defender를 켠 러너와 몇 가지 값이 맞는 것까지 확인했다. DRM의 DLL 주입, EDR의 사용자 모드 후킹, 드물게 수십 초씩 멈추는 지연은 담지 않았다. 모사기 틀 자체의 부하가 호출 방식 사이의 차이만큼 커서, 검사 에이전트 모사(v2)에서는 방식 사이의 작은 차이를 읽지 않는다. 데몬이 쓰는 라이브러리는 Linux에서 stat을 libc 없이 직접 불러 모사기에 잡히지 않으므로, 이번 측정에서는 stat에 비용을 붙이지 않았다.</li>
-  <li><strong>표본이 적다.</strong> 형태별 측정은 조건마다 <span data-count="form-n"></span>회, 세션은 <span data-count="session-n"></span>회를 쟀다. 이 수로는 수 %의 차이를 가릴 수 없다. Defender를 켠 조건과 끈 조건, 동시 호출 수가 다른 조건은 서로 다른 러너에서 쟀으므로 같은 줄 안의 방식끼리만 비교한다. 호출열의 순서는 고정이고, 세션의 첫 호출에는 helper나 데몬을 띄우는 비용이 들어 있다.</li>
+  <li><strong>표본이 적다.</strong> 형태별 값은 첫 회를 뺀 반복 <span data-count="form-n"></span>회의 중앙값이고, 세션은 <span data-count="session-n"></span>회를 쟀다. 이 수로는 수 %의 차이를 가릴 수 없다. Defender를 켠 조건과 끈 조건은 서로 다른 러너에서 쟀고, Windows의 rust 저장소는 형태, 서브모듈, 직렬 읽기, 병렬 읽기를 잡을 나눠 쟀다. 그래서 같은 잡에서 잰 방식끼리만 비교한다(데이터의 <code>cell</code>이 같은 행). 호출열의 순서는 고정이고, 세션의 첫 호출에는 helper나 데몬을 띄우는 비용이 들어 있다.</li>
   <li><strong>빈 칸이 하나 있다.</strong> Windows 러너에서 Defender를 켜고 rust 저장소의 서브모듈 형태를 재는 잡은 제한 시간 20분에 걸려 끝나지 못했다. Defender를 끈 같은 잡은 19분이 걸렸다. 이 칸의 값은 보고서와 데이터에 없고, 8.4의 Windows 수치는 Defender를 끈 러너의 것이다.</li>
   <li><strong>Windows에서 서브모듈이 있는 큰 저장소의 status가 넘어간다.</strong> rust 저장소에서 <code>status</code>와 <code>diff</code>가 Windows에서만 넘어갔고, 넘기기 전에 쓴 시간 때문에 git을 바로 부를 때보다 느렸다(8.4). 원인을 찾아 고치기 전에는 이 조합에서 쓰면 안 된다(<a href="https://github.com/kywoo26/gitd-lab/issues/103">#103</a>). 넘길 호출을 저장소를 훑기 전에 가려내는 것도 같이 풀어야 한다.</li>
   <li><strong>직접 처리하는 형태가 좁다.</strong> 10개 명령의 정해진 인자만 직접 답한다. 사내 앱이 실제로 보내는 호출의 기록을 받아 그 형태를 기준으로 넓혀야 한다. 넘기는 호출이 많으면 이득도 그만큼 준다.</li>
@@ -488,17 +490,17 @@ gitd-probe.exe ab --repo C:\path\to\repo --out ab.json  # 같은 호출 48건을
 <p>조사, 구현, 검토는 여러 AI 에이전트가 이슈 하나를 세션 하나, PR 하나로 나눠 맡았다. 조율 세션이 일을 나누고 병합했다. 의뢰인은 처음의 요청과 방향 결정, 도중의 모델 배분 지시만 했다.</p>
 <div class="tiles">
   <div class="tile"><div class="t-label">에이전트 세션</div><div class="t-value">63<small>개</small></div><div class="t-sub">구현 35 · 검토 18 · 조사 10</div></div>
-  <div class="tile"><div class="t-label">병합한 PR</div><div class="t-value">[[N_PRS]]<small>개</small></div><div class="t-sub">닫은 이슈 [[N_ISSUES]]개. PR마다 ubuntu와 windows 검사 통과</div></div>
-  <div class="tile"><div class="t-label">Rust 코드</div><div class="t-value">[[N_LINES]]<small>줄</small></div><div class="t-sub">그 가운데 시험이 [[N_TEST_LINES]]줄. crate [[N_CRATES]]개</div></div>
+  <div class="tile"><div class="t-label">병합한 PR</div><div class="t-value">53<small>개</small></div><div class="t-sub">닫은 이슈 42개. PR마다 ubuntu와 windows 검사 통과</div></div>
+  <div class="tile"><div class="t-label">Rust 코드</div><div class="t-value">34,261<small>줄</small></div><div class="t-sub">그 가운데 통합 시험과 시험 도구가 14,730줄. crate 10개</div></div>
   <div class="tile"><div class="t-label">조사 문서</div><div class="t-value">15<small>편</small></div><div class="t-sub">선례, git 소스, 라이브러리, 보안 제품, 제품화 조건</div></div>
 </div>
-<div class="table-wrap"><table>
+<div class="table-wrap"><table class="roles">
 <thead><tr><th>역할</th><th>맡은 모델</th><th>일</th></tr></thead>
 <tbody>
 <tr><td>조율</td><td>Claude Fable 5.2</td><td>계획, 이슈 작성, 결정, 병합, 이 보고서</td></tr>
 <tr><td>조사</td><td>Claude Opus, Codex Sol·Astra</td><td>선례, git 소스, 라이브러리, 보안 제품의 개입 방식, 제품화 조건 등 문서 15편</td></tr>
 <tr><td>구현</td><td>Codex Sol·Astra, Claude Fable·Opus·Sonnet, Gemini Orchestrator Neon</td><td>규약과 데몬, 직접 처리 형태, 모사기, 벤치, 프로브</td></tr>
-<tr><td>검토</td><td>작성자와 다른 모델(Codex Sol, Gemini Neon, Claude)</td><td>데몬의 답을 바꾸는 PR마다 git과의 대조 검토</td></tr>
+<tr><td>검토</td><td>작성자와 다른 모델(Codex Sol·Astra, Gemini Neon, Claude Opus)</td><td>데몬의 답을 바꾸는 PR마다 git과의 대조 검토</td></tr>
 </tbody></table></div>
 <h3>도중에 생긴 일</h3>
 <p>계획대로 되지 않은 것도 적는다.</p>

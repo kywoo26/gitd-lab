@@ -69,7 +69,9 @@ def node_audit(directory, windows=None):
                              for line in raw[span["from"]:span["to"]].splitlines() if line.startswith(b"P "))
         elif windows is not None:
             root = windows.root(span["pid"], 0, span["start"], "node")
-            images = windows.window({root}, span["start"], span["end"]) if root is not None else None
+            # Mode spans are half-open: the next mode can start in the millisecond this one ends,
+            # and a process created then (its helper or daemon) belongs to that next mode.
+            images = windows.window({root}, span["start"], span["end"] - 1) if root is not None else None
         else:
             images = None
         by_mode.setdefault((span.get("subject"), span["mode"]), []).append(images)

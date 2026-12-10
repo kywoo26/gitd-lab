@@ -204,4 +204,5 @@ footer.end { color: var(--text-2); font-size: 13px; margin-top: 72px; border-top
 /* 사내 대입 계산 */
 [data-projection] label { font-size: 15px; }
 [data-projection] td:first-child { min-width: 11em; }
+.roles td:first-child, .roles th:first-child { white-space: nowrap; }
 [data-projection] input { font: inherit; width: 96px; padding: 5px 8px; margin: 0 4px; border: 1px solid var(--axis); border-radius: 6px; background: var(--surface); color: var(--text); text-align: right; font-variant-numeric: tabular-nums; }
