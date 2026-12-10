@@ -3,11 +3,13 @@ on: workflow_dispatch
 permissions:
   contents: read
 jobs:
-  profile:
+  pair:
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: ./.github/actions/setup
         with:
           target-repo: rust-lang/rust
@@ -15,11 +17,39 @@ jobs:
           build-workspace: 'false'
       - shell: bash
         run: |
-          cargo build --release -p gitd-bench --features status-profile --example status-profile
-          cd .scratch/cargo
-          git switch -c matrix-bench
-          export GIT_OPTIONAL_LOCKS=0
-          ../../target/release/examples/status-profile.exe 1 status --porcelain=v2 -b || true
-          ../../target/release/examples/status-profile.exe 1 diff --name-status -z --diff-filter=ADMR -- || true
-          git submodule foreach 'git update-index --refresh --force-write-index'
-          ../../target/release/examples/status-profile.exe 1 status --porcelain=v2 -b || true
+          git restore --source=bf94a13 -- crates
+          cargo build --locked --release -p gitd
+          mkdir -p .scratch/before
+          cp target/release/gitd.exe .scratch/before
+          git restore --source=HEAD -- crates
+          cargo build --locked --release -p gitd
+          git -C .scratch/cargo switch -c matrix-main
+      - shell: python
+        run: |
+          import os, subprocess, time, json
+          from pathlib import Path
+          repo = Path(".scratch/cargo").resolve()
+          git = os.environ["GITD_BENCH_GIT"]
+          global_cfg = Path(".scratch/matrix.gitconfig").resolve()
+          global_cfg.touch()
+          os.environ.update(GIT_CONFIG_GLOBAL=str(global_cfg), GIT_OPTIONAL_LOCKS="0", PATH=str(Path(git).parent)+os.pathsep+os.environ["PATH"])
+          def invoke(exe, *args):
+              start = time.perf_counter()
+              p = subprocess.run([exe,*args], cwd=repo, capture_output=True, timeout=90)
+              return p, (time.perf_counter()-start)*1000
+          for args in (["status","--porcelain=v2","-b"], ["status","-z"], ["status","-z","-uall"], ["--no-optional-locks","status","--untracked-files=all","--branch","--porcelain=2","-z"], ["diff","--name-status","-z","--diff-filter=ADMR","--"]):
+              oracle, git_ms = invoke(git,*args)
+              assert oracle.returncode == 0 and not oracle.stderr, oracle
+              print(args,"git",git_ms,flush=True)
+          forms = json.loads(Path("bench/node/calls-agent-loop.json").read_text())
+          forms = [forms[i] for i in (4,0,11,6)] + [["status","-z"]]
+          for label, root in [("before",".scratch/before"),("after","target/release")]:
+              spec = {"cwd": str(repo),"gitd":str(Path(root,"gitd.exe").resolve()),"gits":[git],
+                      "sessions":2,"concurrency":1,"maxConnections":1,"out":".scratch/paired.json",
+                      "forms":[{"name":" ".join(args),"args":args} for args in forms]}
+              path = Path(".scratch/spec.json")
+              path.write_text(json.dumps(spec))
+              subprocess.run(["node","bench/node/matrix.mjs",str(path)],check=True)
+              rows = json.loads(Path(spec["out"]).read_text())
+              print(label,rows,flush=True)
+              assert all(sample["equal"] for row in rows for sample in row["samples"])

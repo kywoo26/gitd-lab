@@ -3,8 +3,9 @@
 //! tree, while falling back cheaply for links whose index stat is stale.
 
 use std::borrow::Cow;
+use std::io::Read as _;
 use std::os::windows::fs::MetadataExt as _;
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
 
 use gix::index::entry::{Flags, Mode, Stat};
 use gix::status::plumbing::SymlinkCheck;
@@ -26,17 +27,57 @@ pub(super) fn checked<'a>(
     let stat_options = repo.stat_options().ok()?;
     let symlinks = repo.filesystem_options().ok()?.symlink;
     let mut paths = SymlinkCheck::new(repo.workdir()?.to_owned());
-    for (entry, path) in checked.entries_mut_with_paths() {
+    let mut checked_packs = false;
+    for (entry, name) in checked.entries_mut_with_paths() {
         if entry.mode != Mode::SYMLINK {
             continue;
         }
-        let relative = gix::path::from_bstr(path).ok()?;
-        let path = paths.verified_path(&*relative).ok().or_else(|| { use std::io::Write as _; let _ = writeln!(std::io::stderr().lock(), "diag {}:{} {:?}", file!(), line!(), (&relative,symlinks)); None })?;
-        let now = link_stat(path, symlinks).or_else(|| { use std::io::Write as _; let _ = writeln!(std::io::stderr().lock(), "diag {}:{} {:?}", file!(), line!(), (&relative,symlinks)); None })?;
-        if !now.matches(&entry.stat, stat_options) || now.is_racy(index.timestamp(), stat_options) {
-            use std::io::Write as _;
-            let _ = writeln!(std::io::stderr().lock(),"diag link {:?} stat {:?} expected {:?} racy {}", path, now, entry.stat, now.is_racy(index.timestamp(), stat_options));
+        let relative = gix::path::from_bstr(name).ok()?;
+        let path = paths.verified_path(&*relative).ok()?;
+        let (now, target) = link_stat(path, symlinks)?;
+        if !now.matches(&entry.stat, stat_options) {
             return None;
+        }
+        if now.is_racy(index.timestamp(), stat_options) {
+            // ce_modified_check_fs reads the target of a real link, or
+            // converts the file as a blob for a core.symlinks=false checkout.
+            let bytes = match target {
+                Some(target) => {
+                    gix::path::to_unix_separators_on_windows(gix::path::into_bstr(target).ok()?)
+                        .into_owned()
+                }
+                None => {
+                    let read = [(name.to_owned(), Mode::SYMLINK)];
+                    super::rules::attribute_files_quiet(repo, index, &read)?;
+                    super::rules::converted_as_stored(repo, index, &read).then_some(())?;
+                    // CRLF conversion is inert for a single line without a
+                    // terminator. Leave larger files and other data to Git.
+                    if now.size >= 260 {
+                        return None;
+                    }
+                    let mut bytes = Vec::new();
+                    std::fs::File::open(path)
+                        .ok()?
+                        .take(260)
+                        .read_to_end(&mut bytes)
+                        .ok()?;
+                    if bytes.len() != now.size as usize
+                        || bytes.iter().any(|b| matches!(b, b'\r' | b'\n'))
+                    {
+                        return None;
+                    }
+                    bytes.into()
+                }
+            };
+            if !checked_packs {
+                crate::native::pack_index::check(repo)?;
+                checked_packs = true;
+            }
+            if repo.find_header(entry.id).ok()?.size() != bytes.len() as u64
+                || repo.find_blob(entry.id).ok()?.data.as_slice() != bytes.as_slice()
+            {
+                return None;
+            }
         }
         // Only the tracked scan consumes this bit. The request-local copy
         // leaves the on-disk index and dirwalk's classification alone.
@@ -45,10 +86,10 @@ pub(super) fn checked<'a>(
     Some(Cow::Owned(checked))
 }
 
-fn link_stat(path: &Path, symlinks: bool) -> Option<Stat> {
+fn link_stat(path: &Path, symlinks: bool) -> Option<(Stat, Option<PathBuf>)> {
     const REPARSE_POINT: u32 = 0x400;
     let metadata = path.symlink_metadata().ok()?;
-    let size = if metadata.is_symlink() {
+    let (size, target) = if metadata.is_symlink() {
         let target = path.read_link().ok()?;
         // mingw's normalize_ntpath() also normalizes NT prefixes. Restrict
         // this comparison to relative targets, where slash conversion
@@ -56,19 +97,19 @@ fn link_stat(path: &Path, symlinks: bool) -> Option<Stat> {
         if target.has_root() || matches!(target.components().next(), Some(Component::Prefix(_))) {
             return None;
         }
-        let target = target.to_str()?;
-        if target.is_empty() || target.len() >= 260 || target.contains('\0') {
+        let text = target.to_str()?;
+        if text.is_empty() || text.len() >= 260 || text.contains('\0') {
             return None;
         }
-        u32::try_from(target.len()).ok()?
+        (u32::try_from(text.len()).ok()?, Some(target))
     } else if !symlinks && metadata.is_file() && metadata.file_attributes() & REPARSE_POINT == 0 {
         // entry.c writes the raw target as a regular file in this mode.
         let len = u32::try_from(metadata.len()).ok()?;
-        (len > 0).then_some(len)?
+        ((len > 0).then_some(len)?, None)
     } else {
         return None;
     };
     let mut stat = Stat::from_fs(&metadata.into()).ok()?;
     stat.size = size;
-    Some(stat)
+    Some((stat, target))
 }

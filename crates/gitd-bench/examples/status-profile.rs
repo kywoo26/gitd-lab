@@ -38,7 +38,7 @@ fn main() -> io::Result<ExitCode> {
         count,
         args,
         &mut io::stdout().lock(),
-        &mut io::stderr(),
+        &mut io::stderr().lock(),
     )?;
     Ok(if native {
         ExitCode::SUCCESS
