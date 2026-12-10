@@ -23,3 +23,5 @@ JSON이 원본이다. `bundle.js`는 같은 객체를 `window.GITD_REPORT_DATA`�
 읽기 호출열은 48건이다. 동시성 1·helper 상한 1에서는 OS별 전체 비교군을 사용하고, 나머지 행은 C0와 C2를 비교한다. 최종 행렬은 동시성 1·4·8마다 helper 상한 1·4를 비교하고, 동시성 4·상한 2도 기록한다. 모사 차트의 세션은 동시성 1이다. 쓰기 호출열은 명령이 앞선 결과에 의존하므로 순서대로 재생한다.
 
 Windows의 Rust 측정은 일반 형태, 서브모듈 상태, 직렬 읽기, 병렬 읽기를 각각 `forms`, `submodules`, `read-loop`, `read-loop-parallel` 잡에서 얻는다. Rust의 추가 helper 상한은 `read-loop-helper-limits` 잡에서 얻는다. `forms.json`은 일반 형태와 깨끗한 서브모듈 상태를 한 배열에 담고, `sessions.json`은 직렬과 병렬을 `concurrency`로 구분한다.
+
+현재 파일은 [예행 48485187069](https://github.com/kywoo26/gitd-lab/actions/runs/48485187069)에서 생성했다. 이 실행은 동시성·helper 상한 (1, 1), (4, 2), (8, 4)를 측정했다. 추가 조합은 최종 실행에서 채운다. Windows cargo 쓰기 호출열의 시간은 첫 `stash push`의 줄바꿈 경고가 비교군마다 달라 비웠고, `mismatches`는 보존했다.
