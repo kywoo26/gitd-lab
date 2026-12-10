@@ -1874,6 +1874,131 @@ mod ls_files_extensions {
     }
 }
 
+/// What `show` reads on the way to a blob that has nothing to do with it,
+/// and tells git's caller of on stderr: the notes of the default ref.
+mod show_reads {
+    use super::*;
+
+    const CALLS: &[&[&str]] = &[
+        &["show", "--textconv", "HEAD:tracked.txt"],
+        &[
+            "-c",
+            "i18n.logOutputEncoding=UTF-8",
+            "show",
+            "--textconv",
+            "HEAD:tracked.txt",
+        ],
+    ];
+
+    fn run(name: &str, setup: impl FnOnce(&Repo), expect: Expect) {
+        let mut harness = Harness::new(Fixture::Clean);
+        name.clone_into(&mut harness.name);
+        setup(&harness.repo);
+        let mut probe = Probe::new(&harness);
+        for args in CALLS {
+            probe.expect(args, expect);
+        }
+    }
+
+    fn notes_ref(repo: &Repo, content: &str) {
+        let path = repo.path().join(".git/refs/notes");
+        fs::create_dir_all(&path).unwrap();
+        fs::write(path.join("commits"), content).unwrap();
+    }
+
+    #[test]
+    fn the_default_notes_ref_is_read_as_git_reads_it() {
+        let blob_id = |repo: &Repo| git(repo, &["rev-parse", "HEAD:tracked.txt"]);
+        run("no notes", |_| {}, Native);
+        run(
+            "notes of another ref",
+            |r| {
+                git(r, &["notes", "--ref=other", "add", "-m", "x", "HEAD"]);
+            },
+            Native,
+        );
+        run(
+            "a ref that is not the notes ref",
+            |r| git(r, &["update-ref", "refs/notes/commits-not", "HEAD"]).clear(),
+            Native,
+        );
+        run(
+            "notes",
+            |r| {
+                git(r, &["notes", "add", "-m", "x", "HEAD"]);
+            },
+            Fallback,
+        );
+        run(
+            "notes, packed",
+            |r| {
+                git(r, &["notes", "add", "-m", "x", "HEAD"]);
+                git(r, &["pack-refs", "--all"]);
+            },
+            Fallback,
+        );
+        run(
+            "a blob",
+            |r| {
+                let id = blob_id(r);
+                git(r, &["update-ref", "refs/notes/commits", &id]);
+            },
+            Fallback,
+        );
+        run(
+            "a blob, packed",
+            |r| {
+                let id = blob_id(r);
+                git(r, &["update-ref", "refs/notes/commits", &id]);
+                git(r, &["pack-refs", "--all"]);
+            },
+            Fallback,
+        );
+        run(
+            "a commit",
+            |r| {
+                git(r, &["update-ref", "refs/notes/commits", "HEAD"]);
+            },
+            Fallback,
+        );
+        run(
+            "an id that is not an object",
+            |r| notes_ref(r, &format!("{}\n", "a".repeat(40))),
+            Fallback,
+        );
+        run("a broken ref", |r| notes_ref(r, "not an id\n"), Fallback);
+        run("an empty ref", |r| notes_ref(r, ""), Fallback);
+        run(
+            "a dangling symbolic ref",
+            |r| notes_ref(r, "ref: refs/notes/missing\n"),
+            Fallback,
+        );
+        run(
+            "a symbolic ref to notes",
+            |r| {
+                git(r, &["notes", "--ref=real", "add", "-m", "x", "HEAD"]);
+                notes_ref(r, "ref: refs/notes/real\n");
+            },
+            Fallback,
+        );
+        run(
+            "core.notesRef",
+            |r| {
+                git(r, &["config", "core.notesRef", "refs/notes/mine"]);
+            },
+            Fallback,
+        );
+        run(
+            "core.notesRef with notes",
+            |r| {
+                git(r, &["config", "core.notesRef", "refs/notes/mine"]);
+                git(r, &["notes", "add", "-m", "x", "HEAD"]);
+            },
+            Fallback,
+        );
+    }
+}
+
 /// A key the daemon does not know, in a section these forms read or one
 /// they do not, costs no form its in-process answer: only keys git reads on
 /// the way to the answer are checked.

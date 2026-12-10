@@ -7,7 +7,8 @@
 //!    path has a `textconv` (`diff.<driver>.textconv`; Git for Windows sets
 //!    one for `astextplain`), so no attribute file may name such a driver for
 //!    the path. What git reads to find a driver (the attribute files on the
-//!    way) must not make it write to stderr (`attributes`). `show` reads its argument as a
+//!    way) must not make it write to stderr (`attributes`). `show` loads
+//!    the default notes ref too, so there is none. `show` reads its argument as a
 //!    revision first, so no file may have the name of the argument (git
 //!    would refuse the call as ambiguous). The path names a blob
 //!    (`tree_path`) of a size that is held in memory.
@@ -38,6 +39,15 @@ pub(super) fn answer(target: &TreePath, repo: &gix::Repository, cwd: &Path) -> O
         "notes.displayRef",
     ];
     if moved.iter().any(|key| config.string(*key).is_some()) {
+        return None;
+    }
+    // `show` loads the notes of the default ref, even for a blob (the ref
+    // `core.notesRef` names, `GIT_NOTES_REF` is not an accepted variable):
+    // git dies on one that is not a notes tree, and warns on stderr of one
+    // that is broken or dangling. Any such ref is a ref git reads.
+    if config.string("core.notesRef").is_some()
+        || !matches!(repo.try_find_reference("refs/notes/commits"), Ok(None))
+    {
         return None;
     }
     let drivers = textconv_drivers(config.plumbing());
