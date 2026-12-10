@@ -11,14 +11,14 @@ use std::path::Path;
 use gix::index::entry::{Flags, Mode};
 use gix::{ObjectId, Repository};
 
-use super::config::{Value, supported_submodule, valid};
+use super::config::{Value, valid};
+use gitd_proto::form::Form;
 
 pub(super) fn answer(repo: &Repository, cwd: &Path) -> Option<Vec<u8>> {
     let config = repo.config_snapshot();
     if config
         .string("core.fsmonitor")
         .is_some_and(|value| value != "false")
-        || !supported_submodule(config.plumbing())
     {
         return None;
     }
@@ -73,7 +73,10 @@ pub(super) fn answer(repo: &Repository, cwd: &Path) -> Option<Vec<u8>> {
         }
 
         let child = if metadata(&checkout.join(".git")).ok()?.is_some() {
-            Some(super::open(&checkout).filter(|r| r.workdir() == Some(checkout.as_path()))?)
+            Some(
+                super::open(&checkout, &Form::RevParseHead)
+                    .filter(|r| r.workdir() == Some(checkout.as_path()))?,
+            )
         } else {
             None
         };

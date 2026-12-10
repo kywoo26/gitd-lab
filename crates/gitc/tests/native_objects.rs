@@ -489,6 +489,18 @@ mod conditions {
         Probe::new(&harness).expect(&["cat-file", "-s", "HEAD:tracked.txt"], expect);
     }
 
+    /// `cat-file` reads the diff drivers' keys as the configuration is
+    /// read: a value git rejects costs it its answer, and not the forms
+    /// that do not read it.
+    #[test]
+    fn a_diff_driver_key_costs_only_cat_file() {
+        let harness = Harness::new(Fixture::Clean);
+        git(&harness.repo, &["config", "diff.x.binary", "bogus"]);
+        let mut probe = Probe::new(&harness);
+        probe.expect(&["cat-file", "-s", "HEAD:tracked.txt"], Fallback);
+        probe.expect(&["rev-parse", "HEAD"], Native);
+    }
+
     #[test]
     fn the_object_database_is_read_as_git_reads_it() {
         run("nothing", |_| {}, Native);
@@ -1077,6 +1089,19 @@ mod ls_files_conditions {
         for args in LINES {
             probe.expect(args, expect);
         }
+    }
+
+    /// `index.threads` is read with the index: a value git rejects costs
+    /// `ls-files` its answer and no other form.
+    #[test]
+    fn index_threads_costs_only_the_listing() {
+        let harness = lab();
+        git(&harness.repo, &["config", "index.threads", "bogus"]);
+        let mut probe = Probe::new(&harness);
+        probe.expect(&["ls-files", "--stage", "--", "a.txt"], Fallback);
+        probe.expect(&["rev-parse", "HEAD"], Native);
+        probe.expect(&["cat-file", "-s", "HEAD:tracked.txt"], Native);
+        probe.expect(&["log", "-n", "1", "--format=%H"], Native);
     }
 
     /// The settings that matter to reading an index, and to listing it.
@@ -1897,6 +1922,25 @@ mod show_reads {
         let mut probe = Probe::new(&harness);
         for args in CALLS {
             probe.expect(args, expect);
+        }
+    }
+
+    /// What `show` reads of the configuration (the keys of the log family, the
+    /// diff drivers', the notes') costs the forms that do not read it nothing.
+    #[test]
+    fn what_show_reads_of_the_configuration_costs_the_other_forms_nothing() {
+        for (key, value) in [
+            ("diff.color.meta", "bogus"),
+            ("notes.displayRef", "bogus"),
+            ("mailmap.blob", "bogus"),
+        ] {
+            let mut harness = Harness::new(Fixture::Clean);
+            format!("{key}={value}").clone_into(&mut harness.name);
+            git(&harness.repo, &["config", key, value]);
+            let mut probe = Probe::new(&harness);
+            probe.expect(CALLS[0], Fallback);
+            probe.expect(&["rev-parse", "HEAD"], Native);
+            probe.expect(&["ls-files", "--stage", "--", "tracked.txt"], Native);
         }
     }
 

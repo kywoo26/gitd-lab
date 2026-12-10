@@ -2,9 +2,9 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { summarize } from './summary.mjs';
 
-export async function writeResults(out, { cwd, gitd, modes, rounds }) {
-  const { valid, counts, markdown } = summarize(rounds, modes.map(mode => mode.id));
-  const results = { cwd, gitd, modes, valid, counts, rounds: rounds.map(runs =>
+export async function writeResults(out, { cwd, gitd, modes, rounds, concurrency }) {
+  const { valid, counts, markdown } = summarize(rounds, modes.map(mode => mode.id), concurrency);
+  const results = { cwd, gitd, modes, concurrency, valid, counts, rounds: rounds.map(runs =>
     runs.map(({ calls, ms, ...run }) => ({
       ...run, ms: valid ? ms : undefined,
       calls: calls.map(({ stdout, stderr, ms, ...call }) => ({

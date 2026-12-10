@@ -1,0 +1,3 @@
+# P0′: simulator overhead (R11 §5.12 T8). Unspecified costs are zero.
+workers = 2       # [추정] Match the worker count in P1/P2.
+cache_entries = 1000000 # [추정] Avoid eviction in these workloads.

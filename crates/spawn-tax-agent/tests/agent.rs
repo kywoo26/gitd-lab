@@ -193,7 +193,14 @@ fn file_identity_scan_and_generation() {
     check_hit(&client, open(&reopened), true);
     check_hit(&client, image(&binary), false);
     check_hit(&client, image(&binary), true);
-    check_hit(&client, Body::BumpGeneration, false);
+    assert!(
+        command()
+            .arg("--bump-generation")
+            .arg(socket_path(agent.dir.path()))
+            .status()
+            .unwrap()
+            .success()
+    );
     let stale = Body::Open {
         fd: reopened.as_raw_fd(),
         flags: 0,

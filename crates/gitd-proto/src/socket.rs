@@ -41,6 +41,11 @@ fn resolve(env: impl Fn(&str) -> Option<OsString>) -> io::Result<PathBuf> {
     Ok(PathBuf::from(home).join(".cache/gitd/gitd.sock"))
 }
 
+/// Opens a new connection and verifies the server before any request is sent.
+pub fn connect_verified(path: &Path) -> io::Result<Conn> {
+    verify_server(connect(path)?)
+}
+
 /// Opens a socket for a readiness probe. Clients use `launch::connect_or_start`.
 #[cfg(unix)]
 pub fn connect(path: &Path) -> io::Result<Conn> {

@@ -20,15 +20,13 @@ use std::path::Path;
 
 use gitd_proto::form::LsFiles;
 
-use super::config::supported_index_threads;
-
 pub(super) fn answer(files: &LsFiles, repo: &gix::Repository, cwd: &Path) -> Option<Vec<u8>> {
     if repo.workdir()? != cwd {
         return None;
     }
     let config = repo.config_snapshot();
     // Reading the index consults the file system monitor.
-    if config.string("core.fsmonitor").is_some() || !supported_index_threads(config.plumbing()) {
+    if config.string("core.fsmonitor").is_some() {
         return None;
     }
     let quote_high_bytes = match config.string("core.quotePath") {
