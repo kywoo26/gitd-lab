@@ -65,8 +65,8 @@ pub(crate) fn rule_file(lab: &mut Lab, rng: &mut Rng) -> String {
 /// git with a warning, beside the common ones: a byte order mark, a
 /// carriage return that ends no line, mixed line ends, no line end at the
 /// end, a NUL, a line near a length that matters, an ASCII prefix read as
-/// a byte order mark, a whitespace-only pattern. In the work tree or,
-/// now and then, in the index alone.
+/// a byte order mark, a whitespace-only pattern, and globs with uncommon
+/// stars or ranges. In the work tree or, now and then, in the index alone.
 pub(crate) fn shape(lab: &mut Lab, rng: &mut Rng) -> String {
     let file = rng.pick(RULE_FILES);
     let ignore = file.ends_with(".gitignore");
@@ -77,7 +77,7 @@ pub(crate) fn shape(lab: &mut Lab, rng: &mut Rng) -> String {
     };
     let [one, two] = rules;
     let padded = |len: usize| [one, b" ", &[b'x'; 2100][..]].concat()[..len].to_vec();
-    let what = rng.below(16);
+    let what = rng.below(20);
     let content: Vec<u8> = match what {
         0 => [b"\xef\xbb\xbf", one, b"\n", two, b"\n"].concat(),
         1 => [one, b"\n", two, b"\r"].concat(),
@@ -91,6 +91,24 @@ pub(crate) fn shape(lab: &mut Lab, rng: &mut Rng) -> String {
         9 => [b"+/v8", one, b"\r\n", two, b"\r\n"].concat(),
         10 if ignore => b"\t\r\n".to_vec(),
         10 => b"\" \" text eol=crlf\r\n".to_vec(),
+        11 if ignore => {
+            if cfg!(unix) {
+                lab.write(&rule_target(file, "\t"), b"visible\n");
+            }
+            b"*\n!\t\n".to_vec()
+        }
+        11 => pattern_rule(lab, file, "\x0c", "\x0c"),
+        12 => pattern_rule(lab, file, &"*a".repeat(64), &"a".repeat(64)),
+        13 => {
+            lab.git(&["config", "core.ignoreCase", "true"]);
+            let (pattern, name) = if ignore {
+                ("[A-z]", "_")
+            } else {
+                ("[z-a]", "b")
+            };
+            pattern_rule(lab, file, pattern, name)
+        }
+        14 => pattern_rule(lab, file, "a**/b", if ignore { "ab" } else { "a/x/b" }),
         _ => {
             let len = [1023, 1024, 1025, 2046, 2047, 2048][rng.below(6)];
             let end: &[u8] = [&b"\n"[..], b"\r\n", b"\r", b""][rng.below(4)];
@@ -104,6 +122,32 @@ pub(crate) fn shape(lab: &mut Lab, rng: &mut Rng) -> String {
         let _ = fs::remove_file(lab.path(file));
     }
     format!("{file}:{what}:{indexed}")
+}
+
+fn rule_target(file: &str, name: &str) -> String {
+    file.rsplit_once('/')
+        .map_or_else(|| name.to_owned(), |(dir, _)| format!("{dir}/{name}"))
+}
+
+fn pattern_rule(lab: &Lab, file: &str, pattern: &str, name: &str) -> Vec<u8> {
+    let target = rule_target(file, name);
+    if file.ends_with(".gitignore") {
+        lab.write(&target, b"visible\n");
+        return format!("{pattern}\n").into_bytes();
+    }
+    if cfg!(unix) || name != "\x0c" {
+        // Store LF in the index and leave CRLF on disk, with a changed
+        // timestamp so the candidate pattern decides the comparison.
+        lab.write(file, b"* text eol=crlf\n");
+        lab.write(&target, b"abc\r\n");
+        lab.git(&["add", "-f", "--", &target]);
+        if let Ok(file) = fs::File::options().write(true).open(lab.path(&target)) {
+            let _ = file.set_modified(
+                std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_600_000_000),
+            );
+        }
+    }
+    format!("{pattern} text eol=crlf\n").into_bytes()
 }
 
 /// Attribute lines git reports, or skips with a warning. A long one last.

@@ -17,7 +17,7 @@ if (!$Read) {
     if (!$wantOn -or $active) { break }
     Start-Sleep 5
   }
-  $verified = $active -eq $wantOn
+  $verified = if ($wantOn) { $active } else { !$status.RealTimeProtectionEnabled }
   @{ platform = $status.AMProductVersion; realtime = $status.RealTimeProtectionEnabled
      exclusions = $exclusions; verified = $verified } |
     ConvertTo-Json | Set-Content out/protection.json
@@ -26,14 +26,21 @@ if (!$Read) {
 }
 Start-Sleep 3
 $start = [DateTimeOffset]::Parse($env:MATRIX_AUDIT_START).LocalDateTime
-$rows = @(Get-WinEvent -Oldest -FilterHashtable @{ LogName='Security'; Id=4688; StartTime=$start } -ErrorAction SilentlyContinue |
-  ForEach-Object {
-    $fields = @{}
-    foreach ($field in ([xml]$_.ToXml()).Event.EventData.Data) { $fields[$field.Name] = $field.'#text' }
-    [pscustomobject]@{
-      pid = [Convert]::ToInt64($fields.NewProcessId,16); parent = [Convert]::ToInt64($fields.ProcessId,16)
-      time = ([DateTimeOffset]$_.TimeCreated).ToUnixTimeMilliseconds()
-      image = [IO.Path]::GetFileNameWithoutExtension($fields.NewProcessName).ToLowerInvariant()
-    }
-  })
-ConvertTo-Json -InputObject $rows -Compress | Set-Content out/audit-4688.json
+$collected = $false
+$rows = @()
+try {
+  $rows = @(Get-WinEvent -Oldest -FilterHashtable @{ LogName='Security'; Id=4688; StartTime=$start } -ErrorAction Stop |
+    ForEach-Object {
+      $fields = @{}
+      foreach ($field in ([xml]$_.ToXml()).Event.EventData.Data) { $fields[$field.Name] = $field.'#text' }
+      [pscustomobject]@{
+        pid = [Convert]::ToInt64($fields.NewProcessId,16); parent = [Convert]::ToInt64($fields.ProcessId,16)
+        time = ([DateTimeOffset]$_.TimeCreated).ToUnixTimeMilliseconds()
+        image = [IO.Path]::GetFileNameWithoutExtension($fields.NewProcessName).ToLowerInvariant()
+      }
+    })
+  $collected = $rows.Count -gt 0
+} catch {
+  Write-Warning "4688 collection failed: $_"
+}
+@{ collected = $collected; events = $rows } | ConvertTo-Json -Depth 4 -Compress | Set-Content out/audit-4688.json
