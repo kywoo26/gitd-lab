@@ -583,13 +583,27 @@ fn generated_tracking_dags_match_git_or_fall_back() {
             .unwrap();
         let mut input = import.stdin.take().unwrap();
         for id in 1..=64 {
-            let date = if seed <= 2 { id / 3 + 1 } else { 1 + next(64) };
+            // The last graph hides a newer shared ancestor beyond Git's
+            // date cutoff. The set difference is 1/1, but Git can say 2/1.
+            let date = match (seed, id) {
+                (6, 1) => 500,
+                (6, 63) => 800,
+                (6, 64) => 700,
+                (6, _) => id + 10,
+                (1..=2, _) => id / 3 + 1,
+                _ => 1 + next(64),
+            };
             writeln!(
                 input,
                 "commit refs/heads/gen/{seed}/{id}\nmark :{id}\ncommitter t <t@t> {date} +0000\ndata 0"
             )
             .unwrap();
-            if id > 2 && next(5) != 0 {
+            if seed == 6 && id > 1 {
+                writeln!(input, "from :{}", (id - 1).min(62)).unwrap();
+                if id == 63 {
+                    writeln!(input, "merge :1").unwrap();
+                }
+            } else if id > 2 && next(5) != 0 {
                 let parent = 1 + next(id - 1);
                 writeln!(input, "from :{parent}").unwrap();
                 let merge = 1 + next(id - 1);
@@ -619,7 +633,11 @@ fn generated_tracking_dags_match_git_or_fall_back() {
                     );
                 }
                 git_ok(&harness, &["read-tree", "--reset", "-u", "HEAD"]);
-                let expected = (seed <= 2 || ours == theirs).then_some(Native);
+                let expected = if seed == 6 && ours >= 63 && theirs >= 63 {
+                    Some(Fallback)
+                } else {
+                    (seed <= 2 || ours == theirs).then_some(Native)
+                };
                 compare_stdio(
                     &harness,
                     &[
