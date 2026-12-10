@@ -26,12 +26,14 @@ enum Names {
     Prefixed(&'static [&'static str]),
     /// Any, and none.
     Any,
+    /// Any, but not none.
+    Named,
 }
 
 impl Names {
     fn cover(&self, subsection: Option<&str>) -> bool {
         match (self, subsection) {
-            (Self::None, None) | (Self::Any, _) => true,
+            (Self::None, None) | (Self::Any, _) | (Self::Named, Some(_)) => true,
             (Self::These(names), Some(name)) => names.contains(&name),
             (Self::Prefixed(prefixes), Some(name)) => {
                 prefixes.iter().any(|prefix| name.starts_with(prefix))
@@ -47,6 +49,7 @@ impl Names {
             Self::These(names) => names.iter().map(|name| Some((*name).to_owned())).collect(),
             Self::Prefixed(prefixes) => prefixes.iter().map(|p| Some(format!("{p}x"))).collect(),
             Self::Any => vec![None, Some("x".to_owned())],
+            Self::Named => vec![Some("x".to_owned())],
         }
     }
 }
@@ -222,6 +225,36 @@ mod tests {
     }
 
     #[test]
+    fn unknown_keys_pass_and_config_get_reads_only_what_starts_git() {
+        let examples = gitd_proto::form::examples();
+        let passes =
+            |form: &Form, text: &str| supported(form, &gix::config::File::try_from(text).unwrap());
+        for (form, argv) in &examples {
+            // Unknown keys of sections git reads are passed over.
+            for text in ["[mailmap]\n\tfoo = x\n", "[log]\n\tfoo = x\n\tFoo\n"] {
+                assert!(passes(form, text), "{argv:?} {text}");
+            }
+            // A known key git cannot parse.
+            let valueless = "[mailmap]\n\tfile\n";
+            let config_get = matches!(form, Form::ConfigGet(_));
+            assert_eq!(passes(form, valueless), config_get, "{argv:?} {valueless}");
+            for text in ["[core]\n\tabbrev = bogus\n", "[core]\n\tsomethingNew = 1\n"] {
+                assert_eq!(passes(form, text), config_get, "{argv:?} {text}");
+            }
+            for text in [
+                "[core]\n\trepositoryformatversion = bogus\n",
+                "[core]\n\tbare = bogus\n",
+                "[core]\n\tprecomposeUnicode = bogus\n",
+                "[extensions]\n\tsomethingNew = 1\n",
+                "[trace2]\n\teventTarget = 2\n",
+                "[Include]\n\tpath\n",
+            ] {
+                assert!(!passes(form, text), "{argv:?} {text}");
+            }
+        }
+    }
+
+    #[test]
     fn only_forms_that_read_the_index_select_submodule_keys_and_index_threads() {
         let extra = |key: &Key| {
             key.section == "submodule" || key.section == "index" && key.name == "threads"
@@ -229,7 +262,10 @@ mod tests {
         for (form, _) in gitd_proto::form::examples() {
             let reads = matches!(
                 form,
-                Form::SubmoduleStatus | Form::Status(_) | Form::DiffNameStatus
+                Form::SubmoduleStatus
+                    | Form::Status(_)
+                    | Form::DiffNameStatus
+                    | Form::LsFilesStage(_)
             );
             assert_eq!(keys(&form).iter().any(extra), reads, "{form:?}");
         }
@@ -253,11 +289,12 @@ mod tests {
                 assert_eq!(supported(&form, &config), !status, "{text} {form:?}");
             }
         }
-        // What every form checked before, `status` checks too.
+        // What every form but `config --get` checks, `status` checks too.
         for text in ["[color]\n\tui = bogus\n", "[core]\n\tabbrev = bogus\n"] {
             let config = gix::config::File::try_from(text).unwrap();
             for (form, _) in gitd_proto::form::examples() {
-                assert!(!supported(&form, &config), "{text} {form:?}");
+                let config_get = matches!(form, Form::ConfigGet(_));
+                assert_eq!(supported(&form, &config), config_get, "{text} {form:?}");
             }
         }
     }

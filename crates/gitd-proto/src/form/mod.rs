@@ -7,18 +7,24 @@
 //! for its answer; adding a command adds an arm to `parse` and to `gitd`'s
 //! `native::answer`.
 
+mod cat_file;
 mod config_get;
 mod diff;
 mod for_each_ref;
 mod log;
+mod ls_files;
 mod rev_parse;
+mod show;
 mod status;
 mod submodule_status;
+mod tree_path;
 
 pub use config_get::ConfigGet;
 pub use for_each_ref::{Atom, ForEachRef};
 pub use log::{Ending, Log, Part};
+pub use ls_files::LsFiles;
 pub use status::{Format, Status, Untracked};
+pub use tree_path::{Rev, TreePath};
 
 /// A call the daemon may answer in-process.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,6 +34,13 @@ pub enum Form {
     /// `git log -n <N> --format=<template> [-z]` and its spellings, maybe
     /// after `-c i18n.logOutputEncoding=UTF-8`.
     Log(Log),
+    /// `git cat-file -s <rev>:<path>`
+    CatFileSize(TreePath),
+    /// `git ls-files --stage -- <path>...`
+    LsFilesStage(LsFiles),
+    /// `git show --textconv <rev>:<path>`, with `-c i18n.logOutputEncoding=UTF-8`
+    /// before `show` if the caller sets it.
+    Show(TreePath),
     /// `git status --porcelain=v2` and its switches, and `git status -z`.
     Status(Status),
     /// `git diff --name-status -z --diff-filter=ADMR --`
@@ -44,23 +57,36 @@ pub enum Form {
 ///
 /// A leading `--no-pager` is accepted: requests never go to a terminal, so
 /// it changes nothing. So is `--no-optional-locks`: it keeps git from
-/// writing the index it refreshed, which the daemon never does.
+/// writing the index it refreshed, which the daemon never does. So is
+/// `-c i18n.logOutputEncoding=UTF-8` before `log` or `show`, which has no
+/// effect on what `show` prints of a blob; before any other command it is
+/// not accepted.
 pub fn parse(argv: &[String]) -> Option<Form> {
-    let global = |arg: &&String| *arg == "--no-pager" || *arg == "--no-optional-locks";
-    let start = argv.iter().take_while(global).count();
-    let argv = &argv[start..];
-    if let [c, setting, command, rest @ ..] = argv
-        && c == "-c"
-        && setting == "i18n.logOutputEncoding=UTF-8"
-        && command == "log"
-    {
-        return log::parse(rest, true).map(Form::Log);
+    let mut rest = argv;
+    let mut encoding = false;
+    loop {
+        match rest {
+            [flag, tail @ ..] if flag == "--no-pager" || flag == "--no-optional-locks" => {
+                rest = tail;
+            }
+            [flag, setting, tail @ ..]
+                if flag == "-c" && setting == "i18n.logOutputEncoding=UTF-8" && !encoding =>
+            {
+                encoding = true;
+                rest = tail;
+            }
+            _ => break,
+        }
     }
-    let (command, rest) = argv.split_first()?;
+    let (command, rest) = rest.split_first()?;
     match command.as_str() {
+        "show" => show::parse(rest),
+        "log" => log::parse(rest, encoding).map(Form::Log),
+        _ if encoding => None,
         "rev-parse" => rev_parse::parse(rest),
         "for-each-ref" => for_each_ref::parse(rest).map(Form::ForEachRef),
-        "log" => log::parse(rest, false).map(Form::Log),
+        "cat-file" => cat_file::parse(rest),
+        "ls-files" => ls_files::parse(rest),
         "status" => status::parse(rest).map(Form::Status),
         "diff" => diff::parse(rest),
         "config" => config_get::parse(rest).map(Form::ConfigGet),
@@ -79,6 +105,13 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
         nul: false,
         template: vec![Part::Hash],
         utf8_output: false,
+    };
+    let size = TreePath {
+        rev: Rev::Head,
+        path: "tracked.txt".to_owned(),
+    };
+    let files = LsFiles {
+        paths: vec!["tracked.txt".to_owned()],
     };
     let status = Status {
         format: Format::V2,
@@ -125,6 +158,9 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
     [
         Form::RevParseHead,
         Form::Log(log),
+        Form::CatFileSize(size.clone()),
+        Form::LsFilesStage(files),
+        Form::Show(size),
         Form::Log(log_template),
         Form::Status(status),
         Form::Status(status_v1),
@@ -148,6 +184,9 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
                 "-z",
             ],
             Form::Log(_) => &["log", "-n", "1", "--format=%H"],
+            Form::CatFileSize(_) => &["cat-file", "-s", "HEAD:tracked.txt"],
+            Form::LsFilesStage(_) => &["ls-files", "--stage", "--", "tracked.txt"],
+            Form::Show(_) => &["show", "--textconv", "HEAD:tracked.txt"],
             Form::Status(status) if status.format == Format::V1 => &["status", "-z", "-uall"],
             Form::Status(_) => &["status", "--porcelain=v2", "-b"],
             Form::DiffNameStatus => &["diff", "--name-status", "-z", "--diff-filter=ADMR", "--"],
@@ -188,6 +227,10 @@ mod tests {
                 utf8_output,
             })
         };
+        let show = Form::Show(TreePath {
+            rev: Rev::Head,
+            path: "a".to_owned(),
+        });
         let cases: &[(&[&str], Option<Form>)] = &[
             (&["rev-parse", "HEAD"], Some(Form::RevParseHead)),
             (
@@ -199,6 +242,7 @@ mod tests {
                 &["--no-pager", "--no-pager", "log", "-1", "--format=%H"],
                 Some(log(false)),
             ),
+            (&["show", "--textconv", "HEAD:a"], Some(show)),
             (
                 &["config", "--get", "commit.template"],
                 Some(Form::ConfigGet(ConfigGet {
@@ -270,6 +314,49 @@ mod tests {
             (&["HEAD", "rev-parse"], None),
         ];
         for (argv, expected) in cases {
+            assert_eq!(&form(argv), expected, "{argv:?}");
+        }
+    }
+
+    #[test]
+    fn the_encoding_setting_is_taken_before_show_and_log_only() {
+        let show = Form::Show(TreePath {
+            rev: Rev::Head,
+            path: "a".to_owned(),
+        });
+        let utf8 = ["-c", "i18n.logOutputEncoding=UTF-8"];
+        let with = |before: &[&'static str], after: &[&'static str]| -> Vec<&'static str> {
+            [before, &utf8, after].concat()
+        };
+        let show_args = ["show", "--textconv", "HEAD:a"];
+        let cases: Vec<(Vec<&str>, Option<Form>)> = vec![
+            (with(&[], &show_args), Some(show.clone())),
+            (
+                with(
+                    &["--no-pager"],
+                    &["--no-pager", "show", "--textconv", "HEAD:a"],
+                ),
+                Some(show),
+            ),
+            (with(&utf8, &show_args), None),
+            (with(&[], &[]), None),
+            (
+                ["-c", "x.y=z", "show", "--textconv", "HEAD:a"].to_vec(),
+                None,
+            ),
+            (
+                [
+                    "-c",
+                    "i18n.logOutputEncoding=utf-8",
+                    "show",
+                    "--textconv",
+                    "HEAD:a",
+                ]
+                .to_vec(),
+                None,
+            ),
+        ];
+        for (argv, expected) in &cases {
             assert_eq!(&form(argv), expected, "{argv:?}");
         }
     }

@@ -19,6 +19,8 @@ mod submodule;
 mod untracked;
 mod v1;
 mod v2;
+#[cfg(windows)]
+mod windows_links;
 mod worktree;
 
 use std::path::Path;
@@ -42,8 +44,11 @@ pub(super) fn answer(
     let (head, changes) = listed(status, repo, cwd, refreshes(request)?)?;
     let mut out = Vec::new();
     if status.branch {
-        v2::header(head, &branch::branch(repo, head)?, layout, &mut out);
+        let branch =
+            gix::trace::coarse!("gitd.branch").into_scope(|| branch::branch(repo, head))?;
+        v2::header(head, &branch, layout, &mut out);
     }
+    let _span = gix::trace::coarse!("gitd.output");
     match status.format {
         Format::V1 => v1::body(&changes, &mut out),
         Format::V2 => v2::body(&changes, layout, &mut out),
@@ -59,12 +64,15 @@ fn listed(
     refresh: bool,
 ) -> Option<(gix::ObjectId, collect::Changes)> {
     let config = repo.config_snapshot();
-    let untracked = supported(status, repo, &config, cwd)?;
+    let untracked = gix::trace::coarse!("gitd.status_checks")
+        .into_scope(|| supported(status, repo, &config, cwd))?;
     // git looks HEAD up in the commit graph, and says so if it cannot
     // load one.
-    super::commit_graph::load(repo).ok()?;
-    let head = super::head(repo)?;
-    let head_tree = repo.find_commit(head).ok()?.tree_id().ok()?.detach();
+    let (head, head_tree) = gix::trace::coarse!("gitd.head").into_scope(|| {
+        super::commit_graph::load(repo).ok()?;
+        let head = super::head(repo)?;
+        Some((head, repo.find_commit(head).ok()?.tree_id().ok()?.detach()))
+    })?;
     let copies = ["status.renames", "diff.renames"]
         .into_iter()
         .find_map(|key| config.string(key))

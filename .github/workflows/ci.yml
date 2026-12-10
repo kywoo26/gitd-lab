@@ -14,25 +14,29 @@ permissions:
 
 jobs:
   check:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    name: check (ubuntu-latest)
+    runs-on: ubuntu-latest
     timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
+    steps: &workspace_steps
+      - &checkout
+        uses: actions/checkout@v7
       # Installs the toolchain pinned in rust-toolchain.toml.
-      - run: rustup toolchain install
+      - &install_rust
+        run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: check
       - run: cargo xtask check
+        if: runner.os == 'Linux'
+      - run: cargo xtask check --windows-workspace
+        if: runner.os == 'Windows'
       - name: Run gitd-probe quick measurement
         run: cargo run --locked --release -p gitd-probe -- --quick --out "${{ runner.temp }}/gitd-probe.json"
       - uses: actions/setup-node@v7
         with:
           node-version: 'lts/*'
       - run: cargo build -p gitd -p gitc -p gitd-probe
-      - run: node --test clients/node/client.test.mjs bench/node/replay.test.mjs
+      - run: node --test clients/node bench/node/replay.test.mjs
       - name: Check out cargo for the probe A/B check
         uses: actions/checkout@v7
         with:
@@ -52,3 +56,54 @@ jobs:
           mkdir -p .scratch/probe
           "target/debug/gitd-probe$ext" ab --repo .scratch/cargo --dir .scratch/probe --out .scratch/probe-ab.json \
             --gitd "$PWD/target/debug/gitd$ext" --gitc "$PWD/target/debug/gitc$ext"
+
+  windows_workspace:
+    name: Windows / workspace and probes
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps: *workspace_steps
+
+  windows_gitc:
+    name: Windows / gitc
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - *install_rust
+      - &restore_rust_cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: check
+          save-if: false
+      # The gitc integration tests launch the gitd binary next to gitc.
+      - run: cargo build --locked -p gitd
+      - name: Audit gitd request-time children (event 4688)
+        run: ./bench/windows/request-children.ps1
+      - run: cargo test --locked -p gitc
+
+  windows_gitd:
+    name: Windows / gitd
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - *install_rust
+      - *restore_rust_cache
+      - run: cargo test --locked -p gitd
+
+  windows_check:
+    name: check (windows-latest)
+    if: always()
+    needs: [windows_workspace, windows_gitc, windows_gitd]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all Windows jobs to pass
+        env:
+          WORKSPACE_RESULT: ${{ needs.windows_workspace.result }}
+          GITC_RESULT: ${{ needs.windows_gitc.result }}
+          GITD_RESULT: ${{ needs.windows_gitd.result }}
+        run: |
+          printf 'workspace: %s\ngitc: %s\ngitd: %s\n' "$WORKSPACE_RESULT" "$GITC_RESULT" "$GITD_RESULT"
+          test "$WORKSPACE_RESULT" = success &&
+            test "$GITC_RESULT" = success &&
+            test "$GITD_RESULT" = success

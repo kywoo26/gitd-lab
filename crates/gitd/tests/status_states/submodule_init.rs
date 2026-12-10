@@ -184,3 +184,43 @@ fn child_status_never_executes_configured_programs() {
         assert!(lab.path("module/ran").exists(), "fsmonitor={fsmonitor}");
     }
 }
+
+#[cfg(windows)]
+#[test]
+fn child_status_checks_windows_link_stat() {
+    let mut lab = checkout();
+    lab.ok(&["-C", "module", "config", "core.symlinks", "false"]);
+    lab.write("module/link", b"a.txt");
+    let blob = lab.git(&["-C", "module", "hash-object", "-w", "link"]);
+    assert!(blob.status.success());
+    let oid = std::str::from_utf8(&blob.stdout).unwrap().trim();
+    lab.ok(&[
+        "-C",
+        "module",
+        "update-index",
+        "--add",
+        "--cacheinfo",
+        &format!("120000,{oid},link"),
+    ]);
+    lab.ok(&[
+        "-C",
+        "module",
+        "update-index",
+        "--refresh",
+        "--force-write-index",
+    ]);
+    let index = fs::File::options()
+        .write(true)
+        .open(lab.path(".git/modules/module/index"))
+        .unwrap();
+    index
+        .set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(5))
+        .unwrap();
+    drop(index);
+    let args = ["status", "--porcelain=v2", "-uno"];
+    let expected = lab.git(&args);
+    assert!(expected.status.success() && expected.stderr.is_empty());
+    assert_eq!(lab.ask(&args), Some(expected.stdout));
+    fs::remove_file(lab.path("module/link")).unwrap();
+    assert_eq!(lab.ask(&args), None, "missing link inside submodule");
+}

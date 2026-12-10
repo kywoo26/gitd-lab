@@ -2,7 +2,8 @@ import { spawn } from 'node:child_process';
 import { realpath } from 'node:fs/promises';
 import { constants } from 'node:os';
 import { resolve } from 'node:path';
-import { MAX_BYTES, responseReader } from './frames.mjs';
+import { connectionPool } from './connection-pool.mjs';
+import { MAX_BYTES } from './frames.mjs';
 import { connectSocket } from './socket.mjs';
 
 export function runGit(argv, { cwd, env, git = 'git', input } = {}) {
@@ -35,59 +36,36 @@ export function compared(env) {
   return vars;
 }
 
-// Call run sequentially within a burst, then close to release its connection.
+// close() releases idle connections and lets already queued exchanges finish.
+// A subsequent run can open fresh connections.
 export function createClient({ env = process.env, git = 'git', gitd = env.GITD_EXE,
-  connect = connectSocket } = {}) {
-  let connection, read, busy = false;
-  function close() {
-    connection?.close();
-    connection = undefined;
-    read = undefined;
+  connect = connectSocket, maxConnections = 4 } = {}) {
+  if (!Number.isSafeInteger(maxConnections) || maxConnections < 1) {
+    throw new RangeError('maxConnections must be a positive integer');
   }
-  return { close, async run(argv, { cwd = process.cwd(), input } = {}) {
-    if (busy) throw new Error('gitd requests on one client must be sequential');
-    busy = true;
+  const pool = connectionPool(() => connect({ env, gitd }), maxConnections);
+  return { close: pool.close, async run(argv, { cwd = process.cwd(), input } = {}) {
+    const generation = pool.generation;
     const fallback = async (daemon = false) => ({
       ...await runGit(argv, { cwd, env, git, input }), route: 'fallback', daemon,
     });
-    try {
-      // A git of the caller's choosing is run as it is: the daemon answers as git does.
-      if (git !== 'git' ||
-          Object.entries(env).some(([k, v]) => k.toUpperCase() === 'GITD_DISABLE' && v === '1') ||
-          Object.keys(env).some(k => repoEnv.test(k)) || input !== undefined ||
-          argv.includes('--stdin') || ![cwd, ...argv].every(value => value.isWellFormed())) {
-        return await fallback();
-      }
-      const vars = compared(env);
-      if (!Object.entries(vars).every(pair => pair.every(text => text.isWellFormed()))) {
-        return await fallback();
-      }
-      const dir = await directory(cwd);
-      if (dir === undefined) return await fallback();
-      const request = JSON.stringify({ v: 2, cwd: dir, argv, env: vars }) + '\n';
-      if (Buffer.byteLength(request) > MAX_BYTES) return await fallback();
-      if (!connection) {
-        connection = await connect({ env, gitd });
-        if (!connection) return await fallback();
-        read = responseReader(connection.readable);
-      }
-      let result;
-      try {
-        await new Promise((ok, fail) => connection.writable.write(request, error => error ? fail(error) : ok()));
-        result = await read();
-      } catch {
-        // No daemon bytes reach the caller before the terminal frame.
-        close();
-        return await fallback(true);
-      }
-      if (result.close) close();
-      return result.fallback ? await fallback(true) : result;
-    } catch (error) {
-      close();
-      throw error;
-    } finally {
-      busy = false;
+    // A git of the caller's choosing is run as it is: the daemon answers as git does.
+    if (git !== 'git' ||
+        Object.entries(env).some(([k, v]) => k.toUpperCase() === 'GITD_DISABLE' && v === '1') ||
+        Object.keys(env).some(k => repoEnv.test(k)) || input !== undefined ||
+        argv.includes('--stdin') || ![cwd, ...argv].every(value => value.isWellFormed())) {
+      return fallback();
     }
+    const vars = compared(env);
+    if (!Object.entries(vars).every(pair => pair.every(text => text.isWellFormed()))) {
+      return fallback();
+    }
+    const dir = await directory(cwd);
+    if (dir === undefined) return fallback();
+    const request = JSON.stringify({ v: 2, cwd: dir, argv, env: vars }) + '\n';
+    if (Buffer.byteLength(request) > MAX_BYTES) return fallback();
+    const result = await pool.request(request, generation);
+    return !result || result.fallback ? fallback(Boolean(result)) : result;
   } };
 }
 

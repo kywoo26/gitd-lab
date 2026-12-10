@@ -64,6 +64,10 @@ pub(super) fn compared(
     look: Look,
 ) -> Option<Compared> {
     let workdir = repo.workdir()?;
+    #[cfg(windows)]
+    let checked = super::windows_links::checked(repo, index)?;
+    #[cfg(windows)]
+    let index = checked.as_ref();
     let links = index.entries().iter().any(|e| e.mode == Mode::COMMIT);
     let plain = if links {
         // git reads `.gitmodules` to learn how to look at each submodule,
@@ -114,10 +118,21 @@ pub(super) fn compared(
             &AtomicBool::new(false),
             gix::status::index_worktree::Options {
                 dirwalk_options: dirwalk,
+                #[cfg(feature = "status-profile")]
+                thread_limit: std::env::var("GITD_STATUS_THREADS")
+                    .ok()
+                    .and_then(|value| value.parse().ok()),
                 ..Default::default()
             },
         )
         .ok()?;
+    #[cfg(feature = "status-profile")]
+    gix::trace::info!(
+        live_stat = outcome.tracked_file_modification.symlink_metadata_calls,
+        stale = seen.stale,
+        refused = seen.refused,
+        compared_content = seen.read.len()
+    );
     let unreadable = outcome.dirwalk.is_some_and(|walk| walk.read_dir_errors > 0);
     // `git diff` always writes the index it refreshed; `look.refresh` is
     // about the status inside a submodule then.
@@ -166,6 +181,7 @@ fn line_endings_kept(
     index: &gix::index::State,
     paths: Vec<&BStr>,
 ) -> Option<()> {
+    let _span = gix::trace::coarse!("gitd.line_endings", paths = paths.len());
     if paths.is_empty() || repo.config_snapshot().boolean("core.safecrlf") == Some(false) {
         return Some(());
     }
@@ -237,7 +253,12 @@ impl Seen {
                 return;
             }
             EntryStatus::NeedsUpdate(now) => {
-                self.stale |= !now.matches(&entry.stat, self.stat);
+                let stale = !now.matches(&entry.stat, self.stat);
+                #[cfg(feature = "status-profile")]
+                if stale && !self.stale {
+                    gix::trace::info!(?path, mode = ?entry.mode, indexed = ?entry.stat, observed = ?now);
+                }
+                self.stale |= stale;
                 self.read.push((path.to_owned(), entry.mode));
                 return;
             }

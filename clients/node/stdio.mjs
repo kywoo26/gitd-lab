@@ -10,6 +10,10 @@ export async function connectStdio({ env, gitd, onLaunch }) {
   });
   child.stdin.on('error', () => {}); // The request write callback receives write errors.
   onLaunch?.(child);
-  await once(child, 'spawn');
+  try {
+    await once(child, 'spawn');
+  } catch {
+    return;
+  }
   return { readable: child.stdout, writable: child.stdin, close: () => child.stdin.end() };
 }
