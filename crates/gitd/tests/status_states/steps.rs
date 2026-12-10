@@ -5,6 +5,8 @@
 
 use std::fs;
 
+use super::corpus::{ATTRIBUTES, IGNORE_FILES, RULES, SETTINGS};
+pub(crate) use super::corpus::{Rng, UNTRACKED};
 use super::git_steps::{
     add, add_all, branch, commit, detach, flag, gitlink, head, history, index_format, index_only,
     intent_to_add, merge, mv, rebase, rm, rm_cached, settle, shadow, stash, upstream,
@@ -12,119 +14,13 @@ use super::git_steps::{
 };
 use super::lab::{Lab, TRACKED};
 use super::rule_steps::{
-    driver, enter_git, loud_attributes, modules, rule_file, upstream_in_bytes,
+    driver, enter_git, loud_attributes, modules, odd, rule_file, upstream_in_bytes,
 };
-
-/// xorshift: the same cases on every run and platform.
-pub(crate) struct Rng(u64);
-
-impl Rng {
-    pub(crate) fn new(seed: u64) -> Self {
-        Self(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1)
-    }
-
-    pub(crate) fn below(&mut self, limit: usize) -> usize {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        usize::try_from(self.0 % limit as u64).unwrap()
-    }
-
-    pub(crate) fn pick<'a, T: ?Sized>(&mut self, from: &[&'a T]) -> &'a T {
-        from[self.below(from.len())]
-    }
-
-    pub(crate) fn tracked(&mut self) -> &'static str {
-        TRACKED[self.below(TRACKED.len())].0
-    }
-}
 
 pub(crate) struct Step {
     pub(crate) name: &'static str,
     pub(crate) run: fn(&mut Lab, &mut Rng) -> String,
 }
-
-pub(crate) const UNTRACKED: &[&str] = &[
-    "new.txt",
-    "dir/new.txt",
-    "fresh/one.txt",
-    "fresh/deep/two.txt",
-    "fresh/.hidden",
-    "x.log",
-    "dir/sub/y.log",
-    "build/out.o",
-    "sp dir/f g.txt",
-    "\u{c720}\u{b2c8}/\u{cf54}\u{b4dc}.txt",
-    "important.txt",
-    "zz/only.log",
-];
-const RULES: &[&str] = &[
-    "*.txt",
-    "/new.txt",
-    "fresh/",
-    "!important.txt",
-    "dir/sub/",
-    "*.o",
-    "/dir/*.txt",
-    "**/deep",
-    "new*",
-    "sp*",
-    "fresh/*",
-    "!fresh/one.txt",
-    "\\!important.txt",
-    "[a-c].txt",
-];
-const IGNORE_FILES: &[&str] = &[
-    ".gitignore",
-    ".git/info/exclude",
-    "dir/.gitignore",
-    "fresh/.gitignore",
-];
-const ATTRIBUTES: &[&str] = &[
-    "* text=auto",
-    "*.txt text",
-    "*.txt eol=crlf",
-    "*.txt eol=lf",
-    "* text=auto eol=lf",
-    "*.txt -text",
-    "*.dat binary",
-    "crlf.txt text",
-    "*.txt filter=upper",
-    "*.txt ident",
-    "*.txt working-tree-encoding=UTF-16",
-    "*.txt crlf",
-];
-const SETTINGS: &[(&str, &str)] = &[
-    ("core.autocrlf", "true"),
-    ("core.autocrlf", "input"),
-    ("core.eol", "crlf"),
-    ("core.safecrlf", "true"),
-    ("core.quotePath", "false"),
-    ("core.fileMode", "false"),
-    ("core.symlinks", "false"),
-    ("core.ignoreCase", "true"),
-    ("core.trustctime", "false"),
-    ("core.checkStat", "minimal"),
-    ("core.untrackedCache", "true"),
-    ("core.sparseCheckout", "true"),
-    ("status.showUntrackedFiles", "no"),
-    ("status.showUntrackedFiles", "all"),
-    ("status.showStash", "true"),
-    ("status.renames", "false"),
-    ("status.renames", "copies"),
-    ("diff.renames", "copies"),
-    ("status.relativePaths", "false"),
-    ("status.branch", "true"),
-    ("status.short", "true"),
-    ("status.aheadBehind", "false"),
-    ("filter.upper.clean", "tr a-z A-Z"),
-    ("branch.main.remote", "."),
-    ("branch.main.merge", "refs/heads/side"),
-    (
-        "remote.origin.fetch",
-        "+refs/heads/main:refs/remotes/origin/other",
-    ),
-];
 
 fn append(lab: &mut Lab, rng: &mut Rng) -> String {
     let path = rng.tracked();
@@ -288,40 +184,6 @@ fn excludes_file(lab: &mut Lab, rng: &mut Rng) -> String {
     fs::write(&file, format!("{rule}\n")).unwrap();
     lab.git(&["config", "core.excludesFile", file.to_str().unwrap()]);
     (*rule).to_owned()
-}
-
-/// Things in the work tree that are neither file, link nor directory, or
-/// that cannot be read, and links to other places.
-fn odd(lab: &mut Lab, rng: &mut Rng) -> String {
-    let what = rng.below(6);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::{PermissionsExt as _, symlink};
-        match what {
-            0 => {
-                let _ = std::process::Command::new("mkfifo")
-                    .arg(lab.path("pipe"))
-                    .status();
-            }
-            1 => {
-                lab.write("locked/file.txt", b"locked\n");
-                let none = fs::Permissions::from_mode(0o000);
-                let _ = fs::set_permissions(lab.path("locked"), none);
-            }
-            2 => drop(symlink("nowhere", lab.path("dangling"))),
-            3 => drop(symlink("dir", lab.path("to-dir"))),
-            4 => {
-                // A link where a directory with tracked files was.
-                lab.write("elsewhere/c.txt", b"charlie\n");
-                let _ = fs::remove_dir_all(lab.path("dir"));
-                drop(symlink("elsewhere", lab.path("dir")));
-            }
-            _ => lab.write("fresh/.git", b"gitdir: nowhere\n"),
-        }
-    }
-    #[cfg(not(unix))]
-    lab.write("fresh/.git", b"gitdir: nowhere\n");
-    what.to_string()
 }
 
 /// Names that differ in case only, where the file system keeps them apart.

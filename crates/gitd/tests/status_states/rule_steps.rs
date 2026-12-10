@@ -143,3 +143,37 @@ pub(crate) fn enter_git(lab: &mut Lab, rng: &mut Rng) -> String {
     lab.cwd = rng.pick(&[".git", ".git/objects", ".git/info"]);
     lab.cwd.to_owned()
 }
+
+/// Things in the work tree that are neither file, link nor directory, or
+/// that cannot be read, and links to other places.
+pub(crate) fn odd(lab: &mut Lab, rng: &mut Rng) -> String {
+    let what = rng.below(6);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{PermissionsExt as _, symlink};
+        match what {
+            0 => {
+                let _ = std::process::Command::new("mkfifo")
+                    .arg(lab.path("pipe"))
+                    .status();
+            }
+            1 => {
+                lab.write("locked/file.txt", b"locked\n");
+                let none = fs::Permissions::from_mode(0o000);
+                let _ = fs::set_permissions(lab.path("locked"), none);
+            }
+            2 => drop(symlink("nowhere", lab.path("dangling"))),
+            3 => drop(symlink("dir", lab.path("to-dir"))),
+            4 => {
+                // A link where a directory with tracked files was.
+                lab.write("elsewhere/c.txt", b"charlie\n");
+                let _ = fs::remove_dir_all(lab.path("dir"));
+                drop(symlink("elsewhere", lab.path("dir")));
+            }
+            _ => lab.write("fresh/.git", b"gitdir: nowhere\n"),
+        }
+    }
+    #[cfg(not(unix))]
+    lab.write("fresh/.git", b"gitdir: nowhere\n");
+    what.to_string()
+}
