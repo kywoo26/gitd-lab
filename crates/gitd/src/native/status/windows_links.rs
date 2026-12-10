@@ -30,9 +30,8 @@ pub(super) fn checked<'a>(
         if entry.mode != Mode::SYMLINK {
             continue;
         }
-        let path = paths
-            .verified_path(gix::path::from_bstr(path).ok()?.as_ref())
-            .ok()?;
+        let relative = gix::path::from_bstr(path).ok()?;
+        let path = paths.verified_path(&*relative).ok()?;
         let now = link_stat(path, symlinks)?;
         if !now.matches(&entry.stat, stat_options) || now.is_racy(index.timestamp(), stat_options) {
             return None;

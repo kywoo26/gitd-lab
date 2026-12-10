@@ -2,6 +2,10 @@ name: Windows status profile
 
 on:
   workflow_dispatch:
+    inputs:
+      baseline:
+        description: Optional gitd-lab revision to measure on the same runner
+        type: string
 
 permissions:
   contents: read
@@ -12,7 +16,7 @@ env:
 jobs:
   profile:
     runs-on: windows-latest
-    timeout-minutes: 18
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
@@ -24,6 +28,19 @@ jobs:
           ref: dbf0ae4b031f87a2770f0f1c1d9c7db24354236f
           path: .scratch/git
           persist-credentials: false
+      - uses: actions/checkout@v7
+        if: inputs.baseline != ''
+        with:
+          ref: ${{ inputs.baseline }}
+          path: .scratch/baseline
+          persist-credentials: false
+      - name: Build the baseline profiling binary
+        if: inputs.baseline != ''
+        run: |
+          git -C .scratch/baseline remote set-url --push origin DISABLED_no_push
+          cargo build --manifest-path .scratch/baseline/Cargo.toml --target-dir target --locked --release -p gitd-bench --example status-profile --features status-profile
+          if ($LASTEXITCODE) { throw 'Baseline build failed' }
+          Copy-Item target/release/examples/status-profile.exe .scratch/status-profile-before.exe
       - name: Build the profiling binary and settle Git
         run: |
           git -C .scratch/git remote set-url --push origin DISABLED_no_push
@@ -51,6 +68,10 @@ jobs:
               if (!$active -or $remaining) { throw 'Defender did not re-enable without exclusions' }
             }
             foreach ($repo in 'cargo', 'git') {
+              if (Test-Path .scratch/status-profile-before.exe) {
+                python bench/status-profile.py ".scratch/$repo" .scratch/status-profile-before.exe "out/before/$condition/$repo"
+                if ($LASTEXITCODE) { throw "Baseline profile failed for $condition/$repo" }
+              }
               python bench/status-profile.py ".scratch/$repo" target/release/examples/status-profile.exe "out/$condition/$repo"
               if ($LASTEXITCODE) { throw "Profile failed for $condition/$repo" }
             }
