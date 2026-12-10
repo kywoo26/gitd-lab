@@ -12,6 +12,7 @@
 //! arm in `answer`.
 
 mod cat_file;
+mod commit_graph;
 pub(crate) mod config;
 mod config_files;
 mod config_get;
