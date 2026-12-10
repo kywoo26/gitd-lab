@@ -38,6 +38,15 @@ pub enum Fixture {
     PackedRefs,
     /// `path()` is a linked worktree on a branch of its own.
     LinkedWorktree,
+    /// Commits by four authors, each mapped by one form of `.mailmap` line.
+    Mailmap,
+    /// Branches, a light, an annotated and a nested tag, a remote branch
+    /// with `origin/HEAD`, and `refs/stash`, on and below HEAD.
+    Decorated,
+    /// The tip's message is ISO-8859-1, as its `encoding` header says.
+    Latin1Message,
+    /// The tip has an empty message.
+    EmptyMessage,
 }
 
 impl Fixture {
@@ -147,6 +156,30 @@ impl Repo {
                 let args = ["commit", "--allow-empty", "--no-gpg-sign", "-m", "linked"];
                 require_success(&args, &self.git.run(&linked, &args)?)
             }
+            Fixture::Mailmap => self.mailmap(),
+            Fixture::Decorated => self.decorated(),
+            Fixture::Latin1Message => {
+                let message = self.temp.path().join("message");
+                fs::write(&message, b"caf\xe9\n\nna\xefve\n")?;
+                let message = message.to_string_lossy().into_owned();
+                self.ok(&[
+                    "-c",
+                    "i18n.commitEncoding=ISO-8859-1",
+                    "commit",
+                    "--allow-empty",
+                    "--no-gpg-sign",
+                    "-F",
+                    &message,
+                ])
+            }
+            Fixture::EmptyMessage => self.ok(&[
+                "commit",
+                "--allow-empty",
+                "--allow-empty-message",
+                "--no-gpg-sign",
+                "-m",
+                "",
+            ]),
             Fixture::Modified => fs::write(self.path.join("tracked.txt"), "modified\n"),
             Fixture::Staged => {
                 fs::write(self.path.join("tracked.txt"), "staged\n")?;
@@ -266,6 +299,63 @@ impl Repo {
         let seven = commit(&[&six, &five], 100)?;
         let eight = commit(&[&seven, &three], 200)?;
         self.ok(&["update-ref", "refs/heads/main", &eight])
+    }
+
+    /// One commit by each of four authors, and a `.mailmap` with a line of
+    /// each form for them, keys spelled in other cases.
+    fn mailmap(&self) -> io::Result<()> {
+        let authors = [
+            ("Commit Name", "commit@a"),
+            ("Other", "commit@b"),
+            ("Third", "Third@C"),
+            ("fourth", "fourth@d"),
+            ("Unmapped", "unmapped@e"),
+        ];
+        for (name, email) in authors {
+            let args = ["commit", "--allow-empty", "--no-gpg-sign", "-m", name];
+            let output = self
+                .command("git")
+                .env("GIT_AUTHOR_NAME", name)
+                .env("GIT_AUTHOR_EMAIL", email)
+                .args(args)
+                .output()?;
+            require_success(&args, &output)?;
+        }
+        fs::write(
+            self.path.join(".mailmap"),
+            "# One line of each form.\n\
+             Proper A <COMMIT@A>\n\
+             <proper@b> <commit@b>\n\
+             Proper C <proper@c> <third@c>\n\
+             Proper D <proper@d> Fourth <fourth@d>\n",
+        )
+    }
+
+    /// Refs of every kind the default decoration shows, and some it does
+    /// not, on HEAD and on its parent.
+    fn decorated(&self) -> io::Result<()> {
+        self.commit("second")?;
+        self.ok(&["branch", "feature", "HEAD^"])?;
+        self.ok(&["tag", "light"])?;
+        self.ok(&["tag", "-a", "-m", "annotated", "annotated", "HEAD^"])?;
+        self.ok(&[
+            "-c",
+            "advice.nestedTag=false",
+            "tag",
+            "-a",
+            "-m",
+            "n",
+            "nested",
+            "annotated",
+        ])?;
+        self.ok(&["update-ref", "refs/remotes/origin/main", "HEAD"])?;
+        self.ok(&[
+            "symbolic-ref",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/main",
+        ])?;
+        self.ok(&["update-ref", "refs/stash", "HEAD^"])?;
+        self.ok(&["update-ref", "refs/notes/commits", "HEAD"])
     }
 
     /// git's stdout without the trailing newline.
