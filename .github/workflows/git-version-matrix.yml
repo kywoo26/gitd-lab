@@ -7,6 +7,7 @@ permissions:
 
 jobs:
   replay:
+    if: github.repository == 'kywoo26/gitd-lab' && github.event_name == 'workflow_dispatch'
     name: ${{ matrix.os }} / Git ${{ matrix.git }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
@@ -128,7 +129,8 @@ jobs:
         if: ${{ !cancelled() && steps.git-version.outcome == 'success' }}
         shell: bash
         run: |
-          targets=(--test log_format --test status_states --test native --test native_objects --test native_status)
+          targets=(--test log_format --test status_states --test native --test native_objects
+                   --test native_status --test native_status_submodule)
           # Include the standalone M4 engine targets once present in the selected ref.
           for target in revision_queries object_expressions native_environment; do
             if [[ -f "crates/gitc/tests/$target.rs" ]]; then targets+=(--test "$target"); fi

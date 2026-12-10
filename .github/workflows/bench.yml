@@ -25,7 +25,7 @@ env:
 
 jobs:
   git-versions:
-    if: inputs.git_versions && github.repository == 'kywoo26/gitd-lab'
+    if: inputs.git_versions
     uses: ./.github/workflows/git-version-matrix.yml
 
   m3:
