@@ -20,7 +20,7 @@ if (forms) {
   const rows = [];
   for (const { name, args, prepare, restore } of forms) {
     const mode = { ...comparisons.at(-1), subject: name };
-    const helperEnv = { ...env, GITD_BENCH_MODE_LOG: undefined };
+    const helperEnv = { ...env };
     delete helperEnv.GITD_BENCH_MODE_LOG;
     const samples = await withMode(mode, { gitd, env: helperEnv }, async run => {
       const samples = [];

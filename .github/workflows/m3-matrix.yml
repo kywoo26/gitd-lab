@@ -1,0 +1,69 @@
+name: M3 matrix
+
+on: workflow_call
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - id: plan
+        shell: python
+        run: |
+          import json, os
+          repos = {
+              "cargo": ("rust-lang/cargo", "63f1979ed782bd3b910ea8c9488db8ff1d472b59"),
+              "git": ("git/git", "dbf0ae4b031f87a2770f0f1c1d9c7db24354236f"),
+              "rust": ("rust-lang/rust", "dc658f12508b07c607491bf9f8c9e63f441c6832"),
+          }
+          def cell(os, repo, kind, condition, **extra):
+              url, sha = repos[repo]
+              return dict(os=os, repo=repo, kind=kind, condition=condition, url=url, sha=sha, **extra)
+          rows = [cell(os, repo, kind, condition, concurrency_levels=[1,4,8] if kind == "read-loop" else [1])
+                  for os, condition in (("ubuntu","plain"),("windows","off"),("windows","on"))
+                  for repo in repos for kind in ("forms","read-loop","dev-loop")
+                  if kind == "forms" or repo != "git"]
+          rows += [cell("ubuntu","cargo","sim",condition,concurrency_levels=[1,4,8])
+                   for condition in ("delay-0ms","delay-100ms","delay-300ms","delay-1000ms","p0x","p1","p1b","p2")]
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print("matrix=" + json.dumps({"include": rows}, separators=(",",":")), file=output)
+
+  measure:
+    needs: plan
+    name: ${{ matrix.os }} / ${{ matrix.repo }} / ${{ matrix.kind }} / ${{ matrix.condition }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.os }}-latest
+    timeout-minutes: 20
+    env:
+      CARGO_BUILD_JOBS: 6
+      MATRIX_DEFENDER: ${{ matrix.condition }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+        with:
+          target-repo: ${{ matrix.url }}
+          target-sha: ${{ matrix.sha }}
+          target-depth: 50
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./bench/windows/matrix-audit.ps1
+      - shell: bash
+        run: |
+          py=python3
+          if [ "$RUNNER_OS" = Windows ]; then py=python; fi
+          "$py" bench/matrix.py "${{ matrix.kind }}" "${{ matrix.repo }}" "${{ matrix.condition }}"
+      - if: runner.os == 'Windows' && always() && env.MATRIX_AUDIT_START != ''
+        shell: pwsh
+        run: ./bench/windows/matrix-audit.ps1 -Read
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: matrix-${{ matrix.os }}-${{ matrix.repo }}-${{ matrix.kind }}-${{ matrix.condition }}
+          path: out/

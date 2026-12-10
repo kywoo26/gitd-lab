@@ -72,7 +72,8 @@ def replay(directory, *, counting=False, **options):
     override = {**env, "GITD_BENCH_MODE_LOG": str(directory / "modes.jsonl")}
     if counting:
         override.update(LD_PRELOAD=str(preload), SPAWN_TAX_LOG=str(directory / "shim.log"))
-    spec = dict(cwd=str(repo), gitd=str(exe["gitd"]), out=str(directory), concurrency=1, **options)
+    result = directory / "results.json" if "forms" in options else directory
+    spec = dict(cwd=str(repo), gitd=str(exe["gitd"]), out=str(result), concurrency=1, **options)
     spec.setdefault("gits", [git, wrapper] if wrapper else [git])
     path = scratch / "node-spec.json"
     save(path, spec)
