@@ -36,7 +36,7 @@ pub use config_get::ConfigGet;
 pub use for_each_ref::{Atom, ForEachRef};
 pub use log::{Ending, Log, Part};
 pub use ls_files::LsFiles;
-pub use status::{Format, Status, Untracked};
+pub use status::{Format, IgnoreSubmodules, Status, Untracked};
 pub use tree_path::{Rev, TreePath};
 
 /// Recognizes `argv`, the arguments after `git`. `None` means the call is
@@ -172,12 +172,14 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
 fn status_examples() -> [Form; 4] {
     let status = Status {
         format: Format::V2,
+        ignore_submodules: None,
         branch: true,
         nul: false,
         untracked: None,
     };
     let status_v1 = Status {
         format: Format::V1,
+        ignore_submodules: None,
         branch: false,
         nul: true,
         untracked: Some(Untracked::All),
@@ -326,6 +328,7 @@ mod tests {
                 &["--no-optional-locks", "status", "--porcelain=2", "-z"],
                 Some(Form::Status(Status {
                     format: Format::V2,
+                    ignore_submodules: None,
                     branch: false,
                     nul: true,
                     untracked: None,

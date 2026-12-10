@@ -1,4 +1,4 @@
-//! `git status --porcelain=v2` and `git status -z`.
+//! Porcelain v1 and v2 status.
 //!
 //! 1. arguments: `form::Status`: the format, the branch lines, `-z`, the
 //!    untracked mode.
@@ -26,7 +26,7 @@ mod worktree;
 
 use std::path::Path;
 
-use gitd_proto::form::{Format, Status, Untracked};
+use gitd_proto::form::{Format, IgnoreSubmodules, Status, Untracked};
 use gitd_proto::request::Request;
 
 pub(super) fn answer(
@@ -52,7 +52,7 @@ pub(super) fn answer(
     }
     let _span = gix::trace::coarse!("gitd.output");
     match status.format {
-        Format::V1 => v1::body(&changes, &mut out),
+        Format::V1 => v1::body(&changes, layout.nul, layout.quote_high, &mut out),
         Format::V2 => v2::body(&changes, layout, &mut out),
     }
     Some(out)
@@ -78,7 +78,13 @@ fn listed(
         .into_iter()
         .find_map(|key| config.string(key))
         .is_some_and(|value| value == "copy" || value == "copies");
-    let changes = collect::changes(repo, head_tree, untracked, copies, refresh)?;
+    let look = submodule::Look {
+        // An explicit "none" resets even -uno's ignore-untracked flag.
+        untracked: untracked != Untracked::No || status.ignore_submodules == Some(IgnoreSubmodules::None),
+        ignore_dirty: status.ignore_submodules == Some(IgnoreSubmodules::Dirty),
+        refresh: Some(refresh),
+    };
+    let changes = collect::changes(repo, head_tree, untracked, copies, look)?;
     Some((head, changes))
 }
 
