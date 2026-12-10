@@ -162,7 +162,16 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
         Form::LsFilesStage(files),
         Form::Show(size),
         Form::Log(log_template),
+        Form::Status(Status {
+            nul: true,
+            untracked: Some(Untracked::All),
+            ..status.clone()
+        }),
         Form::Status(status),
+        Form::Status(Status {
+            untracked: None,
+            ..status_v1.clone()
+        }),
         Form::Status(status_v1),
         Form::DiffNameStatus,
         Form::ConfigGet(config_get),
@@ -187,7 +196,18 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
             Form::CatFileSize(_) => &["cat-file", "-s", "HEAD:tracked.txt"],
             Form::LsFilesStage(_) => &["ls-files", "--stage", "--", "tracked.txt"],
             Form::Show(_) => &["show", "--textconv", "HEAD:tracked.txt"],
+            Form::Status(status) if status.format == Format::V1 && status.untracked.is_none() => {
+                &["status", "-z"]
+            }
             Form::Status(status) if status.format == Format::V1 => &["status", "-z", "-uall"],
+            Form::Status(status) if status.nul => &[
+                "--no-optional-locks",
+                "status",
+                "--untracked-files=all",
+                "--branch",
+                "--porcelain=2",
+                "-z",
+            ],
             Form::Status(_) => &["status", "--porcelain=v2", "-b"],
             Form::DiffNameStatus => &["diff", "--name-status", "-z", "--diff-filter=ADMR", "--"],
             Form::ConfigGet(_) => &["config", "--get", "core.bare"],

@@ -1,0 +1,427 @@
+name: bench-legacy
+
+on:
+  workflow_dispatch:
+    inputs:
+      simulator_only:
+        type: boolean
+        description: Run only the simulator conditions
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  # rust-lang/cargo master on 2026-12-09.
+  TARGET_REPO_SHA: 63f1979ed782bd3b910ea8c9488db8ff1d472b59
+
+jobs:
+  bench:
+    if: inputs.simulator_only != true
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+        with:
+          target-sha: ${{ env.TARGET_REPO_SHA }}
+
+      # ---------------------------------------------------------------- ubuntu
+      - name: Bench with injected delay (ubuntu)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          variants=a0
+          if [ -f crates/gitc/Cargo.toml ]; then
+            variants=a0,b
+            export GITD_BENCH_GITC="$PWD/target/release/gitc"
+          fi
+          {
+            echo "## ubuntu"
+            git --version
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ -f crates/spawn-tax/Cargo.toml ]; then
+            for delay in 0 100 300 1000; do
+              out="out/delay-${delay}ms"
+              export GITD_SOCKET="$RUNNER_TEMP/gitd-bench-${delay}.sock"
+              target/release/gitd-bench --repo .scratch/cargo --out "$out" --variants "$variants" \
+                --preload target/release/libspawn_tax.so --proc-tax-ms "$delay"
+              printf '\n### proc delay %s ms\n\n' "$delay" >> "$GITHUB_STEP_SUMMARY"
+              cat "$out/summary.md" >> "$GITHUB_STEP_SUMMARY"
+            done
+          else
+            target/release/gitd-bench --repo .scratch/cargo --out out/plain --variants "$variants"
+            printf '\n### no delay shim yet (crates/spawn-tax missing)\n\n' >> "$GITHUB_STEP_SUMMARY"
+            cat out/plain/summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+
+      - name: Process count audit, event 4688 (windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          auditpol /set /subcategory:"Process Creation" /success:enable
+          if ($LASTEXITCODE) { throw "Could not enable process creation audit" }
+          $t = Get-Date
+          $exes = [ordered]@{ a0 = $env:GITD_BENCH_GIT; a0w = $env:GITD_BENCH_GITW }
+          if ($env:GITD_BENCH_GITC) { $exes.b = $env:GITD_BENCH_GITC }
+          $env:GIT_CONFIG_GLOBAL = (New-Item -Force "$env:RUNNER_TEMP\empty.gitconfig").FullName
+          $env:GIT_PAGER = 'cat'; $env:GIT_OPTIONAL_LOCKS = '0'
+          Remove-Item Env:GIT_TRACE2_EVENT -ErrorAction SilentlyContinue
+          $env:GITD_SOCKET = '\\.\pipe\gitd-bench-audit'
+          $names = Select-String -Path bench/scenarios.toml -Pattern '^name = "(.*)"' | ForEach-Object { $_.Matches[0].Groups[1].Value }
+          $argLines = Select-String -Path bench/scenarios.toml -Pattern '^args = (\[.*\])$' | ForEach-Object { $_.Matches[0].Groups[1].Value }
+          function ConvPid($v) { if ($v -is [string]) { [Convert]::ToInt64($v, 16) } else { [int64]$v } }
+          $runs = @()
+          $io = @{ NoNewWindow = $true; PassThru = $true
+            RedirectStandardInput = $env:GIT_CONFIG_GLOBAL
+            RedirectStandardOutput = "$env:RUNNER_TEMP\audit-stdout.txt"
+            RedirectStandardError = "$env:RUNNER_TEMP\audit-stderr.txt" }
+          $daemonStarted = $false
+          Push-Location .scratch/cargo
+          for ($i = 0; $i -lt $names.Count; $i++) {
+            $gitArgs = $argLines[$i] | ConvertFrom-Json
+            foreach ($v in $exes.Keys) {
+              if ($v -eq 'b' -and ($gitArgs -join ' ') -cin @('rev-parse HEAD', 'log -n 20 --format=%H')) {
+                $env:GITC_FORCE_DAEMON = '1'
+                if (-not $daemonStarted) {
+                  # Exclude one-time daemon startup from the per-call process count.
+                  $warmup = Start-Process $exes[$v] -ArgumentList $gitArgs @io
+                  $warmup.WaitForExit()
+                  if ($warmup.ExitCode -ne 0) { throw "Audit daemon warmup failed" }
+                  $daemonStarted = $true
+                }
+              }
+              $p = Start-Process $exes[$v] -ArgumentList $gitArgs @io
+              $p.WaitForExit()
+              if ($p.ExitCode -ne 0) { throw "Audit command failed: $($names[$i])/$v" }
+              $runs += [pscustomobject]@{ scenario = $names[$i]; variant = $v; root = [int64]$p.Id }
+              Remove-Item Env:GITC_FORCE_DAEMON -ErrorAction SilentlyContinue
+            }
+          }
+          Pop-Location
+          Start-Sleep 3
+          # The timestamp limits the log query. Tree membership follows creator PIDs in record order.
+          $events = Get-WinEvent -Oldest -FilterHashtable @{LogName='Security'; Id=4688; StartTime=$t}
+          $roots = @{}
+          foreach ($w in $runs) {
+            if ($roots.ContainsKey($w.root)) { throw "Repeated audit root PID $($w.root)" }
+            $roots[$w.root] = $w
+          }
+          $owners = @{}
+          $counts = @{}
+          foreach ($event in $events) {
+            $child = ConvPid $event.Properties[4].Value
+            $parent = ConvPid $event.Properties[7].Value
+            $owner = if ($parent -eq $PID -and $roots.ContainsKey($child)) { $roots[$child] }
+                     else { $owners[$parent] }
+            if ($owner) {
+              if (-not $counts.ContainsKey($owner.scenario)) { $counts[$owner.scenario] = @{} }
+              $counts[$owner.scenario][$owner.variant]++
+              $owners[$child] = $owner
+            } else {
+              $owners.Remove($child)
+            }
+          }
+          New-Item -ItemType Directory -Force out | Out-Null
+          $counts | ConvertTo-Json -Depth 3 | Set-Content out/proc-counts.json
+          Get-Content out/proc-counts.json
+
+      - name: Bench, runner default state (windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $variants = 'a0,a0w'
+          if ($env:GITD_BENCH_GITC) { $variants += ',b' }
+          $env:GITD_SOCKET = '\\.\pipe\gitd-bench-default'
+          target/release/gitd-bench --repo .scratch/cargo --out out/default --variants $variants --proc-counts out/proc-counts.json
+          if ($LASTEXITCODE) { throw "gitd-bench exit $LASTEXITCODE" }
+          "## windows: default state (a0 = real exe, a0w = cmd\git.exe wrapper)`n" >> $env:GITHUB_STEP_SUMMARY
+          Get-Content out/default/summary.md >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Bench with Defender re-enabled (windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if ($env:DEFENDER_ON -ne 'True') {
+            "## windows: Defender-on condition`nSkipped: Defender could not be re-enabled with exclusions removed." >> $env:GITHUB_STEP_SUMMARY
+            return
+          }
+          Set-MpPreference -DisableRealtimeMonitoring $false
+          Remove-MpPreference -ExclusionPath 'C:\', 'D:\' -ErrorAction SilentlyContinue
+          $variants = 'a0,a0w'
+          if ($env:GITD_BENCH_GITC) { $variants += ',b' }
+          $env:GITD_SOCKET = '\\.\pipe\gitd-bench-defender'
+          target/release/gitd-bench --repo .scratch/cargo --out out/defender-on --variants $variants --proc-counts out/proc-counts.json
+          if ($LASTEXITCODE) { throw "gitd-bench exit $LASTEXITCODE" }
+          "## windows: Defender re-enabled`n" >> $env:GITHUB_STEP_SUMMARY
+          Get-Content out/defender-on/summary.md >> $env:GITHUB_STEP_SUMMARY
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: results-${{ matrix.os }}
+          path: out/
+          if-no-files-found: warn
+
+  # Node replay (C0, C0w, C1, C2): the same call sequence in one Node process.
+  node-ubuntu:
+    if: inputs.simulator_only != true
+    name: node-ubuntu (${{ matrix.cond }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { cond: delay-0ms, proc: "", sessions: 5 }
+          - { cond: delay-100ms, proc: 100, sessions: 5 }
+          - { cond: delay-300ms, proc: 300, sessions: 5 }
+          # 96 calls x 3 modes x 1000 ms per session: two sessions keep the job near ten minutes.
+          - { cond: delay-1000ms, proc: 1000, sessions: 2 }
+          - { cond: files-20us, proc: 0, open: 20, stat: 20, sessions: 5 }
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+        with:
+          target-sha: ${{ env.TARGET_REPO_SHA }}
+      - name: Node replay (${{ matrix.cond }})
+        shell: bash
+        run: |
+          out="out/${{ matrix.cond }}"
+          mkdir -p "$out"
+          {
+            echo "### ubuntu: ${{ matrix.cond }}"
+            echo "git $(git --version | cut -d' ' -f3), node $(node --version)"
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
+          # Node itself starts under the shim too (its one start delay is outside the session timer).
+          if [ -n "${{ matrix.proc }}" ]; then
+            export LD_PRELOAD="$PWD/target/release/libspawn_tax.so" \
+              SPAWN_TAX_PROC_MS="${{ matrix.proc }}" SPAWN_TAX_OPEN_US="${{ matrix.open || 0 }}" \
+              SPAWN_TAX_STAT_US="${{ matrix.stat || 0 }}" SPAWN_TAX_LOG="$PWD/$out/shim.log"
+          fi
+          rc=0
+          node bench/node/replay.mjs --repo .scratch/cargo --calls bench/node/calls-agent-loop.json \
+            --gitd "$PWD/target/release/gitd" --git "$(command -v git)" --sessions ${{ matrix.sessions }} \
+            --out "$out" || rc=$?
+          unset LD_PRELOAD
+          cat "$out/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          if [ -f "$out/shim.log" ]; then
+            printf '\n' >> "$GITHUB_STEP_SUMMARY"
+            node bench/node/shim-log.mjs "$out/shim.log" "$out/results.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ "$rc" != 0 ]; then echo "::warning::timings discarded (mismatch or failed call)"; fi
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: node-ubuntu-${{ matrix.cond }}
+          path: out/
+          if-no-files-found: warn
+
+  node-windows:
+    if: inputs.simulator_only != true
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+        with:
+          target-sha: ${{ env.TARGET_REPO_SHA }}
+      - name: Node replay, runner default state
+        shell: pwsh
+        run: |
+          # The daemon and helper resolve git from PATH; put the real exe first so they match C0.
+          $env:PATH = "$(Split-Path $env:GITD_BENCH_GIT);$env:PATH"
+          "### windows: default state`ngit $(git --version), node $(node --version)`n" >> $env:GITHUB_STEP_SUMMARY
+          node bench/node/replay.mjs --repo .scratch/cargo --calls bench/node/calls-agent-loop.json `
+            --gitd "$PWD\target\release\gitd.exe" --git $env:GITD_BENCH_GIT --git $env:GITD_BENCH_GITW `
+            --sessions 5 --allow-unverified-pipe --out out/default
+          if ($LASTEXITCODE) { "::warning::timings discarded (mismatch or failed call)" }
+          Get-Content out/default/summary.md >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Process count per mode, event 4688 (windows)
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          "### windows: processes per mode in one session, 4688 audit" >> $env:GITHUB_STEP_SUMMARY
+          auditpol /set /subcategory:"Process Creation" /success:enable
+          reg add HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System\Audit /v ProcessCreationIncludeCmdLine_Enabled /t REG_DWORD /d 1 /f
+          $t = Get-Date; cmd /c exit 0; Start-Sleep 3
+          if (-not @(Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4688; StartTime=$t} -ErrorAction SilentlyContinue).Count) {
+            "Not possible: no 4688 events after enabling audit. **process counts not measured**" >> $env:GITHUB_STEP_SUMMARY
+            return
+          }
+          function ConvPid($v) { if ($v -is [string]) { [Convert]::ToInt64($v, 16) } else { [int64]$v } }
+          $env:PATH = "$(Split-Path $env:GITD_BENCH_GIT);$env:PATH"
+          $t = Get-Date
+          # Start-Process does not quote arguments, so quote the paths (they contain spaces).
+          $q = { param($v) '"' + $v + '"' }
+          $node = Start-Process node -NoNewWindow -Wait -PassThru -ArgumentList @('bench/node/replay.mjs',
+            '--repo', '.scratch/cargo', '--calls', 'bench/node/calls-agent-loop.json',
+            '--gitd', (& $q "$PWD\target\release\gitd.exe"), '--git', (& $q $env:GITD_BENCH_GIT),
+            '--git', (& $q $env:GITD_BENCH_GITW), '--sessions', '1', '--allow-unverified-pipe', '--out', '.scratch/audit-run')
+          Start-Sleep 3
+          $all = @(Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4688; StartTime=$t} | ForEach-Object {
+            [pscustomobject]@{ pid = ConvPid $_.Properties[4].Value; parent = ConvPid $_.Properties[7].Value
+              image = [string]$_.Properties[5].Value; cmd = [string]$_.Properties[8].Value } })
+          $root = [int64]$node.Id
+          function Tree($start) {
+            $tree = @($start.pid); $in = @($start)
+            do {
+              $next = @($all | Where-Object { $_.parent -in $tree -and $_.pid -notin $tree })
+              $tree += $next.pid; $in += $next
+            } while ($next.Count)
+            $in
+          }
+          # Node's direct children tell the modes apart: real git (C0), wrapper (C0w), gitd (C1) or gitd --stdio (C2).
+          $mode = @{}
+          foreach ($c in $all | Where-Object { $_.parent -eq $root }) {
+            $id = if ($c.image -like '*\gitd.exe') { if ($c.cmd -match '--stdio') { 'C2' } else { 'C1u' } }
+              elseif ($c.image -ieq $env:GITD_BENCH_GIT) { 'C0' } else { 'C0w' }
+            $mode[$id] = @($mode[$id]) + @(Tree $c) | Where-Object { $_ }
+          }
+          $rows = foreach ($id in 'C0', 'C0w', 'C1u', 'C2') {
+            $procs = @($mode[$id])
+            $images = ($procs | ForEach-Object { Split-Path $_.image -Leaf } | Group-Object | ForEach-Object { "$($_.Name)x$($_.Count)" }) -join ' '
+            "| $id | $($procs.Count) | $images |"
+          }
+          $table = "Processes created below the Node process (96 calls). C1u is the pipe daemon without server identity check, bench only. The daemon and helper start count once per session.`n`n| Mode | 4688 count | images |`n| --- | ---: | --- |`n$($rows -join "`n")"
+          $table >> $env:GITHUB_STEP_SUMMARY
+          $table > out/audit-processes.md
+          $table | Write-Host
+
+      - name: Node replay, Defender re-enabled
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          if ($env:DEFENDER_ON -ne 'True') {
+            "### windows: Defender-on condition`nNot possible: Defender could not be re-enabled with exclusions removed." >> $env:GITHUB_STEP_SUMMARY
+            return
+          }
+          Set-MpPreference -DisableRealtimeMonitoring $false
+          Remove-MpPreference -ExclusionPath 'C:\', 'D:\' -ErrorAction SilentlyContinue
+          $env:PATH = "$(Split-Path $env:GITD_BENCH_GIT);$env:PATH"
+          "### windows: Defender re-enabled`n" >> $env:GITHUB_STEP_SUMMARY
+          node bench/node/replay.mjs --repo .scratch/cargo --calls bench/node/calls-agent-loop.json `
+            --gitd "$PWD\target\release\gitd.exe" --git $env:GITD_BENCH_GIT --git $env:GITD_BENCH_GITW `
+            --sessions 5 --allow-unverified-pipe --out out/defender-on
+          if ($LASTEXITCODE) { "::warning::timings discarded (mismatch or failed call)" }
+          Get-Content out/defender-on/summary.md >> $env:GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: node-windows
+          path: out/
+          if-no-files-found: warn
+
+  node-summary:
+    needs: [node-ubuntu, node-windows]
+    if: always() && inputs.simulator_only != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: node-*
+          path: out/node
+      - name: One table per OS
+        shell: bash
+        run: |
+          {
+            echo "## Node replay overview"
+            echo
+            echo "### ubuntu"
+            mkdir -p out/ubuntu
+            for d in out/node/node-ubuntu-*; do [ -d "$d" ] && cp -r "$d"/* out/ubuntu/; done
+            node bench/node/table.mjs out/ubuntu
+            echo
+            echo "### windows"
+            node bench/node/table.mjs out/node/node-windows
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  simulator:
+    name: simulator (${{ matrix.condition }})
+    runs-on: ubuntu-latest
+    # P2 can rescan thousands of files in each cold session on a fresh checkout.
+    timeout-minutes: ${{ matrix.condition == 'p2' && 40 || 20 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        condition: [p0, p0x, p1, p1b, p2, v1-100]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+        with:
+          target-sha: ${{ env.TARGET_REPO_SHA }}
+          checkout-status: ${{ matrix.condition == 'p0' }}
+      - name: Simulator measurements
+        shell: bash
+        env:
+          CONDITION: ${{ matrix.condition }}
+        run: |
+          export SPAWN_TAX_JITTER_PCT=0
+          export GITD_BENCH_GITC="$PWD/target/release/gitc"
+          preload="$PWD/target/release/libspawn_tax.so"
+          node_args=()
+          runs=31
+          sessions=3
+          if [ "$CONDITION" = p2 ]; then
+            # An expensive checkout can take seconds per warmed status.
+            # Keep every call and every concurrency level in the sensitivity run.
+            runs=11
+            sessions=1
+          fi
+          case "$CONDITION" in
+            p0)
+              python3 bench/check-simulator.py .scratch/cargo out/checks
+              cat out/checks/checks.md >> "$GITHUB_STEP_SUMMARY"
+              ;;
+            v1-100)
+              export LD_PRELOAD="$preload" SPAWN_TAX_PROC_MS=100
+              ;;
+            *)
+              profile="bench/profiles/$CONDITION.toml"
+              node_args+=(--profile "$profile" --preload "$preload")
+              target/release/gitd-bench --repo .scratch/cargo --variants a0,b \
+                --out out/rust --profile "$profile" --preload "$preload" --runs "$runs"
+              cat out/rust/summary.md >> "$GITHUB_STEP_SUMMARY"
+              ;;
+          esac
+          # Hosted VMs differ substantially in git status and filesystem cost.
+          # Pair each calibrated profile with controls on its own runner.
+          case "$CONDITION" in
+            p1|p1b|p2)
+              target/release/gitd-bench --repo .scratch/cargo --variants a0 --out out/baseline/rust
+              target/release/gitd-bench --repo .scratch/cargo --variants a0 --out out/baseline/p0x \
+                --profile bench/profiles/p0x.toml --preload "$preload"
+              node bench/node/replay.mjs --repo .scratch/cargo --calls bench/node/calls-agent-loop.json \
+                --gitd "$PWD/target/release/gitd" --git "$(command -v git)" --sessions 3 --out out/baseline/node
+              ;;
+          esac
+          for concurrency in 1 4 8; do
+            out="out/node-$concurrency"
+            node bench/node/replay.mjs --repo .scratch/cargo --calls bench/node/calls-agent-loop.json \
+              --gitd "$PWD/target/release/gitd" --git "$(command -v git)" --sessions "$sessions" \
+              --concurrency "$concurrency" --out "$out" "${node_args[@]}"
+            printf '\n### %s / concurrency %s\n\n' "$CONDITION" "$concurrency" >> "$GITHUB_STEP_SUMMARY"
+            cat "$out/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          done
+          case "$CONDITION" in
+            p0) node bench/node/sim-experiments.mjs .scratch/cargo p0 out/experiments ;;
+            p1|p2)
+              node bench/node/sim-experiments.mjs .scratch/cargo p0 out/baseline/experiments
+              node bench/node/sim-experiments.mjs .scratch/cargo "$CONDITION" out/experiments
+              ;;
+          esac
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: simulator-${{ matrix.condition }}
+          path: out/
+          if-no-files-found: warn

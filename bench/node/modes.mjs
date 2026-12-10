@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, rm, stat } from 'node:fs/promises';
 import { basename, delimiter, dirname, resolve } from 'node:path';
 import { createClient, runGit } from '../../clients/node/gitd-client.mjs';
 import { connectSocket } from '../../clients/node/socket.mjs';
@@ -20,7 +20,32 @@ export function modes(gits, { allowUnverifiedPipe = false } = {}) {
   ];
 }
 
-export async function withMode({ git, connect }, { gitd, env, profile }, replay) {
+export async function withMode(mode, options, replay) {
+  await mode.prepare?.();
+  return auditMode(mode, options.env, () => measureMode(mode, options, replay));
+}
+
+export async function auditMode(mode, env, run) {
+  const audit = env.GITD_BENCH_MODE_LOG;
+  if (!audit) return run();
+  const size = async () => env.SPAWN_TAX_LOG
+    ? await stat(env.SPAWN_TAX_LOG).then(info => info.size, error => {
+        if (error.code !== 'ENOENT') throw error;
+        return 0;
+      }) : 0;
+  const from = await size();
+  const start = Date.now();
+  try {
+    return await run();
+  } finally {
+    const end = Date.now();
+    await appendFile(audit, JSON.stringify({
+      mode: mode.id, subject: mode.subject, pid: process.pid, start, end, from, to: await size(),
+    }) + '\n');
+  }
+}
+
+async function measureMode({ git, connect }, { gitd, env, profile }, replay) {
   if (!connect) return replay((args, cwd) => runGit(args, { cwd, env, git }));
 
   // The client runs a git other than `git` itself and never sends it to the
