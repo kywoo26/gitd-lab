@@ -551,8 +551,8 @@ pub(super) fn rules(form: &Form) -> impl Iterator<Item = &'static Rule> {
     // the remotes; its diff settings are those of `diff`.
     let status = matches!(form, Form::Status(_));
     let submodule = status || matches!(form, Form::SubmoduleStatus);
-    let upstream =
-        status || matches!(form, Form::ForEachRef(refs) if refs.atoms.contains(&Atom::Track));
+    let upstream = matches!(form, Form::Status(status) if status.branch)
+        || matches!(form, Form::ForEachRef(refs) if refs.atoms.contains(&Atom::Track));
     (STATUS_RULES.iter().filter(move |_| status))
         .chain(SUBMODULE_RULES.iter().filter(move |_| submodule))
         .chain(RULES.iter().filter(move |rule| match rule.section {
