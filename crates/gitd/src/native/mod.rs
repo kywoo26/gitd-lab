@@ -20,6 +20,7 @@ mod environment;
 mod for_each_ref;
 mod gitdir;
 mod log;
+mod pack_index;
 mod packed_refs;
 mod quote;
 mod rev_parse;
@@ -64,7 +65,10 @@ pub(crate) fn answer(request: &Request) -> Answer {
                 Form::RevParseHead => rev_parse::answer(&repo),
                 Form::ForEachRef(form) => for_each_ref::answer(&form, &repo),
                 Form::Log(log) => log::answer(&log, &repo),
-                Form::Status(status) => status::answer(&status, &repo, request),
+                Form::Status(status) => {
+                    pack_index::check(&repo)?;
+                    status::answer(&status, &repo, request)
+                }
                 Form::DiffNameStatus => diff::answer(&repo),
                 Form::SubmoduleStatus => submodule_status::answer(&repo, Path::new(&request.cwd)),
                 Form::ConfigGet(key) => return config_get::answer(&key, &repo),

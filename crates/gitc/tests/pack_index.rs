@@ -1,0 +1,192 @@
+//! Parity for Git's pack-index loading, through the client and daemon.
+
+#![expect(clippy::unwrap_used, reason = "test helpers fail by panicking")]
+
+mod common;
+
+use std::fs;
+use std::path::Path;
+
+use common::{Expect, Harness};
+use gitd_proto::form::{self, Form};
+use testkit::Fixture;
+
+use Expect::{Fallback, Native};
+
+fn git(h: &Harness, args: &[&str]) {
+    let output = h.git(args);
+    assert!(output.status.success(), "git {args:?}: {output:?}");
+}
+
+fn forms(h: &Harness, objects: Expect, graph: bool) {
+    for (form, args) in form::examples() {
+        let route = match form {
+            Form::ConfigGet(_)
+            | Form::RevParseHead
+            | Form::DiffNameStatus
+            | Form::SubmoduleStatus => Native,
+            Form::Log(log) if log.hash_only() && graph => Native,
+            Form::Log(_) | Form::ForEachRef(_) | Form::Status(_) => objects,
+        };
+        h.assert(args, route);
+    }
+    h.assert(
+        &["log", "-2", "--format=%H %P"],
+        if graph { Native } else { objects },
+    );
+}
+
+fn corruptions(h: &mut Harness, path: &Path, midx: bool) {
+    let original = fs::read(path).unwrap();
+    let saved = path.with_extension("saved");
+    // Git writes these files read-only, including on Windows.
+    fs::rename(path, &saved).unwrap();
+    let patched = |offset, bytes: &[u8]| {
+        let mut contents = original.clone();
+        contents[offset..offset + bytes.len()].copy_from_slice(bytes);
+        contents
+    };
+    let fanout = if midx {
+        let entry = original[12..]
+            .as_chunks::<12>()
+            .0
+            .iter()
+            .find(|entry| &entry[..4] == b"OIDF")
+            .unwrap();
+        usize::try_from(u64::from_be_bytes(entry[4..].try_into().unwrap())).unwrap()
+    } else {
+        8
+    };
+    for (name, bytes) in [
+        ("empty", vec![]),
+        ("short header", original[..4].to_vec()),
+        ("truncated", original[..original.len() - 1].to_vec()),
+        ("signature", patched(0, b"XXXX")),
+        (
+            "version",
+            if midx {
+                patched(4, &[3])
+            } else {
+                patched(4, &3_u32.to_be_bytes())
+            },
+        ),
+        ("fanout", patched(fanout, &u32::MAX.to_be_bytes())),
+    ] {
+        fs::write(path, bytes).unwrap();
+        h.name = format!("{} {name}", path.display());
+        let result = h.git(&["log", "-1", "--format=%B"]);
+        assert!(!result.stderr.is_empty(), "{}", h.name);
+        forms(h, Fallback, true);
+    }
+    h.name = format!(
+        "{} trailer checksum is not verified at open",
+        path.display()
+    );
+    fs::write(
+        path,
+        patched(original.len() - 1, &[original[original.len() - 1] ^ 1]),
+    )
+    .unwrap();
+    forms(h, Native, true);
+    fs::remove_file(path).unwrap();
+    fs::create_dir(path).unwrap();
+    h.name = format!("{} is a directory", path.display());
+    forms(h, Fallback, true);
+    fs::remove_dir(path).unwrap();
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        fs::write(path, original).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o000)).unwrap();
+        if fs::File::open(path).is_err() {
+            h.name = format!("{} is unreadable", path.display());
+            forms(h, Fallback, true);
+        }
+        fs::remove_file(path).unwrap();
+    }
+    fs::rename(saved, path).unwrap();
+}
+
+#[test]
+fn pack_indexes_match_git_at_load_time() {
+    let mut h = Harness::new(Fixture::AheadBehind);
+    git(&h, &["gc"]);
+    let pack_dir = h.repo.path().join(".git/objects/pack");
+    let idx = fs::read_dir(&pack_dir)
+        .unwrap()
+        .find_map(|entry| {
+            let path = entry.unwrap().path();
+            path.extension()
+                .is_some_and(|ext| ext == "idx")
+                .then_some(path)
+        })
+        .unwrap();
+    h.name = "after gc without MIDX".into();
+    forms(&h, Native, true);
+    corruptions(&mut h, &idx, false);
+
+    git(&h, &["multi-pack-index", "write"]);
+    let midx = pack_dir.join("multi-pack-index");
+    h.name = "single pack with MIDX".into();
+    forms(&h, Native, true);
+    corruptions(&mut h, &midx, true);
+
+    let pack = idx.with_extension("pack");
+    let saved = idx.with_extension("saved");
+    fs::rename(&pack, &saved).unwrap();
+    h.name = "pack missing from MIDX".into();
+    forms(&h, Fallback, true);
+    fs::rename(saved, pack).unwrap();
+
+    git(&h, &["config", "core.commitGraph", "false"]);
+    fs::rename(&midx, midx.with_extension("saved")).unwrap();
+    fs::write(&midx, b"bad").unwrap();
+    h.name = "corrupt MIDX without a usable commit graph".into();
+    forms(&h, Fallback, false);
+    git(&h, &["config", "core.multiPackIndex", "false"]);
+    h.name = "corrupt MIDX with core.multiPackIndex=false".into();
+    forms(&h, Native, false);
+    fs::remove_file(midx).unwrap();
+    git(&h, &["config", "core.multiPackIndex", "true"]);
+    git(&h, &["commit", "-qm", "loose commit", "--allow-empty"]);
+    git(&h, &["repack", "-d", "--write-midx"]);
+    assert!(
+        fs::read_dir(&pack_dir)
+            .unwrap()
+            .filter(|entry| entry
+                .as_ref()
+                .unwrap()
+                .path()
+                .extension()
+                .is_some_and(|ext| ext == "idx"))
+            .count()
+            >= 2
+    );
+    h.name = "multiple packs after repack -d --write-midx".into();
+    forms(&h, Native, false);
+    let midx = pack_dir.join("multi-pack-index");
+    fs::rename(&midx, midx.with_extension("repacked")).unwrap();
+    h.name = "multiple packs without MIDX".into();
+    forms(&h, Native, false);
+}
+
+#[test]
+fn diff_reads_pack_indexes_when_attributes_come_from_the_index() {
+    let h = Harness::new(Fixture::Clean);
+    let attrs = h.repo.path().join(".gitattributes");
+    fs::write(&attrs, "tracked.txt text\n").unwrap();
+    git(&h, &["add", ".gitattributes"]);
+    git(&h, &["commit", "-qm", "attributes"]);
+    git(&h, &["gc"]);
+    fs::remove_file(attrs).unwrap();
+    fs::write(h.repo.path().join("tracked.txt"), "different\n").unwrap();
+    let argv = &["diff", "--name-status", "-z", "--diff-filter=ADMR", "--"];
+    h.assert(argv, Native);
+    fs::write(
+        h.repo.path().join(".git/objects/pack/multi-pack-index"),
+        b"bad",
+    )
+    .unwrap();
+    h.assert(argv, Fallback);
+}

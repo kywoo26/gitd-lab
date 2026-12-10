@@ -85,7 +85,10 @@ pub(super) fn attribute_files_quiet(
             Found::Nothing => match index.entry_by_path(name.as_bstr()) {
                 None => continue,
                 Some(entry) if entry.mode == Mode::SYMLINK => return None,
-                Some(entry) => repo.find_object(entry.id).ok()?.detach().data,
+                Some(entry) => {
+                    super::super::pack_index::check(repo)?;
+                    repo.find_object(entry.id).ok()?.detach().data
+                }
             },
         };
         // Only the top of the work tree may define macros.

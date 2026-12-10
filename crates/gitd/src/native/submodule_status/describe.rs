@@ -13,6 +13,7 @@ pub(super) fn label(repo: &Repository, id: ObjectId) -> Option<String> {
     {
         return None;
     }
+    super::super::pack_index::check(repo)?;
     let commit = repo.find_commit(id).ok()?;
     commit.decode().ok()?;
     let refs = repo.references().ok()?;
