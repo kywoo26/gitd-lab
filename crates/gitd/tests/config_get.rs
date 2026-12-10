@@ -225,7 +225,8 @@ impl Worker {
         std::fs::write(self.path(Place::Local), &self.base).unwrap();
         let mut local = self.base.clone();
         local.extend_from_slice(b"[include]\n\tpath = inc.cfg\n");
-        let gitdir = self.repo.join(".git").to_str().unwrap().replace('\\', "/");
+        // `gitdir:<dir>/` holds for every git dir under `<dir>`.
+        let gitdir = self.repo.to_str().unwrap().replace('\\', "/");
         let conditional = format!("[includeIf \"gitdir:{gitdir}/\"]\n\tpath = conditional.cfg\n");
         for &(place, text) in texts {
             let path = self.path(place);
@@ -507,12 +508,7 @@ fn include_sections_in_any_case() {
     let mut worker = Worker::new(&[]);
     let target = worker.path(Place::Include2);
     let target = target.to_str().unwrap().replace('\\', "/");
-    let gitdir = worker
-        .repo
-        .join(".git")
-        .to_str()
-        .unwrap()
-        .replace('\\', "/");
+    let gitdir = worker.repo.to_str().unwrap().replace('\\', "/");
     let conditional = format!("\"gitdir:{gitdir}/\"");
     let headers = [
         ("include".to_owned(), true),
@@ -541,6 +537,84 @@ fn include_sections_in_any_case() {
 }
 
 /// One file reached from two places: git reads it each time, gix once.
+/// Files git does not open may be anything: an include target that is
+/// missing (a `~/.gitconfig-work` meant for another machine), the target of
+/// an `includeIf` whose condition does not hold, and `config.worktree`
+/// without `extensions.worktreeConfig`. Each must be answered.
+#[test]
+fn files_git_does_not_open() {
+    let mut worker = Worker::new(&[]);
+    let home = worker.dir.path().join("home");
+    let gitdir = worker.repo.to_str().unwrap().replace('\\', "/");
+    let cases = [
+        ("[include]\n\tpath = ~/.gitconfig-work\n", None),
+        ("[include]\n\tpath = missing.cfg\n", None),
+        (
+            "[includeIf \"gitdir:~/work/\"]\n\tpath = ~/work.cfg\n",
+            None,
+        ),
+        (
+            "[includeIf \"gitdir:~/work/\"]\n\tpath = ~/work.cfg\n",
+            Some("work.cfg"),
+        ),
+        (
+            "[includeIf \"onbranch:other\"]\n\tpath = ~/work.cfg\n",
+            Some("work.cfg"),
+        ),
+        (
+            &*format!("[includeIf \"gitdir:{gitdir}/\"]\n\tpath = ~/missing.cfg\n"),
+            None,
+        ),
+    ];
+    for (include, directory) in cases {
+        let text = format!("[o]\n\tk = global\n{include}");
+        worker.write(&[(Place::Global, text.as_bytes())]);
+        if let Some(name) = directory {
+            std::fs::create_dir_all(home.join(name)).unwrap();
+        }
+        let what = format!("{include:?} directory {directory:?}");
+        assert!(worker.compare(&what, "o.k"), "{what}: fell back");
+        if let Some(name) = directory {
+            std::fs::remove_dir(home.join(name)).unwrap();
+        }
+    }
+    // The same `includeIf` once it holds: git reads a directory as empty,
+    // and dies on a loop of symbolic links.
+    let text =
+        format!("[o]\n\tk = global\n[includeIf \"gitdir:{gitdir}/\"]\n\tpath = ~/work.cfg\n");
+    worker.write(&[(Place::Global, text.as_bytes())]);
+    std::fs::create_dir_all(home.join("work.cfg")).unwrap();
+    worker.compare("includeIf that holds, of a directory", "o.k");
+    std::fs::remove_dir(home.join("work.cfg")).unwrap();
+    #[cfg(unix)]
+    for (condition, holds) in [
+        ("gitdir:~/work/", false),
+        (&*format!("gitdir:{gitdir}/"), true),
+    ] {
+        let text = format!("[o]\n\tk = global\n[includeIf \"{condition}\"]\n\tpath = ~/loop.cfg\n");
+        worker.write(&[(Place::Global, text.as_bytes())]);
+        std::os::unix::fs::symlink("loop.cfg", home.join("loop.cfg")).unwrap();
+        let native = worker.compare(&format!("includeIf {condition} of a loop"), "o.k");
+        assert!(
+            native != holds,
+            "includeIf {condition} of a loop: native {native}"
+        );
+        std::fs::remove_file(home.join("loop.cfg")).unwrap();
+    }
+    // `config.worktree` a directory, read only with the extension on.
+    for on in ["false", "true"] {
+        worker.write(&[(Place::Global, b"[o]\n\tk = global\n")]);
+        let local = String::from_utf8(worker.base.clone()).unwrap();
+        let local = local.replace("worktreeConfig = true", &format!("worktreeConfig = {on}"));
+        std::fs::write(worker.path(Place::Local), local).unwrap();
+        std::fs::create_dir_all(worker.path(Place::Worktree)).unwrap();
+        let native = worker.compare(&format!("config.worktree directory, extension {on}"), "o.k");
+        assert!(native || on == "true", "extension {on}: fell back");
+        std::fs::remove_dir(worker.path(Place::Worktree)).unwrap();
+    }
+    assert!(worker.wrong.is_empty(), "{:#?}", worker.wrong);
+}
+
 #[test]
 fn one_file_in_two_places() {
     let texts: &[(Place, &[u8])] = &[
