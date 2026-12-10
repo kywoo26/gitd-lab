@@ -54,3 +54,11 @@ Linux `AF_UNIX` `SOCK_SEQPACKET`에서 패킷 하나가 메시지 하나다. 정
 응답은 `seq:u32, status:u8, hit:u8, queue_wait_us:u32, service_us:u32`다. 상태는 정상 0, 신원 불일치 1, 에이전트 오류 2이며 적중은 0 또는 1이다. 시간은 `u32::MAX`에서 포화한다. `PROC_START` 응답에는 이어서 `write_scan:u8`(on_close=0, on_next_open=1, off=2), `stat_us:u64, rename_us:u64`가 온다.
 
 `BYE`와 `on_next_open`·`off`의 `CLOSE_WRITTEN`에는 응답이 없다. 동기 요청은 같은 연결에서 응답을 기다린 뒤 다음 동기 요청을 보낸다. `OPEN`과 동기 `CLOSE_WRITTEN`은 응답까지 fd를 열어 둔다. 에이전트는 `/proc/<pid>/fd/<fd>`를 열어 검사하며 `PROC_START`와 `IMAGE`는 경로를 사용한다. `BUMP_GENERATION`은 앞서 받은 작업을 마치고 캐시 세대를 바꾼다. `FLUSH`는 앞서 받은 작업을 마치고 기록과 요약을 저장한 뒤 응답하고 종료한다.
+
+### 에이전트 실행
+
+```bash
+env -u LD_PRELOAD -u LD_AUDIT cargo run -p spawn-tax-agent -- <socket> <profile.toml> <log.jsonl>
+```
+
+하네스가 만든 임시 디렉터리 안에 socket을 두고, 연결 전에 stdout의 `ready <socket>` 줄을 기다린다. 에이전트는 같은 유효 UID의 연결을 받는다. `FLUSH`를 보내면 로그를 저장하고 socket 경로를 지운다. 검사 비용 0의 예는 [P0′ 프로파일](../spawn-tax-agent/profiles/p0-prime.toml)에 있다. `scan_mbps=0`이면 내용 읽기·해시를 끈다. 양수일 때 `scan_max_bytes=0`은 읽기 크기에 상한을 두지 않는다.
