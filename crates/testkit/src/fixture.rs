@@ -36,6 +36,8 @@ pub enum Fixture {
     Replaced,
     /// Every ref lives in `packed-refs` only.
     PackedRefs,
+    /// The packed records and header end with CRLF.
+    PackedRefsCrlf,
     /// `path()` is a linked worktree on a branch of its own.
     LinkedWorktree,
 }
@@ -136,10 +138,16 @@ impl Repo {
                 self.commit("second")?;
                 self.ok(&["replace", "--graft", "HEAD"])
             }
-            Fixture::PackedRefs => {
+            Fixture::PackedRefs | Fixture::PackedRefsCrlf => {
                 self.ok(&["tag", "-a", "-m", "tag", "v1"])?;
                 self.commit("second")?;
-                self.ok(&["pack-refs", "--all"])
+                self.ok(&["pack-refs", "--all"])?;
+                if matches!(fixture, Fixture::PackedRefsCrlf) {
+                    let packed = self.path.join(".git/packed-refs");
+                    let contents = fs::read_to_string(&packed)?;
+                    fs::write(packed, contents.replace('\n', "\r\n"))?;
+                }
+                Ok(())
             }
             Fixture::LinkedWorktree => {
                 self.ok(&["worktree", "add", "-q", "-b", "linked", "../linked"])?;

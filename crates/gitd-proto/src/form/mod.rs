@@ -48,14 +48,25 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
         max_count: 1,
         ending: Ending::Terminator,
     };
-    let (refs, args) = for_each_ref::example();
-    let (objects, object_args) = for_each_ref::objects_example();
-    vec![
-        (Form::RevParseHead, &["rev-parse", "HEAD"]),
-        (Form::Log(log), &["log", "-n", "1", "--format=%H"]),
-        (Form::ForEachRef(refs), args),
-        (Form::ForEachRef(objects), object_args),
+    let (refs, tracking) = for_each_ref::example();
+    let (objects, object_query) = for_each_ref::objects_example();
+    [
+        Form::RevParseHead,
+        Form::Log(log),
+        Form::ForEachRef(refs),
+        Form::ForEachRef(objects),
     ]
+    .into_iter()
+    .map(|form| {
+        let argv: &'static [&'static str] = match &form {
+            Form::RevParseHead => &["rev-parse", "HEAD"],
+            Form::Log(_) => &["log", "-n", "1", "--format=%H"],
+            Form::ForEachRef(refs) if refs.atoms.contains(&Atom::PeeledObjectName) => object_query,
+            Form::ForEachRef(_) => tracking,
+        };
+        (form, argv)
+    })
+    .collect()
 }
 
 #[cfg(test)]

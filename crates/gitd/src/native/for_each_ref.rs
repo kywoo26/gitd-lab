@@ -11,6 +11,7 @@ use gix::{
     refs::TargetRef,
 };
 
+mod history;
 mod objects;
 mod upstream;
 
@@ -71,13 +72,14 @@ pub(super) fn answer(form: &ForEachRef, repo: &Repository) -> Option<Vec<u8>> {
     } else {
         BTreeMap::new()
     };
+    let history = history::History::new(repo);
     let mut out = Vec::new();
     for (&name, &(id, peeled_hint)) in &direct {
         if !form.patterns.is_empty() && !form.patterns.iter().any(|p| matches(p, name)) {
             continue;
         }
         let [short, track, remote, merge] = if tracking {
-            upstream::fields(repo, &ids, name, id)?
+            upstream::fields(repo, &history, &ids, name, id)?
         } else {
             Default::default()
         };

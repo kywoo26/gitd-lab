@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use gix::{ObjectId, Repository, bstr::ByteSlice};
 
-use super::valid_name;
+use super::{history::History, valid_name};
 
 pub(super) fn check_remotes(repo: &Repository) -> Option<()> {
     let config = repo.config_snapshot();
@@ -14,6 +14,7 @@ pub(super) fn check_remotes(repo: &Repository) -> Option<()> {
     {
         return None;
     }
+    let mut remote_commands = HashSet::new();
     for section in config.plumbing().sections() {
         let header = section.header();
         let Some(name) = header.subsection_name() else {
@@ -26,8 +27,23 @@ pub(super) fn check_remotes(repo: &Repository) -> Option<()> {
             return None;
         }
         if kind == "remote" {
-            for fetch in section.body().values("fetch") {
-                fetch_mapping(fetch.to_str().ok()?)?;
+            for (key, operation) in [
+                ("fetch", gix::refspec::parse::Operation::Fetch),
+                ("push", gix::refspec::parse::Operation::Push),
+            ] {
+                for spec in section.body().values(key) {
+                    if spec == "+" {
+                        return None;
+                    }
+                    gix::refspec::parse(spec.as_bstr(), operation).ok()?;
+                }
+            }
+            for key in ["receivepack", "uploadpack"] {
+                for _ in section.body().values(key) {
+                    remote_commands
+                        .insert((name.to_owned(), key))
+                        .then_some(())?;
+                }
             }
         }
     }
@@ -50,6 +66,7 @@ fn fetch_mapping(spec: &str) -> Option<(&str, &str)> {
 
 pub(super) fn fields(
     repo: &Repository,
+    history: &History<'_>,
     ids: &BTreeMap<&str, ObjectId>,
     name: &str,
     id: ObjectId,
@@ -125,7 +142,7 @@ pub(super) fn fields(
             }
         }
     }
-    let track = track(repo, id, theirs)?;
+    let track = track(history, id, theirs)?;
     Some([short, track, remote.to_owned(), merge.to_owned()])
 }
 
@@ -159,56 +176,14 @@ fn shorten(repo: &Repository, ids: &BTreeMap<&str, ObjectId>, dest: &str) -> Opt
     Some(short.to_owned())
 }
 
-fn track(repo: &Repository, ours: ObjectId, theirs: Option<ObjectId>) -> Option<String> {
-    if let Some(theirs) = theirs {
-        // Git can diagnose an unreadable graph while looking up either tip.
-        if repo
-            .config_snapshot()
-            .boolean("core.commitGraph")
-            .unwrap_or(true)
-            && ["objects/info/commit-graph", "objects/info/commit-graphs"]
-                .iter()
-                .any(|path| repo.common_dir().join(path).exists())
-        {
-            return None;
-        }
-        let ours_commit = repo.find_commit(ours).ok()?;
-        let theirs_commit = repo.find_commit(theirs).ok()?;
-        ours_commit.decode().ok()?;
-        theirs_commit.decode().ok()?;
-        if ours == theirs {
-            return Some(String::new());
-        }
-    }
+fn track(history: &History<'_>, ours: ObjectId, theirs: Option<ObjectId>) -> Option<String> {
     let Some(theirs) = theirs else {
         return Some("[gone]".into());
     };
-    let (ours, theirs) = (ancestors(repo, ours)?, ancestors(repo, theirs)?);
-    Some(
-        match (
-            ours.difference(&theirs).count(),
-            theirs.difference(&ours).count(),
-        ) {
-            (0, 0) => String::new(),
-            (a, 0) => format!("[ahead {a}]"),
-            (0, b) => format!("[behind {b}]"),
-            (a, b) => format!("[ahead {a}, behind {b}]"),
-        },
-    )
-}
-
-// Bound the work of walking object history and leave large histories to Git.
-fn ancestors(repo: &Repository, tip: ObjectId) -> Option<HashSet<ObjectId>> {
-    let mut seen = HashSet::new();
-    let mut work = vec![tip];
-    while let Some(id) = work.pop() {
-        if seen.insert(id) {
-            if seen.len() > 4096 {
-                return None;
-            }
-            let commit = repo.find_commit(id).ok()?;
-            work.extend(commit.decode().ok()?.parents());
-        }
-    }
-    Some(seen)
+    Some(match history.counts(ours, theirs)? {
+        (0, 0) => String::new(),
+        (a, 0) => format!("[ahead {a}]"),
+        (0, b) => format!("[behind {b}]"),
+        (a, b) => format!("[ahead {a}, behind {b}]"),
+    })
 }
