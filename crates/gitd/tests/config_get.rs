@@ -419,10 +419,6 @@ enum Broken {
 }
 
 impl Worker {
-    fn root(&self) -> &Path {
-        self.dir.path()
-    }
-
     /// Makes the file of `place` one of the `Broken` kinds. `false` if the
     /// platform cannot make it.
     fn break_file(&self, place: Place, kind: Broken) -> bool {
@@ -437,9 +433,9 @@ impl Worker {
             Broken::Loop | Broken::Dangling | Broken::Link => {
                 let target = match kind {
                     Broken::Loop => path.clone(),
-                    Broken::Dangling => self.root().join("nowhere"),
+                    Broken::Dangling => self.dir.path().join("nowhere"),
                     _ => {
-                        let good = self.root().join("good.cfg");
+                        let good = self.dir.path().join("good.cfg");
                         std::fs::write(&good, "[o]\n\tk = linked\n").unwrap();
                         good
                     }
