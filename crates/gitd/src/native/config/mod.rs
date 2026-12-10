@@ -266,6 +266,7 @@ mod tests {
                 Form::SubmoduleStatus
                     | Form::Status(_)
                     | Form::DiffNameStatus
+                    | Form::DiffNames(_)
                     | Form::LsFilesStage(_)
             );
             assert_eq!(keys(&form).iter().any(extra), reads, "{form:?}");

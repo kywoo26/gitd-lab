@@ -11,11 +11,11 @@
 //! module takes that half from here (`unstaged`, `worktree_supported`).
 
 mod branch;
-mod collect;
+pub(super) mod collect;
 mod distance;
 mod lines;
 mod rules;
-mod staged;
+pub(super) mod staged;
 mod submodule;
 mod untracked;
 mod v1;
@@ -193,7 +193,7 @@ pub(super) fn worktree_supported(config: &gix::config::Snapshot<'_>) -> bool {
 /// none (`parse.c`, `git_parse_maybe_bool`): the words in any case,
 /// nothing for false, or a number, of which only plain digits are read
 /// here. `None` for anything else.
-fn refreshes(request: &Request) -> Option<bool> {
+pub(super) fn refreshes(request: &Request) -> Option<bool> {
     if request.argv.iter().any(|arg| arg == "--no-optional-locks") {
         return Some(false);
     }

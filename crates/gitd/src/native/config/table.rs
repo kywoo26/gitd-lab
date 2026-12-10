@@ -602,7 +602,7 @@ pub(super) fn rules(form: &Form) -> impl Iterator<Item = &'static Rule> {
     // the remotes; its diff settings are those of `diff`.
     // `diff` reads the first two as well.
     let status = matches!(form, Form::Status(_));
-    let diff = matches!(form, Form::DiffNameStatus);
+    let diff = matches!(form, Form::DiffNameStatus | Form::DiffNames(_));
     let submodule = status || diff || matches!(form, Form::SubmoduleStatus);
     // The forms that read the index with threads check `[index]`.
     let index = submodule || matches!(form, Form::LsFilesStage(_));

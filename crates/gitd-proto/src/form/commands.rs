@@ -30,6 +30,7 @@ macro_rules! gitd_commands {
                 LsFilesStage(files: LsFiles) => ls_files::answer(files, repo, cwd);
             diff "diff" => diff::parse(args);
                 DiffNameStatus => diff::answer(repo, request);
+                | DiffNames(names: DiffNames) => diff::names(names, repo, cwd, request);
             config_get "config" => config_get::parse(args).map(Form::ConfigGet);
                 ConfigGet(key: ConfigGet) => config_get::answer(key, repo);
             submodule_status "submodule" => submodule_status::parse(args);

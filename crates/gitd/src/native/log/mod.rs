@@ -17,7 +17,6 @@
 mod commit;
 mod decorations;
 mod mailmap;
-mod start;
 mod walk;
 
 // `status` counts ahead and behind over the same reading of a commit.
@@ -44,7 +43,7 @@ pub(super) fn answer(log: &Log, repo: &gix::Repository) -> Option<Vec<u8>> {
     if replaced || repo.is_shallow().ok()? || grafts.exists() || set(repo, "log.showSignature") {
         return None;
     }
-    let start = start::resolve(repo, log.reference.as_deref())?;
+    let start = super::local_ref::resolve(repo, log.reference.as_deref())?;
     let graph = super::commit_graph::load(repo).ok()?;
     let packs = OnceCell::new();
     let check_packs = || *packs.get_or_init(|| super::pack_index::check(repo));

@@ -22,7 +22,7 @@ use super::submodule::{Dirty, Look};
 use super::worktree::{Compare, compared};
 
 /// A blob as a tree or the index records it.
-pub(super) type Side = Option<(Mode, gix::ObjectId)>;
+pub(in crate::native) type Side = Option<(Mode, gix::ObjectId)>;
 
 /// The work tree's side of a path that is in the index.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,9 +38,9 @@ pub(super) enum Worktree {
 /// A path that differs between HEAD and the index, or between the index
 /// and the work tree.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Entry {
-    pub(super) head: Side,
-    pub(super) index: Side,
+pub(in crate::native) struct Entry {
+    pub(in crate::native) head: Side,
+    pub(in crate::native) index: Side,
     pub(super) worktree: Worktree,
 }
 
@@ -81,7 +81,7 @@ pub(super) fn changes(
 ) -> Option<Changes> {
     let index = plain_index(repo)?;
     super::rules::standard_excludes_quiet(repo)?;
-    let mut tracked = super::staged::staged(repo, &head_tree, &index, copies)?;
+    let mut tracked = super::staged::staged(repo, &head_tree, &index, Some(copies))?;
     let seen = compared(repo, &index, untracked, Compare::SizeFirst, look)?;
     for (path, mode, id, state) in seen.changed {
         let same = Some((mode, id));
@@ -116,12 +116,20 @@ pub(in crate::native) fn unstaged(
     refresh: Option<bool>,
 ) -> Option<Vec<(BString, u8)>> {
     let index = plain_index(repo)?;
+    unstaged_index(repo, &index, refresh)
+}
+
+pub(in crate::native) fn unstaged_index(
+    repo: &gix::Repository,
+    index: &gix::index::State,
+    refresh: Option<bool>,
+) -> Option<Vec<(BString, u8)>> {
     let look = Look {
         untracked: false,
         ignore_dirty: false,
         refresh,
     };
-    let seen = compared(repo, &index, Untracked::No, Compare::Content, look)?;
+    let seen = compared(repo, index, Untracked::No, Compare::Content, look)?;
     // git opens the object database, and with it the pack indexes, in two
     // cases. diff_filespec_check_stat_unmatch reads the indexed size even
     // for name-status, when both sides exist and the mode is the same; it
@@ -154,7 +162,7 @@ pub(in crate::native) fn unstaged(
 
 /// `T` when the path is of another type, of file, link and submodule; `M`
 /// otherwise.
-pub(super) fn change(from: Mode, to: Mode) -> u8 {
+pub(in crate::native) fn change(from: Mode, to: Mode) -> u8 {
     let kind = |mode: Mode| {
         [Mode::SYMLINK, Mode::COMMIT]
             .iter()
@@ -167,6 +175,10 @@ pub(super) fn change(from: Mode, to: Mode) -> u8 {
 /// intent-to-add, skip-worktree, assume-unchanged or of an unknown kind.
 fn plain_index(repo: &gix::Repository) -> Option<gix::worktree::Index> {
     let index = repo.index_or_empty().ok()?;
+    plain(&index).then_some(index)
+}
+
+pub(in crate::native) fn plain(index: &gix::index::State) -> bool {
     let refused = Flags::ASSUME_VALID | Flags::SKIP_WORKTREE | Flags::INTENT_TO_ADD;
     let plain = index.entries().iter().all(|entry| {
         let known = matches!(
@@ -175,5 +187,5 @@ fn plain_index(repo: &gix::Repository) -> Option<gix::worktree::Index> {
         );
         known && entry.stage_raw() == 0 && !entry.flags.intersects(refused)
     });
-    (!index.is_sparse() && plain).then_some(index)
+    !index.is_sparse() && plain
 }

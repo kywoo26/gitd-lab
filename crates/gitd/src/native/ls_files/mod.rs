@@ -13,7 +13,7 @@
 mod cache_tree;
 mod ewah;
 mod extensions;
-mod index;
+pub(super) mod index;
 mod untracked;
 
 use std::path::Path;
