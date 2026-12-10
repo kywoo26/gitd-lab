@@ -95,6 +95,7 @@ pub(crate) fn table(
         "packs",
         "commit_graph",
         "git_settings",
+        "fsmonitor_disabled_for_reads",
     ] {
         writeln!(out_table, "| {key} | `{}` |", metadata[key])?;
     }
