@@ -136,3 +136,32 @@ fn seeded_object_fragments_match_git() {
         h.assert(&args, if missing { Fallback } else { Native });
     }
 }
+
+#[test]
+fn show_preserves_shallow_and_graft_diagnostics() {
+    for (file, valid, code, diagnostic) in [
+        ("shallow", false, 128, "fatal: bad shallow line: bad"),
+        ("info/grafts", true, 0, "info/grafts is deprecated"),
+        ("info/grafts", false, 0, "error: bad graft data: bad"),
+    ] {
+        let h = Harness::new(Fixture::Clean);
+        let contents = if valid {
+            git(&h, &["rev-parse", "HEAD"])
+        } else {
+            "bad".to_owned()
+        };
+        std::fs::write(h.cwd.join(".git").join(file), contents + "\n").unwrap();
+        for args in [
+            &["show", "HEAD:tracked.txt"][..],
+            &["show", "--textconv", "HEAD:tracked.txt"],
+        ] {
+            let oracle = h.git(args);
+            assert_eq!(oracle.status.code(), Some(code), "{file}: {oracle:?}");
+            assert!(
+                String::from_utf8_lossy(&oracle.stderr).contains(diagnostic),
+                "{file}: {oracle:?}"
+            );
+            h.assert_route(args, Fallback, Some(oracle));
+        }
+    }
+}
