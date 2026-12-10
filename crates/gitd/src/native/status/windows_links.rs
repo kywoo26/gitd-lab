@@ -31,8 +31,8 @@ pub(super) fn checked<'a>(
             continue;
         }
         let relative = gix::path::from_bstr(path).ok()?;
-        let path = paths.verified_path(&*relative).ok().or_else(|| { use std::io::Write as _; let _ = writeln!(std::io::stderr().lock(), "diag {}:{} {:?}", file!(), line!(), (relative,symlinks)); None })?;
-        let now = link_stat(path, symlinks).or_else(|| { use std::io::Write as _; let _ = writeln!(std::io::stderr().lock(), "diag {}:{} {:?}", file!(), line!(), (relative,symlinks)); None })?;
+        let path = paths.verified_path(&*relative).ok().or_else(|| { use std::io::Write as _; let _ = writeln!(std::io::stderr().lock(), "diag {}:{} {:?}", file!(), line!(), (&relative,symlinks)); None })?;
+        let now = link_stat(path, symlinks).or_else(|| { use std::io::Write as _; let _ = writeln!(std::io::stderr().lock(), "diag {}:{} {:?}", file!(), line!(), (&relative,symlinks)); None })?;
         if !now.matches(&entry.stat, stat_options) || now.is_racy(index.timestamp(), stat_options) {
             use std::io::Write as _;
             let _ = writeln!(std::io::stderr().lock(),"diag link {:?} stat {:?} expected {:?} racy {}", path, now, entry.stat, now.is_racy(index.timestamp(), stat_options));

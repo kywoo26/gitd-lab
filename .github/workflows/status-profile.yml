@@ -21,3 +21,5 @@ jobs:
           export GIT_OPTIONAL_LOCKS=0
           ../../target/release/examples/status-profile.exe 1 status --porcelain=v2 -b || true
           ../../target/release/examples/status-profile.exe 1 diff --name-status -z --diff-filter=ADMR -- || true
+          git submodule foreach 'git update-index --refresh --force-write-index'
+          ../../target/release/examples/status-profile.exe 1 status --porcelain=v2 -b || true
