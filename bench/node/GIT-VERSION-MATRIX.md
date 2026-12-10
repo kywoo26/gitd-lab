@@ -20,7 +20,8 @@ SHA-256을 고정한 2.44.0과 2.56.0을 작업별 `.scratch`에 준비한다. W
 [#112 fixture와 호출열](APP-BASELINE.md)에서 Git과 stdio helper의 stdout·stderr
 바이트와 종료 코드를 비교한다. 호출마다 route를 남기며, 바이트·종료 코드 불일치나
 IPC 우회가 있으면 해당 셀이 실패한다. 엔진 시험은 기존 생성식과 fixture에서
-기대 route 및 출력을 확인한다. Git이 reftable 초기화를 지원하지 않는다고 명시적으로
+기대 route 및 출력을 확인한다. 엔진 fixture는 빈 시스템 설정 파일을 써서
+MinGit에 번들된 호스트 Git 설정의 include를 배제한다. Git이 reftable 초기화를 지원하지 않는다고 명시적으로
 거부한 경우 해당 fixture를 건너뛴다. 지원되는 Git에서는 fixture를 실행해 fallback을
 확인한다.
 
