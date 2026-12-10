@@ -26,6 +26,18 @@ pub enum Fixture {
     SubmoduleModified,
     SparseIndex,
     Reftable,
+    /// Merges, with commit dates out of order and some equal.
+    Merges,
+    /// `refs/tags/HEAD` exists, so git warns that `HEAD` is ambiguous.
+    AmbiguousHead,
+    /// The tip is listed in `.git/shallow`.
+    Shallow,
+    /// `git replace --graft` cuts the tip off from its parent.
+    Replaced,
+    /// Every ref lives in `packed-refs` only.
+    PackedRefs,
+    /// `path()` is a linked worktree on a branch of its own.
+    LinkedWorktree,
 }
 
 impl Fixture {
@@ -60,9 +72,12 @@ impl Repo {
         let path = temp.path().join("repo");
         fs::create_dir(&path)?;
         let git = Git::new(&temp.path().join("gitconfig"))?;
-        let repo = Self { git, path, temp };
+        let mut repo = Self { git, path, temp };
         repo.setup(fixture)
             .map_err(|error| io::Error::new(error.kind(), format!("{fixture:?}: {error}")))?;
+        if matches!(fixture, Fixture::LinkedWorktree) {
+            repo.path = repo.temp.path().join("linked");
+        }
         Ok(repo)
     }
 
@@ -110,6 +125,28 @@ impl Repo {
 
         match fixture {
             Fixture::Clean | Fixture::Unborn | Fixture::Reftable => Ok(()),
+            Fixture::Merges => self.merges(),
+            Fixture::AmbiguousHead => self.ok(&["update-ref", "refs/tags/HEAD", "HEAD"]),
+            Fixture::Shallow => {
+                self.commit("second")?;
+                let head = self.output(&["rev-parse", "HEAD"])?;
+                fs::write(self.path.join(".git/shallow"), head + "\n")
+            }
+            Fixture::Replaced => {
+                self.commit("second")?;
+                self.ok(&["replace", "--graft", "HEAD"])
+            }
+            Fixture::PackedRefs => {
+                self.ok(&["tag", "-a", "-m", "tag", "v1"])?;
+                self.commit("second")?;
+                self.ok(&["pack-refs", "--all"])
+            }
+            Fixture::LinkedWorktree => {
+                self.ok(&["worktree", "add", "-q", "-b", "linked", "../linked"])?;
+                let linked = self.temp.path().join("linked");
+                let args = ["commit", "--allow-empty", "--no-gpg-sign", "-m", "linked"];
+                require_success(&args, &self.git.run(&linked, &args)?)
+            }
             Fixture::Modified => fs::write(self.path.join("tracked.txt"), "modified\n"),
             Fixture::Staged => {
                 fs::write(self.path.join("tracked.txt"), "staged\n")?;
@@ -199,6 +236,45 @@ impl Repo {
             fs::write(self.path.join("module/tracked.txt"), "module modified\n")?;
         }
         Ok(())
+    }
+
+    /// History made with `commit-tree`, so that each commit has its own
+    /// date. As `git log` walks it from main: 6 merges 4 and 5, which share
+    /// a date; 3 is older than its parent (clock skew); 7 merges two parents
+    /// of the same date.
+    fn merges(&self) -> io::Result<()> {
+        let one = self.output(&["rev-parse", "HEAD"])?;
+        let commit = |parents: &[&str], date: u32| -> io::Result<String> {
+            let mut args = vec!["commit-tree", "HEAD^{tree}", "-m", "merge test"];
+            for parent in parents {
+                args.extend(["-p", parent]);
+            }
+            let date = format!("{} +0000", 946_684_800 + date);
+            let mut command = self.command("git");
+            let output = command
+                .env("GIT_COMMITTER_DATE", date)
+                .args(&args)
+                .output()?;
+            require_success(&args, &output)?;
+            Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+        };
+        let two = commit(&[&one], 40)?;
+        let three = commit(&[&one], 10)?;
+        let four = commit(&[&two], 50)?;
+        let five = commit(&[&three], 50)?;
+        let six = commit(&[&four, &five], 100)?;
+        let seven = commit(&[&six, &five], 100)?;
+        let eight = commit(&[&seven, &three], 200)?;
+        self.ok(&["update-ref", "refs/heads/main", &eight])
+    }
+
+    /// git's stdout without the trailing newline.
+    fn output(&self, args: &[&str]) -> io::Result<String> {
+        let output = self.git(args)?;
+        require_success(args, &output)?;
+        Ok(String::from_utf8_lossy(&output.stdout)
+            .trim_end()
+            .to_owned())
     }
 
     fn commit(&self, message: &str) -> io::Result<()> {

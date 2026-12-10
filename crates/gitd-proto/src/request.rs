@@ -6,16 +6,21 @@ use std::path::Path;
 use serde_json::{Value, json};
 
 use crate::VERSION;
+use crate::env::Env;
 use crate::line::{self, Line};
 
 /// The longest request line, LF included.
 pub const MAX_REQUEST_BYTES: usize = 1 << 20;
 
-/// One git invocation: the directory to run in and the arguments after `git`.
+/// One git invocation: the directory to run in, the arguments after `git`,
+/// and the part of the caller's environment that can change the result.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Request {
     pub cwd: String,
     pub argv: Vec<String>,
+    /// `None` when the caller did not send it. The daemon then answers
+    /// nothing in-process.
+    pub env: Option<Env>,
 }
 
 /// Why a request line was not accepted.
@@ -30,7 +35,11 @@ pub enum RequestError {
 impl Request {
     /// The request as its wire line, newline included.
     pub fn to_line(&self) -> String {
-        let mut line = json!({"v": VERSION, "cwd": self.cwd, "argv": self.argv}).to_string();
+        let mut line = json!({"v": VERSION, "cwd": self.cwd, "argv": self.argv});
+        if let Some(env) = &self.env {
+            line["env"] = json!(env);
+        }
+        let mut line = line.to_string();
         line.push('\n');
         line
     }
@@ -55,6 +64,18 @@ impl Request {
                 let strings = items.iter().map(|item| item.as_str().map(str::to_owned));
                 strings.collect::<Option<Vec<_>>>()
             });
+        let env = match value.get("env") {
+            None => None,
+            Some(env) => {
+                let env = env.as_object().and_then(|vars| {
+                    let vars = vars.iter().map(|(name, value)| {
+                        value.as_str().map(|value| (name.clone(), value.to_owned()))
+                    });
+                    vars.collect::<Option<Env>>()
+                });
+                Some(env.ok_or_else(|| malformed("env must be an object of strings"))?)
+            }
+        };
         match (cwd, argv) {
             // A relative path would be resolved against the daemon's directory.
             (Some(cwd), Some(_)) if !Path::new(cwd).is_absolute() => {
@@ -63,6 +84,7 @@ impl Request {
             (Some(cwd), Some(argv)) => Ok(Self {
                 cwd: cwd.to_owned(),
                 argv,
+                env,
             }),
             _ => Err(malformed(
                 "cwd must be a string and argv an array of strings",
@@ -106,15 +128,24 @@ mod tests {
         Request {
             cwd: CWD.to_owned(),
             argv: argv.iter().map(|&arg| arg.to_owned()).collect(),
+            env: None,
         }
     }
 
     #[test]
     fn request_survives_the_wire() {
-        let request = request(&["log", "--format=%s\n"]);
+        let mut request = request(&["log", "--format=%s\n"]);
         let line = request.to_line();
         assert_eq!(line.matches('\n').count(), 1, "a request is one line");
-        assert!(line.contains("\"v\":1"), "{line}");
+        assert!(line.contains("\"v\":2"), "{line}");
+        assert!(!line.contains("env"), "{line}");
+        assert_eq!(Request::parse(line.as_bytes()), Ok(request.clone()));
+
+        let env = [("TZ", "UTC\n"), ("LANG", "")];
+        let env = env.map(|(name, value)| (name.to_owned(), value.to_owned()));
+        request.env = Some(Env::from(env));
+        let line = request.to_line();
+        assert_eq!(line.matches('\n').count(), 1, "a request is one line");
         assert_eq!(Request::parse(line.as_bytes()), Ok(request));
     }
 
@@ -122,13 +153,18 @@ mod tests {
     fn other_versions_are_told_apart_from_garbage() {
         let unsupported = Err(RequestError::UnsupportedVersion);
         // Fields of a later version must not matter.
-        assert_eq!(Request::parse(br#"{"v":2,"dir":"/"}"#), unsupported);
+        assert_eq!(Request::parse(br#"{"v":3,"dir":"/"}"#), unsupported);
+        // Version 1 had no `env`; its clients get the refusal and run git.
+        let one = br#"{"v":1,"cwd":"/","argv":["rev-parse","HEAD"]}"#;
+        assert_eq!(Request::parse(one), unsupported);
         assert_eq!(Request::parse(br#"{"cwd":"/","argv":[]}"#), unsupported);
-        let malformed: [&[u8]; 4] = [
+        let malformed: [&[u8]; 6] = [
             b"not json",
             b"[1]",
-            br#"{"v":1,"cwd":"/","argv":[1]}"#,
-            br#"{"v":1,"cwd":"relative/dir","argv":[]}"#,
+            br#"{"v":2,"cwd":"/","argv":[1]}"#,
+            br#"{"v":2,"cwd":"relative/dir","argv":[]}"#,
+            br#"{"v":2,"cwd":"/","argv":[],"env":["TZ"]}"#,
+            br#"{"v":2,"cwd":"/","argv":[],"env":{"TZ":null}}"#,
         ];
         for line in malformed {
             let parsed = Request::parse(line);

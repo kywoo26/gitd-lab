@@ -1,6 +1,7 @@
 // Usage: node bench/node/replay.mjs --repo . --calls bench/node/calls-agent-loop.json
 //   --git /path/to/git [--git /path/to/wrapper] --gitd /path/to/gitd --out .scratch/results
-//   [--sessions 5] [--allow-unverified-pipe]; daemon and helper find git in PATH.
+//   [--sessions 5] [--allow-unverified-pipe]; the daemon, the helper and their fallback
+//   find the first --git through PATH, its directory put first.
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';

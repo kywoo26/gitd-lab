@@ -20,9 +20,12 @@ fn socket_in(dir: &Path, test: &str) -> PathBuf {
     }
 }
 
+/// A daemon that runs git for what it does not answer in-process, so that
+/// these tests can drive the transport with any git output.
 fn gitd(socket: &Path, idle_ms: &str) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_gitd"));
     command
+        .env("GITD_RUN_GIT", "1")
         .env("GITD_SOCKET", socket)
         .env("GITD_IDLE_MS", idle_ms);
     command
@@ -44,6 +47,7 @@ fn request(cwd: &Path, argv: &[&str]) -> Vec<u8> {
     let request = Request {
         cwd: cwd.to_str().unwrap().to_owned(),
         argv: argv.iter().map(|&arg| arg.to_owned()).collect(),
+        env: None,
     };
     request.to_line().into_bytes()
 }
@@ -139,7 +143,7 @@ fn requests_it_cannot_serve_get_only_an_error_frame() {
     let daemon = Daemon::start("refuse", "5000");
     let cases: [(&[u8], &str); 3] = [
         (
-            b"{\"v\":2,\"cwd\":\"/\",\"argv\":[\"--version\"]}\n",
+            b"{\"v\":1,\"cwd\":\"/\",\"argv\":[\"--version\"]}\n",
             "unsupported-version",
         ),
         (

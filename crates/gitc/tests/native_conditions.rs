@@ -1,0 +1,257 @@
+//! Conditions of configuration, environment and directory under which the
+//! daemon must answer as git does or hand the call back. Each case is a
+//! fresh repository with a daemon started in the case's environment. To
+//! cover a condition, add a line.
+
+#![expect(clippy::unwrap_used, reason = "test helpers fail by panicking")]
+
+mod common;
+
+use std::fs;
+
+use common::{Expect, Harness};
+use testkit::Fixture;
+
+use Expect::{Fallback, Native};
+
+struct Case {
+    name: &'static str,
+    fixture: Fixture,
+    /// Variables on top of the fixture's environment.
+    env: &'static [(&'static str, &'static str)],
+    /// Run in the repository before anything else.
+    setup: fn(&Harness),
+    /// Where the calls run, relative to the repository.
+    cwd: &'static str,
+    rev_parse: Expect,
+    log: Expect,
+}
+
+const fn case(name: &'static str, setup: fn(&Harness), expect: Expect) -> Case {
+    Case {
+        name,
+        fixture: Fixture::Clean,
+        env: &[],
+        setup,
+        cwd: "",
+        rev_parse: expect,
+        log: expect,
+    }
+}
+
+fn git(harness: &Harness, args: &[&str]) {
+    let done = harness.repo.git(args).unwrap();
+    assert!(done.status.success(), "git {args:?}: {done:?}");
+}
+
+fn config(harness: &Harness, pairs: &[(&str, &str)]) {
+    for (key, value) in pairs {
+        git(harness, &["config", key, value]);
+    }
+}
+
+fn nothing(_: &Harness) {}
+
+const CASES: &[Case] = &[
+    // Settings people have. Nothing here may cost the in-process answer.
+    case(
+        "common configuration",
+        |h| {
+            config(
+                h,
+                &[
+                    ("core.autocrlf", "true"),
+                    ("core.fscache", "true"),
+                    ("core.longpaths", "true"),
+                    ("core.editor", "code --wait"),
+                    ("core.abbrev", "12"),
+                    ("user.name", "Someone"),
+                    ("user.email", "someone@example.invalid"),
+                    ("pull.rebase", "true"),
+                    ("init.defaultBranch", "main"),
+                    ("credential.helper", "store"),
+                    ("remote.origin.url", "https://example.invalid/x.git"),
+                    ("branch.main.remote", "origin"),
+                    ("alias.co", "checkout"),
+                    ("color.ui", "auto"),
+                    ("color.diff.meta", "yellow bold"),
+                    ("diff.algorithm", "histogram"),
+                    ("log.date", "iso"),
+                    ("push.default", "simple"),
+                    ("filter.lfs.clean", "git-lfs clean -- %f"),
+                    ("filter.lfs.required", "true"),
+                ],
+            );
+        },
+        Native,
+    ),
+    // Values git rejects: it dies with 128.
+    case(
+        "core.abbrev",
+        |h| config(h, &[("core.abbrev", "bogus")]),
+        Fallback,
+    ),
+    case(
+        "log.diffMerges",
+        |h| config(h, &[("log.diffMerges", "bogus")]),
+        Fallback,
+    ),
+    case(
+        "core.warnAmbiguousRefs",
+        |h| config(h, &[("core.warnAmbiguousRefs", "bogus")]),
+        Fallback,
+    ),
+    case(
+        "core.commitGraph",
+        |h| config(h, &[("core.commitGraph", "bogus")]),
+        Fallback,
+    ),
+    case(
+        "extensions.worktreeConfig",
+        |h| config(h, &[("extensions.worktreeConfig", "bogus")]),
+        Fallback,
+    ),
+    case(
+        "log.mailmap",
+        |h| config(h, &[("log.mailmap", "bogus")]),
+        Fallback,
+    ),
+    case(
+        "log.showRoot",
+        |h| config(h, &[("log.showRoot", "bogus")]),
+        Fallback,
+    ),
+    case(
+        "diff.algorithm",
+        |h| config(h, &[("diff.algorithm", "bogus")]),
+        Fallback,
+    ),
+    case(
+        "color.ui",
+        |h| config(h, &[("color.ui", "bogus")]),
+        Fallback,
+    ),
+    // A key we do not know in a section git reads here.
+    case(
+        "unknown core key",
+        |h| config(h, &[("core.somethingNew", "1")]),
+        Fallback,
+    ),
+    // A rejected value in an included file, and one that a later file
+    // overrides: git parses both.
+    case(
+        "included file",
+        |h| {
+            let bad = h.repo.path().join(".git/bad.cfg");
+            fs::write(bad, "[core]\n\tabbrev = bogus\n").unwrap();
+            config(h, &[("include.path", "bad.cfg")]);
+        },
+        Fallback,
+    ),
+    case(
+        "overridden value",
+        |h| {
+            git(h, &["config", "--global", "core.abbrev", "bogus"]);
+            config(h, &[("core.abbrev", "12")]);
+        },
+        Fallback,
+    ),
+    // git reports a missing alternate on stderr.
+    case(
+        "missing alternate",
+        |h| {
+            fs::write(
+                h.repo.path().join(".git/objects/info/alternates"),
+                "missing\n",
+            )
+            .unwrap();
+        },
+        Fallback,
+    ),
+    // Configuration found from a relative path is the caller's directory's
+    // to git and the daemon's to gix.
+    Case {
+        env: &[("GIT_CONFIG_GLOBAL", "relative.cfg")],
+        ..case(
+            "relative GIT_CONFIG_GLOBAL",
+            |h| {
+                fs::write(
+                    h.repo.path().join("relative.cfg"),
+                    "[core]\n\tabbrev = bogus\n",
+                )
+                .unwrap();
+            },
+            Fallback,
+        )
+    },
+    Case {
+        env: &[("HOME", "relative-home")],
+        ..case("relative HOME", nothing, Fallback)
+    },
+    Case {
+        env: &[("XDG_CONFIG_HOME", "relative-xdg")],
+        ..case("relative XDG_CONFIG_HOME", nothing, Fallback)
+    },
+    Case {
+        env: &[("GIT_CONFIG_NOSYSTEM", "bogus")],
+        ..case("GIT_CONFIG_NOSYSTEM git rejects", nothing, Fallback)
+    },
+    Case {
+        env: &[("GIT_CONFIG_NOSYSTEM", "1")],
+        ..case("GIT_CONFIG_NOSYSTEM", nothing, Native)
+    },
+    // git stops at a `.git` it cannot use; gix would go on to the parent.
+    Case {
+        cwd: "child",
+        ..case(
+            "invalid gitfile",
+            |h| {
+                fs::create_dir(h.repo.path().join("child")).unwrap();
+                fs::write(h.repo.path().join("child/.git"), "invalid\n").unwrap();
+            },
+            Fallback,
+        )
+    },
+    Case {
+        cwd: "child",
+        ..case(
+            "gitfile to nowhere",
+            |h| {
+                fs::create_dir(h.repo.path().join("child")).unwrap();
+                fs::write(h.repo.path().join("child/.git"), "gitdir: missing\n").unwrap();
+            },
+            Fallback,
+        )
+    },
+    Case {
+        cwd: "dir/sub",
+        ..case(
+            "subdirectory",
+            |h| fs::create_dir_all(h.repo.path().join("dir/sub")).unwrap(),
+            Native,
+        )
+    },
+    // A valid gitfile, and a submodule's `core.worktree`.
+    Case {
+        fixture: Fixture::SubmoduleClean,
+        cwd: "module",
+        ..case("inside a submodule", nothing, Native)
+    },
+];
+
+#[test]
+fn conditions_match_git() {
+    for case in CASES {
+        let mut harness = Harness::new(case.fixture);
+        let env = case
+            .env
+            .iter()
+            .map(|&(name, value)| (name.to_owned(), value.to_owned()));
+        harness.env = env.collect();
+        harness.name = case.name.to_owned();
+        (case.setup)(&harness);
+        harness.cwd = harness.repo.path().join(case.cwd);
+        harness.assert(&["rev-parse", "HEAD"], case.rev_parse);
+        harness.assert(&["log", "-n", "3", "--format=%H"], case.log);
+    }
+}

@@ -1,4 +1,5 @@
-//! One client stream: read requests, answer each.
+//! One client stream: read requests, answer each. The socket and the stdio
+//! transport both serve through `stream`.
 
 use std::io::{self, BufRead, Read, Write};
 use std::process::{Command, ExitStatus, Stdio};
@@ -9,6 +10,13 @@ use gitd_proto::frame::{self, Route, Stream};
 use gitd_proto::request::{self, Request, RequestError};
 
 use crate::idle::Activity;
+use crate::native::{self, Answer};
+
+/// `GITD_RUN_GIT=1`: run the real git for requests the daemon does not
+/// answer in-process, instead of handing them back. Only for tests of the
+/// transport, which need large and interleaved output: the git runs with
+/// the daemon's environment and no stdin, which a caller cannot rely on.
+const RUN_GIT_ENV: &str = "GITD_RUN_GIT";
 
 /// Answers requests from `input` and writes response frames to `out` until
 /// `input` ends between requests. A request that ends without its newline is
@@ -22,7 +30,7 @@ pub(crate) fn stream(
         let _in_flight = activity.map(Activity::begin);
         // After an error the input may be out of step, so the stream ends.
         match request {
-            Ok(request) => run_git(&request, &mut out)?,
+            Ok(request) => respond(&request, &mut out)?,
             Err(RequestError::UnsupportedVersion) => {
                 let message = format!("this gitd speaks protocol version {}", gitd_proto::VERSION);
                 return frame::write_error(&mut out, frame::ERROR_UNSUPPORTED_VERSION, &message);
@@ -33,6 +41,21 @@ pub(crate) fn stream(
         }
     }
     Ok(())
+}
+
+/// Answers in-process or hands the request back. Nothing is written before
+/// that is decided.
+fn respond(request: &Request, out: &mut (impl Write + Send)) -> io::Result<()> {
+    match native::answer(request) {
+        Answer::Native(stdout) => {
+            frame::write_data(out, Stream::Stdout, &stdout)?;
+            frame::write_exit(out, 0, Route::Native)
+        }
+        Answer::Fallback if std::env::var_os(RUN_GIT_ENV).is_some_and(|on| on == "1") => {
+            run_git(request, out)
+        }
+        Answer::Fallback => frame::write_fallback(out),
+    }
 }
 
 /// Runs the real git and streams its output back as frames. git's stdin is
@@ -119,6 +142,18 @@ mod tests {
     use gitd_proto::frame::Frame;
 
     #[test]
+    fn a_call_not_answered_in_process_is_handed_back() {
+        let request = Request {
+            cwd: std::env::temp_dir().to_str().unwrap().to_owned(),
+            argv: vec!["--version".to_owned()],
+            env: Some(gitd_proto::env::Env::new()),
+        };
+        let mut out = Vec::new();
+        stream(request.to_line().as_bytes(), &mut out, None).unwrap();
+        assert_eq!(out, b"{\"fallback\":true}\n");
+    }
+
+    #[test]
     fn eof_between_requests_exits_cleanly() {
         let mut out = Vec::new();
         stream(&b""[..], &mut out, None).unwrap();
@@ -129,14 +164,14 @@ mod tests {
     fn error_frames_end_the_stream() {
         let cases: [(&[u8], &str, &[u8]); 2] = [
             (
-                b"{\"v\":2,\"cwd\":\"/\",\"argv\":[\"--version\"]}\nnot json\n",
+                b"{\"v\":1,\"cwd\":\"/\",\"argv\":[\"--version\"]}\nnot json\n",
                 frame::ERROR_UNSUPPORTED_VERSION,
                 b"not json\n",
             ),
             (
-                b"not json\n{\"v\":2,\"cwd\":\"/\",\"argv\":[\"--version\"]}\n",
+                b"not json\n{\"v\":1,\"cwd\":\"/\",\"argv\":[\"--version\"]}\n",
                 frame::ERROR_BAD_REQUEST,
-                b"{\"v\":2,\"cwd\":\"/\",\"argv\":[\"--version\"]}\n",
+                b"{\"v\":1,\"cwd\":\"/\",\"argv\":[\"--version\"]}\n",
             ),
         ];
         for (input, expected_code, remaining) in cases {
@@ -162,7 +197,7 @@ mod tests {
     fn cut_off_request_returns_unexpected_eof_without_output() {
         let mut out = Vec::new();
         let err = stream(
-            &b"{\"v\":1,\"cwd\":\"/\",\"argv\":[\"--version\"]}"[..],
+            &b"{\"v\":2,\"cwd\":\"/\",\"argv\":[\"--version\"]}"[..],
             &mut out,
             None,
         )

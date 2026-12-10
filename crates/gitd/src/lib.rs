@@ -3,17 +3,27 @@
 //! in `gitd-proto`; this crate owns the listener, the transport streams, and
 //! the daemon's lifetime.
 //!
-//! This first version runs the real git for every request, to exercise the
-//! protocol. See `docs/DESIGN.md` for where it is going.
+//! Requests in the forms of `gitd_proto::form` are answered in-process
+//! (`native`); every other request is handed back to the caller, who runs
+//! the real git. See `docs/DESIGN.md`.
 
 mod idle;
 mod listener;
+mod native;
 mod serve;
 
-use std::io::{self, BufReader};
+/// The configuration rules, for the test that checks them against git.
+#[doc(hidden)]
+pub mod config_rules {
+    pub use crate::native::config::{Key, Value, keys};
+}
+
+use std::io::{self, BufReader, Write};
 use std::sync::Arc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+use gitd_proto::request::Request;
 
 use interprocess::local_socket::traits::ListenerExt as _;
 
@@ -48,4 +58,40 @@ pub fn run() -> io::Result<()> {
 /// stdin ends. Does not open a socket or run an idle timer.
 pub fn run_stdio() -> io::Result<()> {
     serve::stream(io::stdin().lock(), io::stdout(), None)
+}
+
+/// Answers `argv` in the current directory `count` times in this process,
+/// as the daemon answers a request, without any transport. For measuring
+/// the in-process ceiling (`docs/DESIGN.md`, "IPC를 뺀 상한").
+///
+/// Writes the last answer's stdout to `stdout`, so that it can be compared
+/// with git's, and one JSON line with the timing to `stderr`:
+/// `{"calls":N,"native":M,"elapsed_ns":T}`. Returns whether every call was
+/// answered in-process.
+pub fn repeat(
+    count: u32,
+    argv: Vec<String>,
+    stdout: &mut impl Write,
+    stderr: &mut impl Write,
+) -> io::Result<bool> {
+    let cwd = std::env::current_dir()?.into_os_string().into_string();
+    let cwd = cwd.map_err(|_| io::Error::other("the current directory is not Unicode"))?;
+    let env = gitd_proto::env::compared(std::env::vars_os());
+    let request = Request { cwd, argv, env };
+    let (mut native, mut last) = (0, None);
+    let started = Instant::now();
+    for _ in 0..count {
+        let answer = native::answer(&request);
+        native += u32::from(matches!(answer, native::Answer::Native(_)));
+        last = Some(answer);
+    }
+    let elapsed = started.elapsed().as_nanos();
+    if let Some(native::Answer::Native(out)) = last {
+        stdout.write_all(&out)?;
+    }
+    writeln!(
+        stderr,
+        "{{\"calls\":{count},\"native\":{native},\"elapsed_ns\":{elapsed}}}"
+    )?;
+    Ok(native == count)
 }
