@@ -5,6 +5,38 @@ A/B와 IPC에서 데몬을 재려면 같은 릴리스의 `gitd.exe`와 `gitc.exe
 프로브 옆에 둔다. Git은 평소 사용하는 PATH에 둔다.
 Git이 2.44 미만이면 데몬으로 보낸 모든 호출이 `fallback`으로 나온다.
 
+## 합성 호출열 한 명령 재생
+
+Git 2.44 이상과 Node.js 24 이상을 PATH에 두고 압축을 푼 폴더에서 실행한다.
+Windows에서는 PATH의 Git for Windows 설치에서 실제 Git 실행 파일을 찾는다.
+다른 설치를 사용하려면 `--git <실제 git 실행 파일 경로>`를 붙인다.
+
+```sh
+node bench/node/field-replay.mjs
+```
+
+Linux x64에서 프로세스당 0, 300, 1,000ms를 각각 적용하려면 다음 명령을 실행한다.
+묶음의 `sim/`에 있는 동적 helper와 지연 shim을 사용한다. 동적 링크된 Git이 필요하다.
+
+```sh
+node bench/node/field-replay.mjs --linux-delays
+```
+
+- #112의 best 22건과 typical 28건을 별도의 200파일·1,617디렉터리 합성
+  저장소에서 재생한다. best는 깨끗하고 typical에는 staged·unstaged·untracked
+  변경이 있다. 설정과 HOME은 합성 저장소용으로 격리한다.
+- 각 행은 호출열 한 바퀴다. `git spawn`은 호출마다 Git을 실행한다.
+  `cold`는 helper 기동을 포함하고 `warm`은 같은 helper에서 호출열 전체를 다시
+  실행한다. 이 구분은 helper의 수명 기준이다.
+- 기본 실행의 프로세스 수는 Node가 직접 띄운 Git과 helper의 수다. Git 래퍼나
+  helper·Git의 자식은 이 수에 포함되지 않는다. Linux 지연 모드에서는 shim이
+  기록한 실행 이미지 수를 표시하므로 Git 버전 검사와 `stash list`의 자식 Git도
+  포함한다. 측정 밖의 fixture 생성과 대조용 Git 호출은 두 집계에서 제외된다.
+- stdout·stderr 바이트 또는 종료 코드가 다르거나 IPC와 계측에 문제가 있는 행의
+  시간은 버리고 명령을 실패로 끝낸다. 표와 `.scratch/field-replay.json`을
+  가져온다. JSON에는 Git 버전, 호출별 인자·시간·route·종료 코드·일치 여부가 있고,
+  Git 출력 본문과 fixture 경로는 기록하지 않는다. `--out <경로>`로 JSON 위치를 바꿀 수 있다.
+
 ## 실행 순서
 
 PowerShell에서 결과를 저장할 폴더로 이동한다. 그 폴더와 임시 디렉터리는
