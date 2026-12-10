@@ -10,6 +10,7 @@
 mod cat_file;
 mod log;
 mod rev_parse;
+mod submodule_status;
 mod tree_path;
 
 pub use log::{Ending, Log};
@@ -24,6 +25,8 @@ pub enum Form {
     Log(Log),
     /// `git cat-file -s <rev>:<path>`
     CatFileSize(TreePath),
+    /// `git submodule status`
+    SubmoduleStatus,
 }
 
 /// Recognizes `argv`, the arguments after `git`. `None` means the call is
@@ -38,6 +41,7 @@ pub fn parse(argv: &[String]) -> Option<Form> {
         "rev-parse" => rev_parse::parse(rest),
         "log" => log::parse(rest).map(Form::Log),
         "cat-file" => cat_file::parse(rest),
+        "submodule" => submodule_status::parse(rest),
         _ => None,
     }
 }
@@ -55,17 +59,23 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
         rev: Rev::Head,
         path: "tracked.txt".to_owned(),
     };
-    [Form::RevParseHead, Form::Log(log), Form::CatFileSize(size)]
-        .into_iter()
-        .map(|form| {
-            let argv: &'static [&'static str] = match form {
-                Form::RevParseHead => &["rev-parse", "HEAD"],
-                Form::Log(_) => &["log", "-n", "1", "--format=%H"],
-                Form::CatFileSize(_) => &["cat-file", "-s", "HEAD:tracked.txt"],
-            };
-            (form, argv)
-        })
-        .collect()
+    [
+        Form::RevParseHead,
+        Form::Log(log),
+        Form::CatFileSize(size),
+        Form::SubmoduleStatus,
+    ]
+    .into_iter()
+    .map(|form| {
+        let argv: &'static [&'static str] = match form {
+            Form::RevParseHead => &["rev-parse", "HEAD"],
+            Form::SubmoduleStatus => &["submodule", "status"],
+            Form::Log(_) => &["log", "-n", "1", "--format=%H"],
+            Form::CatFileSize(_) => &["cat-file", "-s", "HEAD:tracked.txt"],
+        };
+        (form, argv)
+    })
+    .collect()
 }
 
 #[cfg(test)]

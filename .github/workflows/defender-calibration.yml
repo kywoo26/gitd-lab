@@ -1,0 +1,104 @@
+name: defender-calibration
+
+# Measures Windows Defender real-time scanning cost on windows-latest (R11 section 6) to calibrate profile P1.
+# Only Defender's own on/off and scan-level switches are changed; MAPS, sample submission, BAFS and ASR are never set.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # rust-lang/cargo master on 2026-12-09, the same repository bench.yml measures.
+  TARGET_REPO_SHA: 63f1979ed782bd3b910ea8c9488db8ff1d472b59
+
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: State and performance recorder check
+        shell: pwsh
+        run: ./bench/windows/probe.ps1 -Out out/probe
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: probe
+          path: out/
+
+  e1:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check out the target repository (read-only)
+        uses: actions/checkout@v7
+        with:
+          repository: rust-lang/cargo
+          ref: ${{ env.TARGET_REPO_SHA }}
+          path: .scratch/cargo
+          fetch-depth: 50
+          persist-credentials: false
+      - name: Block pushes to the target clone
+        shell: bash
+        run: git -C .scratch/cargo remote set-url --push origin DISABLED_no_push
+      - name: E1
+        shell: pwsh
+        run: ./bench/windows/e1.ps1 -Repo "$PWD\.scratch\cargo" -Out out/e1
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: e1
+          path: out/
+
+  files:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: E2, E4, E5
+        shell: pwsh
+        run: ./bench/windows/files.ps1 -Out out/files
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: files
+          path: out/
+
+  exec:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+        shell: bash
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release -p gitd-probe
+        shell: bash
+      - name: E3, E6, gitd-probe
+        shell: pwsh
+        run: ./bench/windows/exec.ps1 -Probe "$PWD\target\release\gitd-probe.exe" -Out out/exec
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: exec
+          path: out/
+
+  merge:
+    needs: [probe, e1, files, exec]
+    if: always()
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: in
+      - name: Merge
+        shell: pwsh
+        run: ./bench/windows/merge.ps1 -In in -Out out/R11-defender-calibration.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: merged
+          path: out/

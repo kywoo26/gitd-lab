@@ -51,7 +51,7 @@ fn reports_matching_and_mismatching_variants() {
     fs::write(
         bench.join("variants.toml"),
         "
-a0 = ['git', '-c', 'alias.probe=!echo a0 >> order']
+a0 = ['git', '-c', 'alias.probe=!echo a0 ${GIT_TRACE2_EVENT:+trace} >> order']
 same = ['gitc', '-c', 'alias.probe=!echo same >> order']
 different = ['gitc', '--version']
 stderr = ['gitc', '-c', 'alias.probe=!echo stderr >> order; echo different >&2']
@@ -78,12 +78,25 @@ stderr = ['gitc', '-c', 'alias.probe=!echo stderr >> order; echo different >&2']
 
     let cells: Vec<Value> =
         serde_json::from_slice(&fs::read(out.join("results.json")).unwrap()).unwrap();
-    assert_eq!(cells.len(), 24);
+
     let order = fs::read_to_string(repo.join("order")).unwrap();
     assert_eq!(
         order.lines().collect::<Vec<_>>(),
-        ["a0", "same", "stderr", "same", "stderr", "a0"]
+        [
+            "a0", "same", "stderr", "same", "stderr", "a0", "a0 trace", "same", "stderr"
+        ]
     );
+    assert_cells(&cells);
+    let summary = fs::read_to_string(out.join("summary.md")).unwrap();
+    assert_summary(&summary);
+}
+
+#[expect(
+    clippy::unwrap_used,
+    reason = "The integration test requires these JSON fields"
+)]
+fn assert_cells(cells: &[Value]) {
+    assert_eq!(cells.len(), 28);
     for cell in cells {
         let mismatch = cell["variant"] == "different"
             || (cell["variant"] == "stderr" && cell["scenario"] == "probe");
@@ -92,18 +105,21 @@ stderr = ['gitc', '-c', 'alias.probe=!echo stderr >> order; echo different >&2']
         assert_eq!(runs.len(), 2);
         let first_ms = cell["first_ms"].as_f64().unwrap();
         assert!((first_ms - runs[0]["seconds"].as_f64().unwrap() * 1000.0).abs() < 1e-9);
+        assert_eq!(cell["proc_count_source"], "trace2_estimate");
+        assert!(cell["proc_count"].as_u64().unwrap() >= 1);
+        assert_eq!(cell["repeat_median_ms"], cell["repeat_p90_ms"]);
         for run in runs {
             assert_eq!(run["matches_a0"], !mismatch);
             assert!(run["seconds"].as_f64().unwrap() > 0.0);
-            assert_eq!(run["proc_count_source"], "trace2_estimate");
-            assert!(run["proc_count"].as_u64().unwrap() >= 1);
         }
     }
-    let summary = fs::read_to_string(out.join("summary.md")).unwrap();
-    assert!(summary.starts_with("| Scenario | a0 (trace2_estimate) | same (trace2_estimate) |"));
-    assert_eq!(summary.matches(" mismatch /").count(), 7);
-    assert_eq!(summary.matches("first_ms").count(), 17);
-    assert!(summary.contains("| same | 6 | 0 |"));
-    assert!(summary.contains("| different | 0 | 6 |"));
-    assert!(summary.contains("| stderr | 5 | 1 |"));
+}
+
+fn assert_summary(summary: &str) {
+    assert!(summary.starts_with("| Scenario | a0 | same |"));
+    assert_eq!(summary.matches(" mismatch /").count(), 8);
+    assert_eq!(summary.matches("first_ms").count(), 20);
+    assert!(summary.contains("| same | 7 | 0 |"));
+    assert!(summary.contains("| different | 0 | 7 |"));
+    assert!(summary.contains("| stderr | 6 | 1 |"));
 }
