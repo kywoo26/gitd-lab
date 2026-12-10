@@ -33,9 +33,6 @@ pub(super) struct Look {
     /// The status inside lists untracked files: git runs it with `-uno`
     /// otherwise.
     pub(super) untracked: bool,
-    /// The status inside is run for a submodule at another commit too, as
-    /// `git status` does; `git diff --name-status` has its answer by then.
-    pub(super) past_new_commits: bool,
     /// Whether that status may write the index it refreshed, `None` if
     /// git would die of `GIT_OPTIONAL_LOCKS`.
     pub(super) refresh: Option<bool>,
@@ -94,9 +91,8 @@ impl Submodules {
             new_commits: crate::native::head(&repo)? != recorded,
             ..Default::default()
         };
-        if dirty.new_commits && !self.look.past_new_commits {
-            return Some(dirty);
-        }
+        // Even when diff already knows the gitlink changed, establish that
+        // the checkout satisfies the same repository conditions as its parent.
         let changes = super::inside(&status, &repo, self.look.refresh?)?;
         dirty.untracked = !changes.untracked.is_empty();
         for entry in changes.tracked.values() {

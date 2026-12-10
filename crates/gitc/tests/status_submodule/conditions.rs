@@ -35,6 +35,42 @@ pub(super) const REFUSALS: &[Case] = &[
         },
         Fallback,
     ),
+    dirty(
+        "summary requested",
+        |h| config(h, "status.submoduleSummary", "true"),
+        Fallback,
+    ),
+    dirty(
+        "submodule index flags",
+        |h| {
+            git_in(
+                h,
+                "module",
+                &["update-index", "--skip-worktree", "tracked.txt"],
+            )
+        },
+        Fallback,
+    ),
+    dirty(
+        "malformed submodule packed refs",
+        |h| in_module_dir(h, "packed-refs", "invalid\n"),
+        Fallback,
+    ),
+    Case {
+        args: DIFF,
+        ..dirty(
+            "changed gitlink with an unsupported checkout",
+            |h| {
+                new_commit(h);
+                git_in(
+                    h,
+                    "module",
+                    &["update-index", "--skip-worktree", "tracked.txt"],
+                );
+            },
+            Fallback,
+        )
+    },
     // What the status inside would say on stderr, or die of.
     #[cfg(unix)]
     dirty(
@@ -88,7 +124,7 @@ pub(super) const LOCKS: &[Case] = &[
         ..dirty(
             "diff: no boolean for the locks, new commit",
             new_commit,
-            Native,
+            Fallback,
         )
     },
 ];

@@ -86,7 +86,6 @@ pub(super) fn changes(
     // `wt_status_collect_changes_worktree`).
     let look = Look {
         untracked: untracked != Untracked::No,
-        past_new_commits: true,
         refresh: Some(refresh),
     };
     let seen = compared(repo, &index, untracked, Compare::SizeFirst, look)?;
@@ -125,7 +124,6 @@ pub(in crate::native) fn unstaged(
     let index = plain_index(repo)?;
     let look = Look {
         untracked: false,
-        past_new_commits: false,
         refresh,
     };
     let seen = compared(repo, &index, Untracked::No, Compare::Content, look)?;
