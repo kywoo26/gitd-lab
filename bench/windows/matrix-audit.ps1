@@ -4,16 +4,24 @@ if (!$Read) {
   auditpol /set /subcategory:"Process Creation" /success:enable
   if ($LASTEXITCODE) { throw 'Could not enable 4688 audit' }
   "MATRIX_AUDIT_START=$([DateTimeOffset]::UtcNow.ToString('o'))" >> $env:GITHUB_ENV
-  if ($env:MATRIX_DEFENDER -eq 'on') {
+  $wantOn = $env:MATRIX_DEFENDER -eq 'on'
+  if ($wantOn) {
     Set-MpPreference -DisableRealtimeMonitoring $false
-    Remove-MpPreference -ExclusionPath 'C:\', 'D:\' -ErrorAction SilentlyContinue
+    $exclusions = (Get-MpPreference).ExclusionPath
+    if ($exclusions) { Remove-MpPreference -ExclusionPath $exclusions }
   }
-  $status = Get-MpComputerStatus
-  $exclusions = @((Get-MpPreference).ExclusionPath | Where-Object { $_ })
-  $active = $status.RealTimeProtectionEnabled -and $exclusions.Count -eq 0
+  for ($attempt = 0; $attempt -lt 6; $attempt++) {
+    $status = Get-MpComputerStatus
+    $exclusions = @((Get-MpPreference).ExclusionPath | Where-Object { $_ })
+    $active = $status.RealTimeProtectionEnabled -and $exclusions.Count -eq 0
+    if (!$wantOn -or $active) { break }
+    Start-Sleep 5
+  }
+  $verified = $active -eq $wantOn
   @{ platform = $status.AMProductVersion; realtime = $status.RealTimeProtectionEnabled
-     exclusions = $exclusions; verified = ($active -eq ($env:MATRIX_DEFENDER -eq 'on')) } |
+     exclusions = $exclusions; verified = $verified } |
     ConvertTo-Json | Set-Content out/protection.json
+  if (!$verified) { throw "Defender condition could not be verified: $env:MATRIX_DEFENDER" }
   return
 }
 Start-Sleep 3
