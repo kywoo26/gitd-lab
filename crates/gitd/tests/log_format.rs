@@ -752,3 +752,32 @@ fn tags_of_every_declared_and_actual_type() {
     worker.check("a tree up to the NUL", &argv);
     worker.report();
 }
+
+/// A commit-graph git loads is answered; one it reports on stderr as it
+/// loads it falls back (`native::commit_graph`).
+#[test]
+fn commit_graphs_git_loads_and_cannot_load() {
+    let mut worker = Worker::new();
+    let base = worker.base.clone();
+    let commit = worker.commit(AUTHOR, b"", b"tip\n", &[&base]);
+    worker.reset(&commit);
+    let graph = worker.git_dir.join("objects/info/commit-graph");
+    let forms = [
+        vscode("2"),
+        ["log", "-n", "2", "--format=%H"]
+            .map(str::to_owned)
+            .to_vec(),
+    ];
+    // Ours first: the file git writes is read-only.
+    std::fs::write(&graph, "oops").unwrap();
+    for argv in &forms {
+        assert!(!worker.check("four bytes", argv), "{argv:?}: answered");
+    }
+    std::fs::remove_file(&graph).unwrap();
+    let done = worker.git(&["commit-graph", "write", "--reachable"], None);
+    assert!(done.status.success(), "{done:?}");
+    for argv in &forms {
+        assert!(worker.check("written by git", argv), "{argv:?}: fell back");
+    }
+    worker.report();
+}

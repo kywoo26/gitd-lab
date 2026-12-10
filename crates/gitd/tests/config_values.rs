@@ -223,6 +223,13 @@ impl Worker {
         std::fs::write(&self.config, text).unwrap();
     }
 
+    /// The repository's configuration with `text` appended.
+    fn append(&self, text: &str) {
+        let mut all = self.base.clone();
+        all.extend_from_slice(text.as_bytes());
+        std::fs::write(&self.config, all).unwrap();
+    }
+
     /// The daemon's stdout and exit code, or `None` for a fallback.
     #[expect(clippy::panic, reason = "an unexpected frame fails the test")]
     fn ask(&mut self, argv: &[&str]) -> Option<(Vec<u8>, i32)> {
@@ -379,4 +386,41 @@ fn every_checked_key_and_value_matches_git_or_falls_back() {
             .collect::<Vec<_>>()
             .join("\n")
     );
+}
+
+/// Keys outside the rules: unknown keys of sections git reads pass for
+/// every form, and `config --get` passes over every value it is not asked
+/// for but the few git reads to start up. Run with git 2.44 and 2.56 first
+/// in `PATH`.
+#[test]
+fn keys_outside_the_rules_match_git() {
+    const CASES: [(&str, bool); 6] = [
+        ("[mailmap]\n\tfoo = x\n", true),
+        ("[log]\n\tfoo = x\n\tbar\n", true),
+        ("[core]\n\tabbrev = bogus\n", false),
+        ("[core]\n\tsomethingNew = 1\n", false),
+        ("[mailmap]\n\tfile\n", false),
+        ("[log]\n\tdate = bogus\n", false),
+    ];
+    let mut worker = Worker::new();
+    let mut wrong = Vec::new();
+    for (text, every_form) in CASES {
+        worker.append(text);
+        for (form, argv) in form::examples() {
+            let answer = worker.ask(argv);
+            let config_get = matches!(form, form::Form::ConfigGet(_));
+            assert!(
+                answer.is_some() || !(every_form || config_get),
+                "{argv:?} {text:?}: fell back"
+            );
+            let Some((stdout, code)) = answer else {
+                continue;
+            };
+            let git = worker.git(argv);
+            if git.status.code() != Some(code) || !git.stderr.is_empty() || git.stdout != stdout {
+                wrong.push(format!("{argv:?} {text:?}: git {git:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }

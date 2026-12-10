@@ -306,7 +306,9 @@ pub(super) const RULES: &[Rule] = &[
     ),
     // Every key is a boolean to git (`advice.c`).
     rule("advice", Names::None, Check::Every(Bool, "detachedhead")),
-    rule("log", Names::None, Check::Strict(LOG)),
+    // Every `log.*` key `git log` reads without `--graph` is listed
+    // (`builtin/log.c`, 2.44 and later); git passes over the rest.
+    rule("log", Names::None, Check::Partial(LOG)),
     rule("diff", Names::None, Check::Strict(DIFF)),
     rule(
         "diff",
@@ -343,11 +345,12 @@ pub(super) const RULES: &[Rule] = &[
     // `pretty.<name>` aliases.
     rule("pretty", Names::None, Check::Every(Text, "x")),
     rule("notes", Names::Any, Check::Strict(NOTES)),
-    // Git 2.44 reads mailmap in git_default_config, including for rev-parse.
+    // Git 2.44 reads mailmap in git_default_config, including for rev-parse:
+    // `file` and `blob`, and nothing else.
     rule(
         "mailmap",
         Names::None,
-        Check::Strict(&[("file", Path), ("blob", Text)]),
+        Check::Partial(&[("file", Path), ("blob", Text)]),
     ),
     rule("extensions", Names::None, Check::Strict(EXTENSIONS)),
     rule(
@@ -441,6 +444,35 @@ pub(super) const RULES: &[Rule] = &[
         Names::None,
         Check::Partial(&[("barerepository", OneOf(&["all", "explicit"]))]),
     ),
+];
+
+/// What `git config --get` parses besides the key it is asked for: the
+/// repository format setup reads (`setup.c check_repo_format`),
+/// `core.precomposeUnicode` (read by setup for the path prefix in a build
+/// with `PRECOMPOSE_UNICODE`, as on macOS), the files it reads (`include`,
+/// `includeIf`), and trace2, which writes output. Platform keys are read by
+/// `git_default_config`, which `config --get` does not call
+/// (`mingw_core_config` included); Windows CI checks the listed ones.
+const CONFIG_GET_RULES: &[Rule] = &[
+    rule(
+        "core",
+        Names::None,
+        Check::Partial(&[
+            ("repositoryformatversion", Int(0, 1)),
+            ("bare", Bool),
+            ("worktree", Text),
+            ("precomposeunicode", Bool),
+        ]),
+    ),
+    rule("extensions", Names::None, Check::Strict(EXTENSIONS)),
+    rule("include", Names::None, Check::Strict(&[("path", Path)])),
+    rule(
+        "includeif",
+        Names::Prefixed(&["gitdir:", "gitdir/i:", "onbranch:"]),
+        Check::Strict(&[("path", Path)]),
+    ),
+    rule("includeif", Names::Any, Check::Refused),
+    rule("trace2", Names::Any, Check::Refused),
 ];
 
 const SUBMODULE_RULES: &[Rule] = &[
@@ -541,12 +573,12 @@ const STATUS_RULES: &[Rule] = &[
 // Keep a rule common if a startup configuration reader in any supported
 // Git version reads it for all commands.
 pub(super) fn rules(form: &Form) -> impl Iterator<Item = &'static Rule> {
-    // Log templates share the log rules. Config reads and submodule status
-    // keep the checks they had before the rules were scoped by form.
-    let log = matches!(
-        form,
-        Form::Log(_) | Form::ConfigGet(_) | Form::SubmoduleStatus
-    );
+    // `config --get` parses no value it is not asked for: only what git
+    // reads to start up, and which files it reads.
+    let config_get = matches!(form, Form::ConfigGet(_));
+    // Log templates share the log rules. Submodule status keeps the checks
+    // it had before the rules were scoped by form.
+    let log = matches!(form, Form::Log(_) | Form::SubmoduleStatus);
     // `status` reads the index, the submodules and, for its branch lines,
     // the remotes; its diff settings are those of `diff`.
     // `diff` reads the first two as well.
@@ -555,12 +587,16 @@ pub(super) fn rules(form: &Form) -> impl Iterator<Item = &'static Rule> {
     let submodule = status || diff || matches!(form, Form::SubmoduleStatus);
     let upstream = matches!(form, Form::Status(status) if status.branch)
         || matches!(form, Form::ForEachRef(refs) if refs.atoms.contains(&Atom::Track));
-    (STATUS_RULES.iter().filter(move |_| status))
+    (CONFIG_GET_RULES.iter().filter(move |_| config_get))
+        .chain(STATUS_RULES.iter().filter(move |_| status))
         .chain(SUBMODULE_RULES.iter().filter(move |_| submodule))
-        .chain(RULES.iter().filter(move |rule| match rule.section {
-            "diff" => log || status || diff,
-            "log" | "grep" | "format" | "pretty" | "notes" => log,
-            _ => true,
+        .chain(RULES.iter().filter(move |rule| {
+            !config_get
+                && match rule.section {
+                    "diff" => log || status || diff,
+                    "log" | "grep" | "format" | "pretty" | "notes" => log,
+                    _ => true,
+                }
         }))
         .chain(UPSTREAM_RULES.iter().filter(move |_| upstream))
 }
