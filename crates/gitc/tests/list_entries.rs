@@ -97,7 +97,10 @@ fn depth_errors_and_raw_index_modes_fall_back_before_output() {
     let git = harness.git(&args);
     assert_eq!(git.status.code(), Some(1));
     assert_eq!(git.stdout, b"tracked.txt\0");
-    assert!(!git.stderr.is_empty());
+    assert!(
+        git.stderr
+            .starts_with(b"error: exceeded maximum allowed tree depth")
+    );
     harness.assert_route(&args, Fallback, Some(git));
 
     let path = harness.cwd.join(".git/index");
