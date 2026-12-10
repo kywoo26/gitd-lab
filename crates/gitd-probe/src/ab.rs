@@ -15,7 +15,7 @@ use crate::{
     process,
 };
 
-fn executable(name: &str, override_path: Option<&Path>) -> io::Result<Option<PathBuf>> {
+pub(crate) fn executable(name: &str, override_path: Option<&Path>) -> io::Result<Option<PathBuf>> {
     let path = match override_path {
         Some(path) => path.to_owned(),
         None => env::current_exe()?.with_file_name(format!("{name}{}", env::consts::EXE_SUFFIX)),
