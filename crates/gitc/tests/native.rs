@@ -72,6 +72,10 @@ const FIXTURES: &[(Fixture, Expect, Expect)] = &[
     (Fixture::PackedRefs, Native, Native),
     (Fixture::PackedRefsCrlf, Fallback, Fallback),
     (Fixture::LinkedWorktree, Native, Native),
+    (Fixture::Mailmap, Native, Native),
+    (Fixture::Decorated, Native, Native),
+    (Fixture::Latin1Message, Native, Native),
+    (Fixture::EmptyMessage, Native, Native),
     // HEAD has no commit: git fails with a message.
     (Fixture::Unborn, Fallback, Fallback),
     // gix cannot read reftable.
@@ -112,6 +116,82 @@ fn mailmap_is_startup_configuration_in_git_2_44() {
         std::fs::write(&config, format!("{base}\n[mailmap]\n\t{line}\n")).unwrap();
         for (_, args) in gitd_proto::form::examples() {
             harness.assert(args, Fallback);
+        }
+    }
+}
+
+/// `log` with templates, VS Code's first, at the counts it uses.
+const TEMPLATE_ARGS: &[&[&str]] = &[
+    &[
+        "-c",
+        "i18n.logOutputEncoding=UTF-8",
+        "log",
+        "-n",
+        "20",
+        "--format=%H%n%aN%n%aE%n%at%n%ct%n%P%n%D%n%B",
+        "-z",
+    ],
+    &[
+        "-c",
+        "i18n.logOutputEncoding=UTF-8",
+        "log",
+        "-n",
+        "200",
+        "--format=%H%n%aN%n%aE%n%at%n%ct%n%P%n%D%n%B",
+        "-z",
+    ],
+    &["log", "-n", "5", "--format=%aN <%aE>%n%D"],
+    &["log", "-n", "5", "--format=format:%P %at %ct%n%B"],
+];
+
+/// The template forms wherever `log` is answered, except where git
+/// re-encodes a message.
+#[test]
+fn log_templates_match_git_in_every_fixture() {
+    for &(fixture, _, log) in FIXTURES {
+        if fixture.skip_reason().is_some() {
+            continue;
+        }
+        let harness = Harness::new(fixture);
+        let expect = match fixture {
+            Fixture::Latin1Message => Fallback,
+            _ => log,
+        };
+        for args in TEMPLATE_ARGS {
+            harness.assert(args, expect);
+        }
+    }
+}
+
+/// `config --get`: a value, an empty value, none (exit code 1), and keys
+/// git rejects.
+const CONFIG_ARGS: &[(Expect, &[&str])] = &[
+    (Native, &["config", "--get", "core.bare"]),
+    (Native, &["config", "--get", "Core.Bare"]),
+    (Native, &["config", "--get", "commit.template"]),
+    (Native, &["config", "--get", "user.name"]),
+    (Native, &["config", "--get", "remote.origin.url"]),
+    (Native, &["config", "--get", "submodule.module.url"]),
+    (Native, &["config", "--get", "extensions.refStorage"]),
+    (Fallback, &["config", "--get", "core"]),
+    (Fallback, &["config", "--get", "core.1bare"]),
+    (Fallback, &["config", "--get-all", "core.bare"]),
+    (Fallback, &["config", "--get", "core.bare", "true"]),
+    (Fallback, &["config", "--type=bool", "--get", "core.bare"]),
+];
+
+/// The configuration is read wherever the repository is one gix reads,
+/// with or without a commit.
+#[test]
+fn config_get_matches_git_in_every_fixture() {
+    for &(fixture, ..) in FIXTURES {
+        if fixture.skip_reason().is_some() {
+            continue;
+        }
+        let harness = Harness::new(fixture);
+        for &(expect, args) in CONFIG_ARGS {
+            let readable = !matches!(fixture, Fixture::Reftable | Fixture::PackedRefsCrlf);
+            harness.assert(args, if readable { expect } else { Fallback });
         }
     }
 }

@@ -475,9 +475,12 @@ const UPSTREAM_RULES: &[Rule] = &[
 // Keep a rule common if a startup configuration reader in any supported
 // Git version reads it for all commands.
 pub(super) fn rules(form: &Form) -> impl Iterator<Item = &'static Rule> {
-    // Preserve the common config checks that submodule status had before
-    // its index- and submodule-specific rules moved into this selector.
-    let log = matches!(form, Form::Log(_) | Form::SubmoduleStatus);
+    // Log templates share the log rules. Config reads and submodule status
+    // keep the checks they had before the rules were scoped by form.
+    let log = matches!(
+        form,
+        Form::Log(_) | Form::ConfigGet(_) | Form::SubmoduleStatus
+    );
     let submodule = matches!(form, Form::SubmoduleStatus);
     let upstream = matches!(form, Form::ForEachRef(refs) if refs.atoms.contains(&Atom::Track));
     SUBMODULE_RULES

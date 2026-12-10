@@ -6,7 +6,7 @@
 //! spaces, prefixes, missing and empty values). Each form is sent to
 //! `gitd --stdio` for the union of keys checked by all forms, so a key
 //! assigned to the wrong form can still be caught. An in-process answer
-//! must be what git prints, with nothing on stderr and exit code 0.
+//! must match git's stdout and exit code, with nothing on stderr.
 //! A key added to the rules is tried here without a change to this file.
 
 #![expect(clippy::unwrap_used, reason = "test helpers fail by panicking")]
@@ -221,8 +221,9 @@ impl Worker {
         std::fs::write(&self.config, text).unwrap();
     }
 
-    /// The daemon's stdout, or `None` for a fallback.
-    fn ask(&mut self, argv: &[&str]) -> Option<Vec<u8>> {
+    /// The daemon's stdout and exit code, or `None` for a fallback.
+    #[expect(clippy::panic, reason = "an unexpected frame fails the test")]
+    fn ask(&mut self, argv: &[&str]) -> Option<(Vec<u8>, i32)> {
         let request = Request {
             cwd: self.repo.to_str().unwrap().to_owned(),
             argv: argv.iter().map(|&arg| arg.to_owned()).collect(),
@@ -234,15 +235,15 @@ impl Worker {
         loop {
             match read_frame(&mut self.output).unwrap() {
                 Frame::Data(Stream::Stdout, bytes) => stdout.extend_from_slice(&bytes),
-                Frame::Fallback => return None,
-                other => {
-                    let native = Frame::Exit {
-                        code: 0,
-                        route: Route::Native,
-                    };
-                    assert_eq!(other, native);
-                    return Some(stdout);
+                Frame::Fallback => {
+                    assert!(stdout.is_empty(), "fallback after output for {argv:?}");
+                    return None;
                 }
+                Frame::Exit {
+                    code,
+                    route: Route::Native,
+                } => return Some((stdout, code)),
+                other => panic!("unexpected {other:?} for {argv:?}"),
             }
         }
     }
@@ -263,18 +264,18 @@ impl Worker {
         for value in corpus(key.value) {
             self.set(key, value.as_deref());
             tried += 1;
-            let Some(stdout) = self.ask(argv) else {
+            let Some((stdout, code)) = self.ask(argv) else {
                 continue;
             };
             native += 1;
             let git = self.git(argv);
-            if git.status.code() != Some(0) || !git.stderr.is_empty() || git.stdout != stdout {
+            if git.status.code() != Some(code) || !git.stderr.is_empty() || git.stdout != stdout {
                 let place = key
                     .subsection
                     .as_ref()
                     .map_or(String::new(), |s| format!(" \"{s}\""));
                 wrong.push(format!(
-                    "[{}{place}] {} = {value:?}, git {}: code {:?}, stderr {:?}",
+                    "[{}{place}] {} = {value:?}, git {}: native code {code}, Git code {:?}, stderr {:?}",
                     key.section,
                     key.name,
                     argv.join(" "),
