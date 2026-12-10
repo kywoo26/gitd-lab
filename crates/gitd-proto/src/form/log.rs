@@ -1,5 +1,5 @@
 //! `git log -n <N> --format=<template> [-z]`: the first N commits from
-//! HEAD, each written by the template.
+//! HEAD, or a single commit with an explicit starting ref and trailing `--`.
 
 /// How the commits are put together.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -14,10 +14,12 @@ pub enum Ending {
 /// A piece of the template.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Part {
-    /// Text as written; `%n` and `%%` are text too.
+    /// Literal bytes, including the expansions of `%n`, `%%` and `%x00`.
     Literal(String),
     /// `%H`
     Hash,
+    /// `%s`: the first paragraph, folded onto one line.
+    Subject,
     /// `%P`: the parents' ids, space separated.
     Parents,
     /// `%aN`: the author's name, with the mailmap applied.
@@ -36,6 +38,8 @@ pub enum Part {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Log {
+    /// Explicit starting ref for a single commit followed by `--`.
+    pub reference: Option<String>,
     /// At most this many commits. git keeps the count in an `int`.
     pub max_count: u32,
     pub ending: Ending,
@@ -68,8 +72,23 @@ impl Log {
 /// A count is plain decimal digits. git also takes a sign and leading
 /// blanks, and a negative count means no limit; those stay with git.
 pub(super) fn parse(args: &[String], utf8_output: bool) -> Option<Log> {
+    let (options, reference) = match args {
+        [options @ .., name, end] if end == "--" => {
+            let short = name.strip_prefix("refs/heads/").unwrap_or(name);
+            // Plain branch names only. Leave ranges, revision operators,
+            // pathspecs and non-ASCII names to git.
+            if !short.starts_with(|c: char| c.is_ascii_alphabetic())
+                || !short.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_/".contains(&b))
+                || short.ends_with('/') || short.contains("//")
+            {
+                return None;
+            }
+            (options, Some(name.clone()))
+        }
+        _ => (args, None),
+    };
     let (mut max_count, mut format, mut nul) = (None, None, false);
-    let mut args = args.iter().map(String::as_str);
+    let mut args = options.iter().map(String::as_str);
     while let Some(arg) = args.next() {
         if arg == "-z" {
             (!nul).then_some(())?;
@@ -96,8 +115,13 @@ pub(super) fn parse(args: &[String], utf8_output: bool) -> Option<Log> {
         max_count.replace(count(digits)?).is_none().then_some(())?;
     }
     let (ending, template) = format?;
+    let max_count = max_count?;
+    if reference.is_some() && max_count != 1 {
+        return None;
+    }
     Some(Log {
-        max_count: max_count?,
+        reference,
+        max_count,
         ending,
         nul,
         template,
@@ -134,10 +158,11 @@ fn user_format(value: &str) -> Option<(Ending, Vec<Part>)> {
 
 /// The template's pieces, or `None` if it has a placeholder not in `Part`.
 fn template_parts(template: &str) -> Option<Vec<Part>> {
-    const TEXT: [(&str, char); 2] = [("%", '%'), ("n", '\n')];
-    const PLACEHOLDERS: [(&str, Part); 8] = [
+    const TEXT: [(&str, char); 3] = [("x00", '\0'), ("%", '%'), ("n", '\n')];
+    const PLACEHOLDERS: [(&str, Part); 9] = [
         ("H", Part::Hash),
         ("P", Part::Parents),
+        ("s", Part::Subject),
         ("aN", Part::AuthorName),
         ("aE", Part::AuthorEmail),
         ("at", Part::AuthorTime),
@@ -183,6 +208,7 @@ mod tests {
 
     fn log(max_count: u32, ending: Ending) -> Log {
         Log {
+            reference: None,
             max_count,
             ending,
             nul: false,
@@ -248,6 +274,7 @@ mod tests {
                 ],
             ),
             ("x%%y %H", vec![text("x%y "), Hash]),
+            ("%H%x00%s", vec![Hash, text("\0"), Part::Subject]),
             ("%n", vec![text("\n")]),
             ("a%%", vec![text("a%")]),
             ("%%n%n", vec![text("%n\n")]),
@@ -262,6 +289,20 @@ mod tests {
     }
 
     #[test]
+    fn explicit_ref_ends_the_single_commit_form() {
+        let args = ["-1", "--format=%s", "topic", "--"];
+        assert_eq!(parsed(&args).unwrap().reference.as_deref(), Some("topic"));
+        for args in [
+            ["-2", "--format=%s", "topic", "--"],
+            ["-1", "--format=%s", "main..topic", "--"],
+            ["-1", "--format=%H%x00%h", "topic", "--"],
+            ["-1", "--format=%s", "--", "topic"],
+        ] {
+            assert_eq!(parsed(&args), None);
+        }
+    }
+
+    #[test]
     fn anything_else_stays_with_git() {
         let cases: &[&[&str]] = &[
             &["--format=%H"],
@@ -270,9 +311,9 @@ mod tests {
             &["-n", "3", "--format=%an"],
             &["-n", "3", "--format=%ae"],
             &["-n", "3", "--format=%d"],
-            &["-n", "3", "--format=%s"],
+            &["-n", "3", "--format=%S"],
             &["-n", "3", "--format=%b"],
-            &["-n", "3", "--format=%x00"],
+            &["-n", "3", "--format=%x01"],
             &["-n", "3", "--format=%C(auto)%H"],
             &["-n", "3", "--format=%"],
             &["-n", "3", "--format=%H%"],

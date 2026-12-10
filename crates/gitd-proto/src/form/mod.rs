@@ -37,7 +37,7 @@ pub use for_each_ref::{Atom, ForEachRef};
 pub use log::{Ending, Log, Part};
 pub use ls_files::LsFiles;
 pub use rev_parse::RevParsePart;
-pub use status::{Format, Status, Untracked};
+pub use status::{Format, IgnoreSubmodules, Status, Untracked};
 pub use tree_path::{Rev, TreePath};
 
 /// Recognizes `argv`, the arguments after `git`. `None` means the call is
@@ -78,6 +78,7 @@ pub fn parse(argv: &[String]) -> Option<Form> {
 /// the daemon.
 pub fn examples() -> Vec<(Form, &'static [&'static str])> {
     let log = Log {
+        reference: None,
         max_count: 1,
         ending: Ending::Terminator,
         nul: false,
@@ -92,6 +93,7 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
         paths: vec!["tracked.txt".to_owned()],
     };
     let log_template = Log {
+        reference: None,
         max_count: 1,
         ending: Ending::Terminator,
         nul: true,
@@ -174,12 +176,14 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
 fn status_examples() -> [Form; 4] {
     let status = Status {
         format: Format::V2,
+        ignore_submodules: None,
         branch: true,
         nul: false,
         untracked: None,
     };
     let status_v1 = Status {
         format: Format::V1,
+        ignore_submodules: None,
         branch: false,
         nul: true,
         untracked: Some(Untracked::All),
@@ -253,6 +257,7 @@ mod tests {
     fn commands_are_told_apart() {
         let log = |utf8_output| {
             Form::Log(Log {
+                reference: None,
                 max_count: 1,
                 ending: Ending::Terminator,
                 nul: false,
@@ -327,6 +332,7 @@ mod tests {
                 &["--no-optional-locks", "status", "--porcelain=2", "-z"],
                 Some(Form::Status(Status {
                     format: Format::V2,
+                    ignore_submodules: None,
                     branch: false,
                     nul: true,
                     untracked: None,
