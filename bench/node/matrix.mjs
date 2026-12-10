@@ -24,11 +24,11 @@ if (forms) {
     const helperEnv = { ...env };
     delete helperEnv.GITD_BENCH_MODE_LOG;
     const samples = await withMode(mode, { gitd, env: helperEnv, maxConnections }, async run => {
+      await fixture(prepare);
+      const expected = await git(args);
+      await fixture(restore);
       const samples = [];
       for (let i = 0; i < sessions; i++) {
-        await fixture(prepare);
-        const expected = await git(args);
-        await fixture(restore);
         await fixture(prepare);
         try {
           await auditMode(mode, env, async () => {

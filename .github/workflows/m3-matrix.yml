@@ -24,10 +24,20 @@ jobs:
           def cell(os, repo, kind, condition, **extra):
               url, sha = repos[repo]
               return dict(os=os, repo=repo, kind=kind, condition=condition, url=url, sha=sha, **extra)
-          rows = [cell(os, repo, kind, condition, parallel=[[1,1],[4,2],[8,4]] if kind == "read-loop" else [[1,1]])
-                  for os, condition in (("ubuntu","plain"),("windows","off"),("windows","on"))
-                  for repo in repos for kind in ("forms","read-loop","dev-loop")
-                  if kind == "forms" or repo != "git"]
+          serial = [[1,1]]
+          parallel = [[4,2],[8,4]]
+          rows = []
+          for os, condition in (("ubuntu","plain"),("windows","off"),("windows","on")):
+              for repo in repos:
+                  rows.append(cell(os, repo, "forms", condition, parallel=serial))
+                  if repo == "git":
+                      continue
+                  windows_rust = os == "windows" and repo == "rust"
+                  rows.append(cell(os, repo, "dev-loop", condition, parallel=serial))
+                  rows.append(cell(os, repo, "read-loop", condition, parallel=serial if windows_rust else serial + parallel))
+                  if windows_rust:
+                      rows.append(cell(os, repo, "submodules", condition, parallel=serial))
+                      rows.append(cell(os, repo, "read-loop-parallel", condition, parallel=parallel))
           rows += [cell("ubuntu","cargo","sim",condition,parallel=[[1,1],[4,2],[8,4]])
                    for condition in ("delay-0ms","delay-100ms","delay-300ms","delay-1000ms","p0x","p1","p1b","p2")]
           with open(os.environ["GITHUB_OUTPUT"], "a") as output:

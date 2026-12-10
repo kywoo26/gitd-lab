@@ -151,18 +151,23 @@ def session_conditions(prefix):
         yield name, dict(concurrency=concurrency, maxConnections=helpers)
 
 
+def dirty_submodule():
+    child = repo / "library/backtrace"
+    dirty = child / Path(git_output("-C", child, "ls-files").splitlines()[0])
+    original = dirty.read_bytes()
+    try:
+        dirty.write_bytes(original + b"\n# Matrix fixture\n")
+        compare_forms(out / "dirty-one", status, 3)
+    finally:
+        dirty.write_bytes(original)
+
+
 if kind == "forms":
-    compare_forms(out / "forms", forms + rows_for([["diff", "HEAD~1"], ["blame", "README.md"]], "fallback"), 4 if modules else 9)
+    clean = [row for row in forms if row not in status] if modules and os_name == "windows" else forms
+    compare_forms(out / "forms", clean + rows_for([["diff", "HEAD~1"], ["blame", "README.md"]], "fallback"), 4 if modules else 9)
     compare_forms(out / "writes", write_forms(), 3 if modules else 7)
-    if modules:
-        child_readme = repo / "library/backtrace"
-        dirty = child_readme / Path(git_output("-C", child_readme, "ls-files").splitlines()[0])
-        original = dirty.read_bytes()
-        try:
-            dirty.write_bytes(original + b"\n# Matrix fixture\n")
-            compare_forms(out / "dirty-one", status, 3)
-        finally:
-            dirty.write_bytes(original)
+    if modules and os_name == "ubuntu":
+        dirty_submodule()
     if repo_name == "cargo" and condition != "on":
         for command in ("probe", "calibrate", "ab"):
             args = [] if command == "probe" else [command]
@@ -181,7 +186,10 @@ if kind == "forms":
                                 and result.stdout == reference.stdout and not reference.stderr,
                                 **json.loads(result.stderr)))
         save(out / "native-log.json", repeats)
-elif kind in ("read-loop", "dev-loop"):
+elif kind == "submodules":
+    compare_forms(out / "forms", status, 4)
+    dirty_submodule()
+elif kind in ("read-loop", "read-loop-parallel", "dev-loop"):
     options = dict(calls=reads, sessions=2 if modules else 3)
     if kind == "dev-loop":
         name = "gitd-matrix-add.txt"
