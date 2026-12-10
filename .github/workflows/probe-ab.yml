@@ -1,0 +1,33 @@
+name: probe-ab
+on:
+  pull_request:
+permissions:
+  contents: read
+env:
+  CARGO_BUILD_JOBS: 6
+jobs:
+  measure:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: rust-lang/cargo
+          ref: 63f1979ed782bd3b910ea8c9488db8ff1d472b59
+          path: .scratch/cargo
+          fetch-depth: 0
+          persist-credentials: false
+      - shell: bash
+        run: git -C .scratch/cargo remote set-url --push origin DISABLED_no_push
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release -p gitd-probe -p gitd -p gitc
+      - shell: bash
+        run: |
+          set -o pipefail
+          target/release/gitd-probe ab --repo .scratch/cargo --out .scratch/result.json | tee -a "$GITHUB_STEP_SUMMARY"
