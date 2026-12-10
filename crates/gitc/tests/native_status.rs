@@ -108,6 +108,8 @@ const STATES: &[Case] = &[
         cwd: "dir",
         ..case("subdirectory", below, Native)
     },
+    // Windows has no file names with a quote in them.
+    #[cfg(unix)]
     Case {
         fixture: Fixture::SpecialPaths,
         cwd: "dir",
