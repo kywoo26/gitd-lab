@@ -12,6 +12,8 @@
 
 #![expect(clippy::unwrap_used, reason = "test helpers fail by panicking")]
 
+#[path = "status_states/corpus.rs"]
+mod corpus;
 #[path = "status_states/git_steps.rs"]
 mod git_steps;
 #[path = "status_states/lab.rs"]
