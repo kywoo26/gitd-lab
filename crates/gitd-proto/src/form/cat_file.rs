@@ -1,15 +1,25 @@
-//! `git cat-file -s <rev>:<path>`.
+//! Size and existence queries on a single object expression.
 
-use super::Form;
-use super::tree_path::TreePath;
+use super::{Form, Rev, TreePath};
 
-/// Only `-s` and one object name of the form `TreePath` takes. The other
-/// modes (`-p`, `-t`, `-e`, `--batch`) have output of their own.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CatFile {
+    Size(TreePath),
+    Exists(TreePath),
+    Commit(Rev),
+}
+
 pub(super) fn parse(args: &[String]) -> Option<Form> {
-    match args {
-        [size, name] if size == "-s" => TreePath::parse(name).map(Form::CatFileSize),
-        _ => None,
-    }
+    let [option, name] = args else { return None };
+    let query = match option.as_str() {
+        "-s" => CatFile::Size(TreePath::parse(name)?),
+        "-e" => match TreePath::parse(name) {
+            Some(path) => CatFile::Exists(path),
+            None => CatFile::Commit(Rev::parse(name.strip_suffix("^{commit}")?)?),
+        },
+        _ => return None,
+    };
+    Some(Form::CatFile(query))
 }
 
 #[cfg(test)]
@@ -25,11 +35,16 @@ mod tests {
     fn size_of_a_path_in_a_tree() {
         assert!(matches!(
             parsed(&["-s", "HEAD:a/b"]),
-            Some(Form::CatFileSize(_))
+            Some(Form::CatFile(CatFile::Size(_)))
         ));
+        assert!(matches!(parsed(&["-e", "HEAD:a"]), Some(Form::CatFile(CatFile::Exists(_)))));
+        assert_eq!(parsed(&["-e", "HEAD^{commit}"]), Some(Form::CatFile(CatFile::Commit(Rev::Head))));
         for args in [
             &[][..],
             &["-s"],
+            &["-e", "HEAD^{}"],
+            &["-e", "HEAD^{tree}"],
+            &["-e", "HEAD^{commit}:a"],
             &["-s", "HEAD"],
             &["-s", "HEAD:a", "HEAD:b"],
             &["-s", "HEAD:./a"],

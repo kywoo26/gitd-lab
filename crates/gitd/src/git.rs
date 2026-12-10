@@ -1,4 +1,4 @@
-//! Starting git and checking its version once at daemon startup.
+//! Starting git and preparing the native path once per serving process.
 
 use std::io::{self, Read as _};
 use std::process::{Child, Command, Stdio};
@@ -47,7 +47,18 @@ pub(crate) fn spawn_test_git(
     git.spawn()
 }
 
-pub(crate) fn supports_native() -> bool {
+pub(crate) fn prepare_native() -> bool {
+    if !supports_native() {
+        return false;
+    }
+    // Prime gix's process-wide path caches before opening any repository.
+    // Unknown Git layouts may run Git and MSYS path conversion here.
+    let _ = gix::path::env::installation_config();
+    let _ = gix::path::env::system_prefix();
+    true
+}
+
+fn supports_native() -> bool {
     let Ok(mut child) = command().arg("--version").stderr(Stdio::null()).spawn() else {
         return false;
     };
@@ -55,7 +66,7 @@ pub(crate) fn supports_native() -> bool {
         return supported_version(&bytes);
     }
     // A completed child has already been reaped by try_wait. On failure,
-    // stop the probe and let reaping finish without delaying startup.
+    // stop the probe and let reaping finish without delaying fallback.
     if child.try_wait().is_ok_and(|status| status.is_none()) {
         let _ = child.kill();
         let _ = thread::Builder::new().spawn(move || child.wait());

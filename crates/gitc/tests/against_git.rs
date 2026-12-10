@@ -107,16 +107,67 @@ fn commands_match_git() {
 #[cfg(unix)]
 #[test]
 fn gitc_receives_the_signal_exit_code_of_daemon_git() {
+    use std::io::BufReader;
     use std::os::unix::process::ExitStatusExt as _;
 
+    use gitd_proto::client::{Outcome, exchange};
+    use gitd_proto::frame::Route;
+    use gitd_proto::request::Request;
+
     let harness = Harness::new("signalled");
-    let args = ["-c", "alias.terminate=!kill -TERM \"$PPID\"", "terminate"];
+    let args = [
+        "-c",
+        "alias.terminate=!printf stdout; printf stderr >&2; kill -TERM \"$PPID\"",
+        "terminate",
+    ];
     let git = harness.repo.git(&args).unwrap();
     assert_eq!(git.status.signal(), Some(15), "{git:?}");
+    assert_eq!(git.status.code(), None, "{git:?}");
+    assert_eq!(git.stdout, b"stdout");
+    assert_eq!(git.stderr, b"stderr");
+
+    let local = harness
+        .gitc(&args)
+        .env("GITD_DISABLE", "1")
+        .output()
+        .unwrap();
+    assert_eq!(local.status, git.status, "{local:?}");
+    assert_eq!(local.stdout, git.stdout);
+    assert_eq!(local.stderr, git.stderr);
+
     let gitc = harness.gitc(&args).output().unwrap();
     assert_eq!(gitc.status.code(), Some(143), "{gitc:?}");
+    assert_eq!(gitc.status.signal(), None, "{gitc:?}");
     assert_eq!(gitc.stdout, git.stdout);
     assert_eq!(gitc.stderr, git.stderr);
+
+    let conn = socket::connect(&harness.socket).unwrap();
+    let request = Request {
+        cwd: harness.repo.path().to_str().unwrap().to_owned(),
+        argv: std::iter::once("--no-pager")
+            .chain(args)
+            .map(str::to_owned)
+            .collect(),
+        env: None,
+    };
+    let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+    let outcome = exchange(
+        &mut &conn,
+        &mut BufReader::new(&conn),
+        &request,
+        &mut stdout,
+        &mut stderr,
+    )
+    .unwrap();
+    assert_eq!(
+        outcome,
+        Outcome::Exit {
+            code: 143,
+            route: Route::Git
+        }
+    );
+    assert_eq!(stdout, git.stdout);
+    assert_eq!(stderr, git.stderr);
 }
 
 #[test]

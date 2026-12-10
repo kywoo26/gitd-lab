@@ -1,6 +1,7 @@
 //! Response writes to a local client must eventually make progress.
 
 use std::io::{self, BufReader};
+use std::sync::OnceLock;
 use std::time::Duration;
 #[cfg(windows)]
 use std::{cell::RefCell, os::windows::io::OwnedHandle};
@@ -13,7 +14,11 @@ use crate::{idle::Activity, serve};
 const WRITE_TIMEOUT: Duration = Duration::from_secs(2);
 
 #[cfg(unix)]
-pub(crate) fn serve(client: &Stream, activity: &Activity, supports_native: bool) -> io::Result<()> {
+pub(crate) fn serve(
+    client: &Stream,
+    activity: &Activity,
+    supports_native: &OnceLock<bool>,
+) -> io::Result<()> {
     client.set_send_timeout(Some(WRITE_TIMEOUT))?;
     serve::requests(BufReader::new(client), Some(activity), |request| {
         serve::respond(request, &mut &*client, supports_native)
@@ -32,7 +37,7 @@ use tokio::{
 pub(crate) fn serve(
     client: named_pipe::DuplexPipeStream<Bytes>,
     activity: &Activity,
-    supports_native: bool,
+    supports_native: &OnceLock<bool>,
     runtime: &Handle,
 ) -> io::Result<()> {
     let io = PipeIo {

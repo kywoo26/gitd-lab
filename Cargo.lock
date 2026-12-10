@@ -392,6 +392,8 @@ name = "gitc"
 version = "0.2.0"
 dependencies = [
  "gitd-proto",
+ "interprocess",
+ "serde_json",
  "sha1",
  "tempfile",
  "testkit",
