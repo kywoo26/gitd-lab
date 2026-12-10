@@ -11,6 +11,7 @@ mod cat_file;
 mod log;
 mod ls_files;
 mod rev_parse;
+mod submodule_status;
 mod tree_path;
 
 pub use log::{Ending, Log};
@@ -28,6 +29,8 @@ pub enum Form {
     CatFileSize(TreePath),
     /// `git ls-files --stage -- <path>...`
     LsFilesStage(LsFiles),
+    /// `git submodule status`
+    SubmoduleStatus,
 }
 
 /// Recognizes `argv`, the arguments after `git`. `None` means the call is
@@ -43,6 +46,7 @@ pub fn parse(argv: &[String]) -> Option<Form> {
         "log" => log::parse(rest).map(Form::Log),
         "cat-file" => cat_file::parse(rest),
         "ls-files" => ls_files::parse(rest),
+        "submodule" => submodule_status::parse(rest),
         _ => None,
     }
 }
@@ -68,6 +72,7 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
         Form::Log(log),
         Form::CatFileSize(size),
         Form::LsFilesStage(files),
+        Form::SubmoduleStatus,
     ]
     .into_iter()
     .map(|form| {
@@ -76,6 +81,7 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
             Form::Log(_) => &["log", "-n", "1", "--format=%H"],
             Form::CatFileSize(_) => &["cat-file", "-s", "HEAD:tracked.txt"],
             Form::LsFilesStage(_) => &["ls-files", "--stage", "--", "tracked.txt"],
+            Form::SubmoduleStatus => &["submodule", "status"],
         };
         (form, argv)
     })

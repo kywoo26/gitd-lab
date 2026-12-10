@@ -6,9 +6,7 @@
 //! read a key or two of another command's section, those keys are listed
 //! and the rest pass. Sections not listed pass.
 
-use super::Value::{
-    self, Abbrev, Bool, BoolOr, BoolOrInt, Color, ColorBool, Date, Int, OneOf, Path, Text,
-};
+use super::Value::{self, Abbrev, Bool, BoolOr, Color, ColorBool, Date, Int, OneOf, Path, Text};
 use super::{Check, Names, Rule};
 
 const INT: Value = Int(i32::MIN as i64, i32::MAX as i64);
@@ -250,6 +248,16 @@ const EXTENSIONS: &[(&str, Value)] = &[
 
 /// The first rule whose section and subsection match applies.
 pub(super) const RULES: &[Rule] = &[
+    rule(
+        "submodule",
+        Names::None,
+        Check::Partial(&[("active", Text)]),
+    ),
+    rule(
+        "submodule",
+        Names::Any,
+        Check::Partial(&[("active", Bool), ("url", Text)]),
+    ),
     rule("core", Names::None, Check::Strict(CORE)),
     rule("user", Names::None, Check::Strict(USER)),
     rule("author", Names::None, Check::Strict(IDENT)),
@@ -392,9 +400,9 @@ pub(super) const RULES: &[Rule] = &[
             ("sparse", Bool),
             ("skiphash", Bool),
             ("version", Int(2, 4)),
-            // Read by every command (`index.maxpathlen`), and when the index is.
+            // Read by every command (`index.maxpathlen`).
             ("maxpathlen", COUNT),
-            ("threads", BoolOrInt(0, i32::MAX as i64)),
+            ("threads", Value::BoolOrInt(0, i32::MAX as i64)),
         ]),
     ),
     rule(

@@ -80,11 +80,14 @@ fn corpus(kind: Value) -> Vec<Option<String>> {
             .map(String::from)
             .collect(),
         Value::OneOf(words) => spellings(words).map(String::from).collect(),
-        Value::Int(min, max) => numbers(min, max),
-        Value::BoolOrInt(min, max) => {
-            let mut values = numbers(min, max);
-            values.extend(owned(BOOL));
-            values
+        Value::BoolOrInt(min, max) => owned(BOOL)
+            .into_iter()
+            .chain(corpus(Value::Int(min, max)).into_iter().flatten())
+            .collect(),
+        Value::Int(min, max) => {
+            let (min, max) = (i128::from(min), i128::from(max));
+            let ends = [min, max, min - 1, max + 1].map(|n| n.to_string());
+            owned(NUMBERS).into_iter().chain(ends).collect()
         }
         Value::Path => owned(PATHS),
         Value::ColorBool => owned(COLOR_BOOLS),
@@ -98,13 +101,6 @@ fn corpus(kind: Value) -> Vec<Option<String>> {
     values.sort();
     values.dedup();
     values
-}
-
-/// The numbers to try for a range, and its ends and what is past them.
-fn numbers(min: i64, max: i64) -> Vec<String> {
-    let (min, max) = (i128::from(min), i128::from(max));
-    let ends = [min, max, min - 1, max + 1].map(|n| n.to_string());
-    owned(NUMBERS).into_iter().chain(ends).collect()
 }
 
 fn owned(words: &[&str]) -> Vec<String> {

@@ -13,6 +13,7 @@ mod table;
 mod value;
 
 pub use value::Value;
+pub(super) use value::valid;
 
 /// The subsections a rule covers.
 enum Names {
@@ -76,6 +77,38 @@ fn rule(section: &str, subsection: Option<&str>) -> Option<&'static Rule> {
 
 /// Whether every value in `config` passes.
 pub(super) fn supported(config: &gix::config::File) -> bool {
+    supported_with(config, Scope::Common)
+}
+
+pub(super) fn supported_submodule(config: &gix::config::File) -> bool {
+    supported_with(config, Scope::Submodule)
+}
+
+/// Whether `index.threads` passes: `ls-files` reads the index with it.
+pub(super) fn supported_index_threads(config: &gix::config::File) -> bool {
+    supported_with(config, Scope::IndexThreads)
+}
+
+/// Which keys a form reads: those every form reads, or its own.
+#[derive(Clone, Copy, PartialEq)]
+enum Scope {
+    Common,
+    Submodule,
+    IndexThreads,
+}
+
+impl Scope {
+    fn reads(self, section: &str, key: &str) -> bool {
+        let threads = section == "index" && key == "threads";
+        match self {
+            Self::Common => !(section == "submodule" || threads),
+            Self::Submodule => section == "submodule" || threads,
+            Self::IndexThreads => threads,
+        }
+    }
+}
+
+fn supported_with(config: &gix::config::File, scope: Scope) -> bool {
     config.sections().all(|section| {
         let header = section.header();
         let name = header.name().to_string().to_ascii_lowercase();
@@ -83,6 +116,9 @@ pub(super) fn supported(config: &gix::config::File) -> bool {
         let Some(rule) = rule(&name, subsection.as_deref()) else {
             return true;
         };
+        if scope != Scope::Common && !matches!(name.as_str(), "submodule" | "index") {
+            return true;
+        }
         let body = section.body();
         let mut keys: Vec<String> = body
             .value_names()
@@ -91,9 +127,11 @@ pub(super) fn supported(config: &gix::config::File) -> bool {
         keys.sort_unstable();
         keys.dedup();
         keys.iter().all(|key| {
-            body.values(key)
-                .iter()
-                .all(|value| allowed(&rule.check, key, &value.to_string()))
+            !scope.reads(&name, key)
+                || body
+                    .values(key)
+                    .iter()
+                    .all(|value| allowed(&rule.check, key, &value.to_string()))
         })
     })
 }
