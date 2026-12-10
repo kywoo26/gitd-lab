@@ -222,6 +222,9 @@ mod debug_windows {
         let user_state = user
             .as_ref()
             .map(|f| f.symlink_metadata().map(|m| m.len()).ok());
-        panic!("DEBUG {config:?} {file:?} {text:?} user={user:?} {user_state:?}");
+        assert_eq!(
+            format!("DEBUG {config:?} {file:?} {text:?} user={user:?} {user_state:?}"),
+            ""
+        );
     }
 }
