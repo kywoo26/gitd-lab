@@ -204,6 +204,18 @@
         ],
       });
     },
+    'status-phases'(figure) {
+      // R12의 측정: Windows 러너, 기본 보호, 정착시킨 cargo(추적 3,102개, 디렉터리 1,649개). 단계별 5회 진단의 중앙값.
+      const { SERIES } = window.GitdCharts;
+      bars(figure, {
+        unit: 'ms', labelWidth: 200, axisTitle: 'status 한 번에서 단계가 쓴 시간 (ms, 중앙값)',
+        series: [{ key: 'git', label: 'git', color: SERIES[0] }, { key: 'gitd', label: 'gitd', color: SERIES[2] }],
+        rows: [
+          ['저장소 열기와 설정', 28.51, 1.50], ['index 읽기', 0.99, 1.14], ['추적 파일 확인', 23.07, 43.90],
+          ['미추적 파일 탐색', 4.90, 75.50], ['HEAD와 index 비교', 1.05, 6.61], ['전체', 58.7, 87.7],
+        ].map(([label, git, gitd]) => ({ label, code: false, values: { git, gitd } })),
+      });
+    },
   };
   const PROFILE_NAMES = { P0x: 'P0′ (비용 0, 틀만)', P1: 'P1 (Defender 수준)', P1b: 'P1b (Defender 위쪽 값)', P2: 'P2 (무거운 환경 가정)' };
 
