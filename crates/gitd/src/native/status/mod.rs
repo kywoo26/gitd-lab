@@ -14,10 +14,10 @@ mod branch;
 pub(super) mod collect;
 mod distance;
 mod lines;
-mod rules;
+pub(super) mod rules;
 pub(super) mod staged;
 mod submodule;
-mod untracked;
+pub(super) mod untracked;
 mod v1;
 mod v2;
 #[cfg(windows)]

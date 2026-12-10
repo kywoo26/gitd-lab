@@ -268,6 +268,7 @@ mod tests {
                     | Form::DiffNameStatus
                     | Form::DiffNames(_)
                     | Form::LsFilesStage(_)
+                    | Form::LsFilesOthers
             );
             assert_eq!(keys(&form).iter().any(extra), reads, "{form:?}");
         }

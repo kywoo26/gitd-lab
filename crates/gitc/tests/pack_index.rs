@@ -27,6 +27,7 @@ fn forms(h: &Harness, objects: Expect, graph: bool) {
             | Form::SymbolicRef
             | Form::DiffNameStatus
             | Form::LsFilesStage(_)
+            | Form::LsFilesOthers
             | Form::SubmoduleStatus => Native,
             Form::Log(log) if log.hash_only() && graph => Native,
             Form::Log(_)
@@ -36,7 +37,8 @@ fn forms(h: &Harness, objects: Expect, graph: bool) {
             | Form::Status(_)
             | Form::CatFile(_)
             | Form::Show(_)
-            | Form::DiffNames(_) => objects,
+            | Form::DiffNames(_)
+            | Form::LsTree => objects,
         };
         h.assert(args, route);
     }

@@ -59,7 +59,7 @@ fn unambiguous(repo: &gix::Repository, hex: &str) -> Option<ObjectId> {
 
 /// The tree of a commit, read as git's `parse_commit_buffer` reads the first
 /// line: `tree`, forty lower-case hex digits, a newline, and more after it.
-fn tree_of(repo: &gix::Repository, commit: ObjectId) -> Option<ObjectId> {
+pub(super) fn tree_of(repo: &gix::Repository, commit: ObjectId) -> Option<ObjectId> {
     let object = repo.find_object(commit).ok()?;
     if object.kind != Kind::Commit {
         return None;

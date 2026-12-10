@@ -53,8 +53,8 @@ def session(transport, layout, env, repos, heads, binary):
             def ask(repo, args):
                 return exchange(writer, reader, dict(v=2, cwd=str(repo), argv=args, env=compared))
 
-            # This unsupported form reaches the protocol loop without opening a repository.
-            assert ask(repos[0], ["--version"]) == ({"fallback": True}, b"")
+            # Wait for one-time preparation without opening either audited repository.
+            assert ask(repos[0] / "missing", ["rev-parse", "HEAD"]) == ({"fallback": True}, b"")
             for label, i in [("first", 0), ("repeat", 0), ("other", 1)]:
                 # Separate the audit log's timestamps at the phase boundaries.
                 time.sleep(0.15)
