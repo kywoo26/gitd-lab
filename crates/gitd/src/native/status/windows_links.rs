@@ -39,6 +39,8 @@ pub(super) fn checked<'a>(
             return None;
         }
         if now.is_racy(index.timestamp(), stat_options) {
+            #[cfg(feature = "status-profile")]
+            gix::trace::info!(?path, "compare racy Windows link");
             // ce_modified_check_fs reads the target of a real link, or
             // converts the file as a blob for a core.symlinks=false checkout.
             let bytes = match target {
@@ -46,28 +48,7 @@ pub(super) fn checked<'a>(
                     gix::path::to_unix_separators_on_windows(gix::path::into_bstr(target).ok()?)
                         .into_owned()
                 }
-                None => {
-                    let read = [(name.to_owned(), Mode::SYMLINK)];
-                    super::rules::attribute_files_quiet(repo, index, &read)?;
-                    super::rules::converted_as_stored(repo, index, &read).then_some(())?;
-                    // CRLF conversion is inert for a single line without a
-                    // terminator. Leave larger files and other data to Git.
-                    if now.size >= 260 {
-                        return None;
-                    }
-                    let mut bytes = Vec::new();
-                    std::fs::File::open(path)
-                        .ok()?
-                        .take(260)
-                        .read_to_end(&mut bytes)
-                        .ok()?;
-                    if bytes.len() != now.size as usize
-                        || bytes.iter().any(|b| matches!(b, b'\r' | b'\n'))
-                    {
-                        return None;
-                    }
-                    bytes.into()
-                }
+                None => plain_target(repo, index, name, path, now.size)?,
             };
             if !checked_packs {
                 crate::native::pack_index::check(repo)?;
@@ -84,6 +65,31 @@ pub(super) fn checked<'a>(
         entry.flags.insert(Flags::FSMONITOR_VALID);
     }
     Some(Cow::Owned(checked))
+}
+
+/// Under core.symlinks=false Git treats a racy checkout as a regular file.
+fn plain_target(
+    repo: &gix::Repository,
+    index: &gix::index::State,
+    name: &gix::bstr::BStr,
+    path: &Path,
+    size: u32,
+) -> Option<gix::bstr::BString> {
+    if size >= 260 {
+        return None;
+    }
+    let read = [(name.to_owned(), Mode::SYMLINK)];
+    super::rules::attribute_files_quiet(repo, index, &read)?;
+    super::rules::converted_as_stored(repo, index, &read).then_some(())?;
+    // The only remaining conversion, CRLF, preserves a path with no newline.
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .ok()?
+        .take(260)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    (bytes.len() == size as usize && !bytes.iter().any(|b| matches!(b, b'\r' | b'\n')))
+        .then(|| bytes.into())
 }
 
 fn link_stat(path: &Path, symlinks: bool) -> Option<(Stat, Option<PathBuf>)> {

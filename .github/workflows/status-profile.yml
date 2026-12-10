@@ -3,53 +3,29 @@ on: workflow_dispatch
 permissions:
   contents: read
 jobs:
-  pair:
+  parity:
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
         with:
-          fetch-depth: 0
-      - uses: ./.github/actions/setup
-        with:
-          target-repo: rust-lang/rust
-          target-sha: dc658f12508b07c607491bf9f8c9e63f441c6832
-          build-workspace: 'false'
-      - shell: bash
-        run: |
-          git restore --source=bf94a13 -- crates
-          cargo build --locked --release -p gitd
-          mkdir -p .scratch/before
-          cp target/release/gitd.exe .scratch/before
-          git restore --source=HEAD -- crates
-          cargo build --locked --release -p gitd
-          git -C .scratch/cargo switch -c matrix-main
-      - shell: python
-        run: |
-          import os, subprocess, time, json
-          from pathlib import Path
-          repo = Path(".scratch/cargo").resolve()
-          git = os.environ["GITD_BENCH_GIT"]
-          global_cfg = Path(".scratch/matrix.gitconfig").resolve()
-          global_cfg.touch()
-          os.environ.update(GIT_CONFIG_GLOBAL=str(global_cfg), GIT_OPTIONAL_LOCKS="0", PATH=str(Path(git).parent)+os.pathsep+os.environ["PATH"])
-          def invoke(exe, *args):
-              start = time.perf_counter()
-              p = subprocess.run([exe,*args], cwd=repo, capture_output=True, timeout=90)
-              return p, (time.perf_counter()-start)*1000
-          for args in (["status","--porcelain=v2","-b"], ["status","-z"], ["status","-z","-uall"], ["--no-optional-locks","status","--untracked-files=all","--branch","--porcelain=2","-z"], ["diff","--name-status","-z","--diff-filter=ADMR","--"]):
-              oracle, git_ms = invoke(git,*args)
-              assert oracle.returncode == 0 and not oracle.stderr, oracle
-              print(args,"git",git_ms,flush=True)
-          forms = json.loads(Path("bench/node/calls-agent-loop.json").read_text())
-          forms = [forms[i] for i in (4,0,11,6)] + [["status","-z"]]
-          for label, root in [("before",".scratch/before"),("after","target/release")]:
-              spec = {"cwd": str(repo),"gitd":str(Path(root,"gitd.exe").resolve()),"gits":[git],
-                      "sessions":2,"concurrency":1,"maxConnections":1,"out":".scratch/paired.json",
-                      "forms":[{"name":" ".join(args),"args":args} for args in forms]}
-              path = Path(".scratch/spec.json")
-              path.write_text(json.dumps(spec))
-              subprocess.run(["node","bench/node/matrix.mjs",str(path)],check=True)
-              rows = json.loads(Path(spec["out"]).read_text())
-              print(label,rows,flush=True)
-              assert all(sample["equal"] for row in rows for sample in row["samples"])
+          shared-key: check
+          save-if: false
+      - run: cargo build --locked -p gitd
+      - run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -Type Directory -Force .scratch | Out-Null
+          Invoke-WebRequest -OutFile .scratch/mingit.zip -Uri 'https://github.com/git-for-windows/git/releases/download/v2.44.0.windows.1/MinGit-2.44.0-64-bit.zip'
+          if ((Get-FileHash .scratch/mingit.zip).Hash -ne 'ed4e74e171c59c9c9d418743c7109aa595e0cc0d1c80cac574d69ed5e571ae59') { throw 'MinGit checksum' }
+          Expand-Archive .scratch/mingit.zip .scratch/mingit
+          foreach ($version in '2.56', '2.44') {
+            if ($version -eq '2.44') { $env:PATH = "$PWD\.scratch\mingit\cmd;$env:PATH" }
+            $actual = git --version
+            Write-Host $actual
+            if (-not $actual.StartsWith("git version $version.")) { throw "Unexpected Git $actual" }
+            cargo test --locked -p gitc --test native_status_submodule
+            if ($LASTEXITCODE) { throw "gitc $version" }
+            cargo test --locked -p gitd --test status_states settled_windows_links_are_answered_in_process
+            if ($LASTEXITCODE) { throw "gitd $version" }
+          }

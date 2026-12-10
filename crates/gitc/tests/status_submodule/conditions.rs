@@ -18,6 +18,19 @@ fn compare_content(h: &Harness) {
 }
 
 pub(super) const REFUSALS: &[Case] = &[
+    #[cfg(windows)]
+    Case {
+        args: QUIET,
+        ..dirty(
+            "racy plain-file link with a filter",
+            |h| {
+                racy_link(h);
+                in_module_dir(h, "info/attributes", "link filter=probe\n");
+                git_in(h, "module", &["config", "filter.probe.clean", "cat"]);
+            },
+            Fallback,
+        )
+    },
     // A setting that makes git look at submodules in another way.
     dirty(
         "ignore in .gitmodules",
