@@ -14,6 +14,7 @@ use gix::{
 };
 
 mod history;
+mod names;
 mod objects;
 mod upstream;
 
@@ -69,6 +70,12 @@ pub(super) fn answer(form: &ForEachRef, repo: &Repository) -> Option<Vec<u8>> {
     } else {
         BTreeMap::new()
     };
+    let head = if form.atoms.contains(&Atom::Head) {
+        names::head(repo, &refs)?
+    } else {
+        ""
+    };
+    let strict = config.try_boolean("core.warnAmbiguousRefs").ok()?.unwrap_or(true);
     let history = history::History::new(repo);
     let mut out = Vec::new();
     for (&name, &(id, peeled_hint)) in &direct {
@@ -80,12 +87,27 @@ pub(super) fn answer(form: &ForEachRef, repo: &Repository) -> Option<Vec<u8>> {
         } else {
             Default::default()
         };
-        for (index, atom) in form.atoms.iter().enumerate() {
-            if index != 0 {
-                out.push(0);
-            }
+        for atom in &form.atoms {
             let value = match atom {
+                Atom::Nul => "\0",
+                Atom::Head if head == name => "*",
+                Atom::Head => " ",
                 Atom::RefName => name,
+                Atom::RefShort => names::short(repo, &refs, name, strict)?,
+                Atom::SymRef | Atom::SymShort => match refs[name].target() {
+                    TargetRef::Object(_) => "",
+                    TargetRef::Symbolic(target) => {
+                        let target = target.as_bstr().to_str().ok()?;
+                        // The iterator may supply an immediate or resolved target
+                        // depending on the Git version. Delegate chained symrefs.
+                        refs.get(target)?.target().try_id()?;
+                        if *atom == Atom::SymShort {
+                            names::short(repo, &refs, target, strict)?
+                        } else {
+                            target
+                        }
+                    }
+                },
                 Atom::ObjectName => &id.to_string(),
                 Atom::PeeledObjectName => &objects::peeled(repo, id, peeled_hint)?,
                 Atom::UpstreamShort => &short,
