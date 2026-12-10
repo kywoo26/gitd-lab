@@ -12,13 +12,14 @@ mod tree_path;
 macro_rules! declare_forms {
     (($args:ident, $encoding:ident, $repo:ident, $cwd:ident, $request:ident)
      $($module:ident $name:literal => $parse:expr;
-       $variant:ident $(($value:ident: $ty:ty))? => $answer:expr;)*) => {
+       $variant:ident $(($value:ident: $ty:ty))? => $answer:expr;
+       $(| $more:ident ($more_value:ident: $more_ty:ty) => $more_answer:expr;)*)*) => {
         $(mod $module;)*
 
         /// A call the daemon may answer in-process.
         #[derive(Debug, Clone, PartialEq, Eq)]
         pub enum Form {
-            $($variant $(($ty))?,)*
+            $($variant $(($ty))?, $($more($more_ty),)*)*
         }
 
         fn parse_command(command: &str, $args: &[String], $encoding: bool) -> Option<Form> {
@@ -35,6 +36,7 @@ pub use config_get::ConfigGet;
 pub use for_each_ref::{Atom, ForEachRef};
 pub use log::{Ending, Log, Part};
 pub use ls_files::LsFiles;
+pub use rev_parse::RevParsePart;
 pub use status::{Format, Status, Untracked};
 pub use tree_path::{Rev, TreePath};
 
@@ -121,6 +123,11 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
     let (objects, object_query) = for_each_ref::objects_example();
     [
         Form::RevParseHead,
+        Form::RevParse(vec![
+            RevParsePart::ShowToplevel,
+            RevParsePart::AbsoluteGitDir,
+        ]),
+        Form::SymbolicRef,
         Form::Log(log),
         Form::CatFileSize(size.clone()),
         Form::LsFilesStage(files),
@@ -137,6 +144,8 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
     .map(|form| {
         let argv: &'static [&'static str] = match &form {
             Form::RevParseHead => &["rev-parse", "HEAD"],
+            Form::RevParse(_) => &["rev-parse", "--show-toplevel", "--absolute-git-dir"],
+            Form::SymbolicRef => &["symbolic-ref", "--quiet", "--short", "HEAD"],
             Form::Log(log) if log.utf8_output => &[
                 "-c",
                 "i18n.logOutputEncoding=UTF-8",

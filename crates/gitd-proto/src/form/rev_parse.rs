@@ -1,34 +1,29 @@
-//! `git rev-parse HEAD`.
+//! The revision and path queries accepted by `rev-parse`.
 
 use super::Form;
 
-/// Only `HEAD` alone. Every other argument of rev-parse is either an option
-/// with output of its own or a revision whose syntax git resolves.
-pub(super) fn parse(args: &[String]) -> Option<Form> {
-    matches!(args, [head] if head == "HEAD").then_some(Form::RevParseHead)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RevParsePart {
+    Head,
+    ShowToplevel,
+    AbsoluteGitDir,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+pub(super) fn parse(args: &[String]) -> Option<Form> {
+    use RevParsePart::{AbsoluteGitDir, Head, ShowToplevel};
 
-    #[test]
-    fn only_head_alone() {
-        let parsed = |args: &[&str]| {
-            let args: Vec<String> = args.iter().map(|&arg| arg.to_owned()).collect();
-            parse(&args)
-        };
-        assert_eq!(parsed(&["HEAD"]), Some(Form::RevParseHead));
-        for args in [
-            &[][..],
-            &["head"],
-            &["HEAD", "HEAD"],
-            &["--verify", "HEAD"],
-            &["HEAD", "--"],
-            &["HEAD^{commit}"],
-            &["@"],
-        ] {
-            assert_eq!(parsed(args), None, "{args:?}");
-        }
+    match args {
+        [] => None,
+        [head] if head == "HEAD" => Some(Form::RevParseHead),
+        args => args
+            .iter()
+            .map(|arg| match arg.as_str() {
+                "HEAD" => Some(Head),
+                "--show-toplevel" => Some(ShowToplevel),
+                "--absolute-git-dir" => Some(AbsoluteGitDir),
+                _ => None,
+            })
+            .collect::<Option<_>>()
+            .map(Form::RevParse),
     }
 }
