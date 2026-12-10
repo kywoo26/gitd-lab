@@ -68,7 +68,8 @@ fn message_bytes_and_fallback() {
     let id = worker.commit(AUTHOR, b"encoding ISO-8859-1\n", b"caf\xe9", &[]);
     worker.reset(&id);
     assert!(worker.ask(&call("%H%x00%s", "main")).is_none());
-    for (template, name) in [("%H%h", "main"), ("%H", "missing"), ("%s", "main..HEAD")] {
+    assert!(worker.check("empty range", &call("%s", "main..HEAD")));
+    for (template, name) in [("%H%h", "main"), ("%H", "missing"), ("%s", "main...HEAD")] {
         assert!(worker.ask(&call(template, name)).is_none());
     }
     worker.report();
