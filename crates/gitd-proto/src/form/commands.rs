@@ -17,9 +17,9 @@ macro_rules! gitd_commands {
             rev_list "rev-list" => rev_list::parse(args).map(Form::RevList);
                 RevList(revs: [String; 2]) => rev_list::answer(revs, repo, cwd);
             cat_file "cat-file" => cat_file::parse(args);
-                CatFileSize(target: TreePath) => cat_file::answer(target, repo);
+                CatFile(target: CatFile) => cat_file::answer(target, repo);
             show "show" => show::parse(args);
-                Show(target: TreePath) => show::answer(target, repo, cwd);
+                Show(target: Show) => show::answer(target, repo, cwd);
             log "log" => log::parse(args, encoding).map(Form::Log);
                 Log(log: Log) => log::answer(log, repo);
             for_each_ref "for-each-ref" => for_each_ref::parse(args).map(Form::ForEachRef);

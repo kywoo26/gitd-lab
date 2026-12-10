@@ -21,7 +21,7 @@ fn check(harness: &Harness, expected: Expect) {
             | gitd_proto::form::Form::RevParse(_)
             | gitd_proto::form::Form::SymbolicRef
             | gitd_proto::form::Form::ConfigGet(_)
-            | gitd_proto::form::Form::CatFileSize(_)
+            | gitd_proto::form::Form::CatFile(_)
             | gitd_proto::form::Form::LsFilesStage(_)
             | gitd_proto::form::Form::DiffNameStatus => Expect::Native,
             gitd_proto::form::Form::Log(_)

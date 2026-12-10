@@ -597,7 +597,7 @@ pub(super) fn rules(form: &Form) -> impl Iterator<Item = &'static Rule> {
     // were scoped by form.
     let log = matches!(form, Form::Log(_) | Form::SubmoduleStatus | Form::Show(_));
     // `cat-file` reads the diff drivers' keys as the configuration is read.
-    let drivers = matches!(form, Form::CatFileSize(_));
+    let drivers = matches!(form, Form::CatFile(_));
     // `status` reads the index, the submodules and, for its branch lines,
     // the remotes; its diff settings are those of `diff`.
     // `diff` reads the first two as well.
