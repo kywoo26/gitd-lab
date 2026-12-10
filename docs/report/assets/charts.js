@@ -76,7 +76,7 @@
   function plotOf(figure) {
     const plot = figure.querySelector('.viz-plot') ?? el('div', 'viz-plot', null, figure);
     plot.replaceChildren();
-    figure.querySelectorAll('.viz-legend, details.viz-table').forEach(node => node.remove());
+    figure.querySelectorAll('.viz-legend, details.viz-table, .viz-n').forEach(node => node.remove());
     return plot;
   }
   function legend(figure, plot, series, mark = 'rect') {
@@ -104,12 +104,22 @@
     }
     (figure.querySelector('figcaption') ?? { before: node => figure.append(node) }).before(details);
   }
+  // 표본 수를 한 줄로 적는다. 표본이 적으면 작은 차이를 읽지 말라고 덧붙인다.
+  function sampleNote(figure, counts, mark = '막대') {
+    const known = counts.filter(n => typeof n === 'number' && n > 0);
+    if (!known.length) return;
+    const low = Math.min(...known);
+    const high = Math.max(...known);
+    const range = low === high ? `${low}` : `${low}~${high}`;
+    const note = el('p', 'viz-sub viz-n', `${mark} 하나는 표본 ${range}개의 중앙값이다.${low < 5 ? ' 표본이 적어서 작은 차이는 읽지 않는다.' : ''}`);
+    (figure.querySelector('details.viz-table') ?? figure.querySelector('figcaption') ?? { before: node => figure.append(node) }).before(note);
+  }
   function empty(figure, text = '이 조건의 데이터가 아직 없습니다.') {
     el('div', 'viz-empty', text, plotOf(figure));
   }
 
   // ---------- 가로 묶음 막대 ----------
-  // rows: [{label, sub?, code?: true, values: {key: number|null}, notes?: {key: string}}]
+  // rows: [{label, sub?, code?: true, values: {key: number|null}, notes?: {key: string}, n?: 표본 수}]
   // series: [{key, label, color?}]
   function bars(figure, { rows, series, unit = 'ms', labelWidth, axisTitle }) {
     const all = rows.flatMap(row => series.map(s => row.values[s.key])).filter(v => typeof v === 'number');
@@ -150,13 +160,16 @@
     const axis = el('div', 'hb-axis', null, axisRow);
     for (const mark of marks) el('span', null, num(mark).replace(/[.,]0$/, ''), axis).style.left = `${(mark / top) * 100}%`;
     el('div', 'hb-axis-title', axisTitle ?? unit, chart);
-    tableView(figure, ['', ...series.map(s => `${s.label} (${unit})`)],
-      rows.map(row => [row.label, ...series.map(s => row.values[s.key])]), integer);
+    const counted = rows.some(row => typeof row.n === 'number');
+    tableView(figure, ['', ...series.map(s => `${s.label} (${unit})`), ...(counted ? ['표본 수'] : [])],
+      rows.map(row => [row.sub ? `${row.label} · ${row.sub}` : row.label, ...series.map(s => row.values[s.key]),
+        ...(counted ? [row.n ? String(row.n) : null] : [])]), integer);
+    sampleNote(figure, rows.map(row => row.n));
   }
 
   // ---------- 선 차트 ----------
   // x: [number], series: [{key, label, values: [number|null], color?}]
-  function lines(figure, { x, xTitle, xFormat = v => num(v).replace(/[.,]0$/, ''), series, unit = 'ms', height = 280 }) {
+  function lines(figure, { x, xTitle, xFormat = v => num(v).replace(/[.,]0$/, ''), series, unit = 'ms', height = 280, samples = [] }) {
     const all = series.flatMap(s => s.values).filter(v => typeof v === 'number');
     if (!all.length) return empty(figure);
     const plot = plotOf(figure);
@@ -191,14 +204,15 @@
         const last = s.values.findLast(v => typeof v === 'number');
         ends.push({ y: points.at(-1)[1], x: points.at(-1)[0], text: `${s.label} ${num(last)}` });
       }
-      // 끝 이름표가 겹치면 아래로 밀고 가는 선으로 잇는다.
+      // 끝 이름표가 겹치면 아래로 밀고, 축 밑으로 내려가면 다시 위로 올린 뒤 가는 선으로 잇는다.
       ends.sort((a, b) => a.y - b.y);
       let floor = -Infinity;
+      for (const end of ends) { end.at = Math.max(end.y, floor + 15); floor = end.at; }
+      let ceiling = height - pad.bottom - 2;
+      for (const end of ends.toReversed()) { end.at = Math.min(end.at, ceiling); ceiling = end.at - 15; }
       for (const end of ends) {
-        const y = Math.max(end.y, floor + 15);
-        floor = y;
-        if (y - end.y > 3) svg('line', { class: 'leader', x1: end.x + 6, y1: end.y, x2: end.x + 12, y2: y }, root);
-        svg('text', { class: 'end', x: end.x + 14, y: y + 4 }, root).textContent = end.text;
+        if (Math.abs(end.at - end.y) > 3) svg('line', { class: 'leader', x1: end.x + 6, y1: end.y, x2: end.x + 12, y2: end.at }, root);
+        svg('text', { class: 'end', x: end.x + 14, y: end.at + 4 }, root).textContent = end.text;
       }
       const hit = svg('rect', { x: pad.left, y: pad.top, width: width - pad.left - pad.right, height: height - pad.top - pad.bottom,
         fill: 'transparent', tabindex: 0 }, root);
@@ -234,6 +248,7 @@
     new ResizeObserver(() => { if (plot.firstChild?.getAttribute('width') != Math.max(300, plot.clientWidth)) draw(); }).observe(plot);
     tableView(figure, [xTitle ?? 'x', ...series.map(s => `${s.label} (${unit})`)],
       x.map((value, j) => [xFormat(value), ...series.map(s => s.values[j])]));
+    sampleNote(figure, samples, '점');
   }
 
   // ---------- 분할 막대(전체 하나를 몫으로 나눔) ----------
