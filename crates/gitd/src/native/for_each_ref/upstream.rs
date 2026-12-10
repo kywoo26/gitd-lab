@@ -1,11 +1,11 @@
 //! Resolve configured tracking branches and compare commit reachability.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 
 use gix::{ObjectId, Repository, bstr::ByteSlice};
 
 use super::super::history::History;
-use super::valid_name;
+use super::{Refs, valid_name};
 
 pub(in crate::native) fn check_remotes(repo: &Repository) -> Option<()> {
     let config = repo.config_snapshot();
@@ -22,8 +22,21 @@ pub(in crate::native) fn check_remotes(repo: &Repository) -> Option<()> {
             continue;
         };
         let kind = header.name().to_string().to_ascii_lowercase();
-        if ["branch", "remote"].contains(&kind.as_str())
-            && (name.is_empty() || name.starts_with(b"/"))
+        let mapping_keys: &[&str] = match kind.as_str() {
+            "branch" => &["remote", "merge"],
+            "remote" => &["fetch", "push"],
+            _ => continue,
+        };
+        let body = section.body();
+        // Git sees a C string ending at NUL. Git 2.44 also normalizes
+        // unquoted tabs and carriage returns differently from gix.
+        let uncertain = |bytes: &[u8]| bytes.iter().any(|b| matches!(b, 0 | b'\t' | b'\r'));
+        if name.is_empty()
+            || name.starts_with(b"/")
+            || uncertain(name)
+            || mapping_keys
+                .iter()
+                .any(|key| body.values(key).iter().any(|value| uncertain(value)))
         {
             return None;
         }
@@ -32,7 +45,7 @@ pub(in crate::native) fn check_remotes(repo: &Repository) -> Option<()> {
                 ("fetch", gix::refspec::parse::Operation::Fetch),
                 ("push", gix::refspec::parse::Operation::Push),
             ] {
-                for spec in section.body().values(key) {
+                for spec in body.values(key) {
                     if spec == "+" {
                         return None;
                     }
@@ -40,7 +53,7 @@ pub(in crate::native) fn check_remotes(repo: &Repository) -> Option<()> {
                 }
             }
             for key in ["receivepack", "uploadpack"] {
-                for _ in section.body().values(key) {
+                for _ in body.values(key) {
                     remote_commands
                         .insert((name.to_owned(), key))
                         .then_some(())?;
@@ -65,14 +78,22 @@ fn fetch_mapping(spec: &str) -> Option<(&str, &str)> {
     (star == dst.ends_with('*') && valid(src) && valid(dst)).then_some((src, dst))
 }
 
-pub(super) fn fields(
+pub(super) enum Mapping {
+    Unconfigured,
+    // The destination ref may be gone even though the mapping is configured.
+    Configured {
+        remote: String,
+        merge: String,
+        dest: String,
+    },
+}
+
+pub(super) fn mapping(
     repo: &Repository,
-    history: &History<'_>,
-    ids: &BTreeMap<&str, ObjectId>,
+    refs: &Refs<'_>,
     name: &str,
-    id: ObjectId,
-) -> Option<[String; 4]> {
-    let empty = || Some(Default::default());
+) -> Option<Mapping> {
+    let empty = || Some(Mapping::Unconfigured);
     let Some(branch) = name.strip_prefix("refs/heads/") else {
         return empty();
     };
@@ -106,7 +127,7 @@ pub(super) fn fields(
         (".", None) => {
             // Git can DWIM a local upstream. Require its complete spelling to
             // be unambiguous even if the ref has gone away.
-            if ambiguous(repo, ids, merge, merge) {
+            if ambiguous(repo, refs, merge, merge) {
                 return None;
             }
             merge.to_owned()
@@ -131,50 +152,46 @@ pub(super) fn fields(
     if !valid_name(&dest) {
         return None;
     }
-    let short = shorten(repo, ids, &dest)?;
-    let theirs = ids.get(dest.as_str()).copied();
-    if theirs.is_none() && repo.git_dir().join(&dest).is_file() {
+    Some(Mapping::Configured {
+        remote: remote.to_owned(),
+        merge: merge.to_owned(),
+        dest,
+    })
+}
+
+pub(super) fn tracking(
+    repo: &Repository,
+    refs: &Refs<'_>,
+    history: &History<'_>,
+    id: ObjectId,
+    dest: &str,
+    theirs: Option<ObjectId>,
+) -> Option<String> {
+    if theirs.is_none() && repo.git_dir().join(dest).is_file() {
         return None;
     }
     if theirs.is_some_and(|other| other != id) {
         for tip in [Some(id), theirs].into_iter().flatten() {
-            if ambiguous(repo, ids, &tip.to_string(), "") {
+            if ambiguous(repo, refs, &tip.to_string(), "") {
                 return None;
             }
         }
     }
-    let track = track(history, id, theirs)?;
-    Some([short, track, remote.to_owned(), merge.to_owned()])
+    track(history, id, theirs)
 }
 
-fn ambiguous(repo: &Repository, ids: &BTreeMap<&str, ObjectId>, name: &str, dest: &str) -> bool {
+fn ambiguous(repo: &Repository, refs: &Refs<'_>, name: &str, dest: &str) -> bool {
     for prefix in ["", "refs/", "refs/tags/", "refs/heads/", "refs/remotes/"] {
         let candidate = format!("{prefix}{name}");
         if candidate == dest {
             continue;
         }
-        if ids.contains_key(candidate.as_str()) || repo.git_dir().join(candidate).is_file() {
+        if refs.contains_key(candidate.as_str()) || repo.git_dir().join(candidate).is_file() {
             return true;
         }
     }
     let head = format!("refs/remotes/{name}/HEAD");
-    head != dest && ids.contains_key(head.as_str())
-}
-
-fn shorten(repo: &Repository, ids: &BTreeMap<&str, ObjectId>, dest: &str) -> Option<String> {
-    // The most compact Git spelling, or leave collisions to Git.
-    let short = dest
-        .strip_prefix("refs/remotes/")
-        .and_then(|name| name.strip_suffix("/HEAD"))
-        .or_else(|| {
-            ["refs/remotes/", "refs/heads/", "refs/tags/", "refs/"]
-                .iter()
-                .find_map(|p| dest.strip_prefix(p))
-        })?;
-    if ambiguous(repo, ids, short, dest) {
-        return None;
-    }
-    Some(short.to_owned())
+    head != dest && refs.contains_key(head.as_str())
 }
 
 fn track(history: &History<'_>, ours: ObjectId, theirs: Option<ObjectId>) -> Option<String> {

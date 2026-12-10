@@ -605,9 +605,9 @@ pub(super) fn rules(form: &Form) -> impl Iterator<Item = &'static Rule> {
     let diff = matches!(form, Form::DiffNameStatus);
     let submodule = status || diff || matches!(form, Form::SubmoduleStatus);
     // The forms that read the index with threads check `[index]`.
-    let index = submodule || matches!(form, Form::LsFilesStage(_));
+    let index = submodule || matches!(form, Form::LsFilesStage(_) | Form::LsFilesOthers);
     let upstream = matches!(form, Form::Status(status) if status.branch)
-        || matches!(form, Form::ForEachRef(refs) if refs.atoms.contains(&Atom::Track));
+        || matches!(form, Form::ForEachRef(refs) if refs.atoms.iter().copied().any(Atom::is_upstream));
     (CONFIG_GET_RULES.iter().filter(move |_| config_get))
         .chain(STATUS_RULES.iter().filter(move |_| status))
         .chain(SUBMODULE_RULES.iter().filter(move |_| submodule))

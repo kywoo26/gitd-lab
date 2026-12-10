@@ -12,7 +12,7 @@ const RULES: &[(&str, &str)] = &[
     ("refs/remotes/", "/HEAD"),
 ];
 
-pub(super) fn strict(repo: &Repository, refs: &Refs<'_>) -> Option<bool> {
+pub(super) fn check_includes(repo: &Repository, refs: &Refs<'_>) -> Option<()> {
     let config = repo.config_snapshot();
     for section in config.plumbing().sections() {
         if super::super::config_files::includes_more_than_one(&section) {
@@ -26,7 +26,7 @@ pub(super) fn strict(repo: &Repository, refs: &Refs<'_>) -> Option<bool> {
             head(repo, refs)?;
         }
     }
-    Some(config.try_boolean("core.warnAmbiguousRefs").ok()?.unwrap_or(true))
+    Some(())
 }
 
 pub(super) fn short<'a>(

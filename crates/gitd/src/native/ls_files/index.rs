@@ -48,6 +48,11 @@ fn layout(data: &[u8], state: &State) -> Option<Layout> {
     let mut strips = Vec::new();
     let mut name_lens = Vec::with_capacity(starts.capacity());
     for entry in state.entries() {
+        // gix truncates mode bits that Git can print verbatim.
+        let mode = u32::from_be_bytes(data.get(at + 24..at + 28)?.try_into().ok()?);
+        if mode != entry.mode.bits() {
+            return None;
+        }
         starts.push(at);
         name_lens.push(entry.path(state).len());
         let flags = u16::from_be_bytes(data.get(at + 60..at + 62)?.try_into().ok()?);

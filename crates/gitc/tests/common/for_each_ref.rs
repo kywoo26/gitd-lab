@@ -558,6 +558,9 @@ fn object_format_uses_common_packed_checks_but_not_tracking_config() {
 #[path = "ref_names.rs"]
 mod ref_names;
 
+#[path = "ref_upstream.rs"]
+mod ref_upstream;
+
 #[test]
 fn generated_tracking_dags_match_git_or_fall_back() {
     use std::io::Write as _;

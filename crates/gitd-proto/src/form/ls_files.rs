@@ -8,6 +8,7 @@ pub struct LsFiles {
     /// At least one. Each is a name in the index, or a directory, as
     /// written from the top of the work tree.
     pub paths: Vec<String>,
+    pub nul: bool,
 }
 
 /// `--stage`, `--`, and at least one path that git takes literally: names
@@ -19,19 +20,29 @@ pub struct LsFiles {
 /// Anything else stays with git, as do the other options and the call
 /// without `--`.
 pub(super) fn parse(args: &[String]) -> Option<Form> {
-    let [stage, separator, paths @ ..] = args else {
-        return None;
-    };
-    if stage != "--stage"
-        || separator != "--"
-        || paths.is_empty()
-        || !paths.iter().all(|p| literal(p))
-    {
-        return None;
+    let separator = args.iter().position(|arg| arg == "--")?;
+    let (options, tail) = args.split_at(separator);
+    let paths = &tail[1..];
+    let mut flags = 0;
+    for option in options {
+        flags |= match option.as_str() {
+            "--stage" => 1,
+            "-z" => 2,
+            "--others" => 4,
+            "--exclude-standard" => 8,
+            _ => return None,
+        };
     }
-    Some(Form::LsFilesStage(LsFiles {
-        paths: paths.to_vec(),
-    }))
+    match flags {
+        1 | 3 if !paths.is_empty() && paths.iter().all(|p| literal(p)) => {
+            Some(Form::LsFilesStage(LsFiles {
+                paths: paths.to_vec(),
+                nul: flags == 3,
+            }))
+        }
+        14 if paths.is_empty() => Some(Form::LsFilesOthers),
+        _ => None,
+    }
 }
 
 fn literal(path: &str) -> bool {
@@ -73,7 +84,6 @@ mod tests {
             &["--stage", "a"],
             &["-s", "--", "a"],
             &["--", "--stage", "a"],
-            &["--stage", "-z", "--", "a"],
             &["--stage", "--", "a", "--", "b"],
             &["--stage", "--", ""],
             &["--stage", "--", "."],

@@ -1,0 +1,92 @@
+name: Linux app cost matrix
+
+on:
+  workflow_dispatch:
+  workflow_call:
+  pull_request:
+    paths:
+      - .github/workflows/app-cost-matrix.yml
+      - bench/node/field-replay.mjs
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        git: ['2.44.0', '2.56.0']
+    env:
+      MATRIX_GIT: ${{ matrix.git }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 'lts/*'
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2.9.3
+
+      - name: Build the selected Git
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Git 2.56 builds Rust code outside the gitd-lab Cargo workspace.
+          root="$RUNNER_TEMP/.scratch/app-cost-upstream"
+          archive="git-$MATRIX_GIT.tar.xz"
+          mkdir -p "$root"
+          case "$MATRIX_GIT" in
+            2.44.0) sha=e358738dcb5b5ea340ce900a0015c03ae86e804e7ff64e47aa4631ddee681de3 ;;
+            2.56.0) sha=26c56c296b38c0695b26fa95f475f1d01704d2d38e73465ca30b0b2f5dc789d3 ;;
+            *) exit 1 ;;
+          esac
+          curl --fail --location --retry 3 "https://www.kernel.org/pub/software/scm/git/$archive" -o "$root/$archive"
+          printf '%s  %s\n' "$sha" "$root/$archive" | sha256sum --check
+          tar -xf "$root/$archive" -C "$root"
+          zlib=()
+          if ! printf '#include <zlib.h>\n' | cc -E -x c - >/dev/null 2>&1; then
+            (cd "$root" && apt-get download zlib1g-dev && dpkg-deb -x zlib1g-dev_*.deb zlib)
+            multiarch=$(cc -dumpmachine)
+            zlib=("CPPFLAGS=-I$root/zlib/usr/include -I$root/zlib/usr/include/$multiarch"
+                  "LDFLAGS=-L$root/zlib/usr/lib/$multiarch")
+          fi
+          make -C "$root/git-$MATRIX_GIT" -j"$(nproc)" prefix="$root/install" \
+            CFLAGS='-O2 -std=gnu11' "${zlib[@]}" \
+            NO_GETTEXT=YesPlease NO_TCLTK=YesPlease NO_PERL=YesPlease NO_CURL=YesPlease \
+            NO_EXPAT=YesPlease NO_OPENSSL=YesPlease install
+          exe="$root/install/bin/git"
+          test "$("$exe" --version)" = "git version $MATRIX_GIT"
+          echo "APP_COST_GIT=$exe" >> "$GITHUB_ENV"
+
+      - name: Build the dynamic release helper and shim
+        run: cargo build --locked --release -p gitd -p spawn-tax
+
+      - name: Measure the app sessions and status
+        shell: bash
+        run: |
+          set -euo pipefail
+          out=".scratch/app-cost-matrix"
+          mkdir -p "$out"
+          {
+            git rev-parse HEAD
+            uname -a
+            node --version
+            rustc --version
+            "$APP_COST_GIT" --version
+            ldd --version | sed -n '1p'
+            ldd "$APP_COST_GIT" target/release/gitd
+            sha256sum "$APP_COST_GIT" target/release/{gitd,libspawn_tax.so} bench/node/calls-app-{best,typical-extra}.json
+          } > "$out/metadata.txt"
+          node bench/node/field-replay.mjs --git "$APP_COST_GIT" --sim-dir target/release \
+            --linux-delays --status-io --out "$out/field-replay.json" | tee "$out/replay.md"
+          cat "$out/replay.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: app-cost-linux-git-${{ matrix.git }}
+          path: .scratch/app-cost-matrix/

@@ -46,7 +46,7 @@ export async function auditMode(mode, env, run) {
 }
 
 async function measureMode({ git, connect }, { gitd, env, profile, maxConnections }, replay) {
-  if (!connect) return replay((args, cwd) => runGit(args, { cwd, env, git }));
+  if (!connect) return replay((args, cwd, input) => runGit(args, { cwd, env, git, input }));
 
   // The client runs a git other than `git` itself and never sends it to the
   // daemon; so `git` is found first in PATH instead, by the fallback, the
@@ -70,7 +70,7 @@ async function measureMode({ git, connect }, { gitd, env, profile, maxConnection
     // connection. Keep its existing single-daemon comparison.
     client = createClient({ env, gitd, maxConnections: unsafeBenchUnverifiedPipe ? 1 : maxConnections,
       connect: options => connect({ ...options, onLaunch, unsafeBenchUnverifiedPipe }) });
-    return await replay((args, cwd) => client.run(args, { cwd }));
+    return await replay((args, cwd, input) => client.run(args, { cwd, input }));
   } finally {
     client?.close();
     try {
