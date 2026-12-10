@@ -94,6 +94,57 @@ pub(crate) fn sleep_jittered_us(mean_us: u64, jitter_pct: u64) {
     }
 }
 
+#[cfg(not(test))]
+static BURN_SAMPLE_NS: AtomicU64 = AtomicU64::new(0);
+
+#[cfg(not(test))]
+const BURN_SAMPLE_ROUNDS: u64 = 1_000_000;
+
+#[cfg(not(test))]
+fn thread_cpu_ns() -> u64 {
+    let mut ts = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: ts is a valid stack timespec struct.
+    if unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &raw mut ts) } != 0 {
+        return 0;
+    }
+    let ns = i128::from(ts.tv_sec) * 1_000_000_000 + i128::from(ts.tv_nsec);
+    u64::try_from(ns).unwrap_or(0)
+}
+
+#[cfg(not(test))]
+fn mix_rounds(rounds: u64) {
+    let mut state = core::hint::black_box(0x9e37_79b9_7f4a_7c15_u64);
+    for _ in 0..rounds {
+        state ^= state >> 27;
+        state = state.wrapping_mul(0x94d0_49bb_1331_11eb);
+    }
+    core::hint::black_box(state);
+}
+
+#[cfg(not(test))]
+pub(crate) fn calibrate_cpu() {
+    let start = thread_cpu_ns();
+    mix_rounds(BURN_SAMPLE_ROUNDS);
+    let elapsed = thread_cpu_ns().saturating_sub(start).max(1);
+    BURN_SAMPLE_NS.store(elapsed, Ordering::Release);
+}
+
+#[cfg(not(test))]
+pub(crate) fn burn_us(us: u64) {
+    if us == 0 {
+        return;
+    }
+    let sample_ns = BURN_SAMPLE_NS.load(Ordering::Acquire);
+    if sample_ns == 0 {
+        return;
+    }
+    let rounds = u128::from(us) * 1_000 * u128::from(BURN_SAMPLE_ROUNDS);
+    mix_rounds(u64::try_from(rounds.div_ceil(u128::from(sample_ns))).unwrap_or(u64::MAX));
+}
+
 #[cfg(test)]
 mod tests {
     use super::{apply_jitter, splitmix64};

@@ -113,7 +113,7 @@ fn allowed(check: &Check, key: &str, value: &str) -> bool {
 }
 
 /// A key the rules check, as it would be written in a file.
-#[derive(Debug)]
+#[derive(Debug, Eq, PartialEq)]
 pub struct Key {
     pub section: &'static str,
     pub subsection: Option<String>,

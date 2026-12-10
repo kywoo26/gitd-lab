@@ -1,12 +1,13 @@
 #[cfg(not(test))]
 use core::cell::UnsafeCell;
 #[cfg(not(test))]
-use core::ffi::{CStr, c_char, c_int, c_long, c_void};
+use core::ffi::{CStr, c_char};
 #[cfg(not(test))]
 use core::sync::atomic::{AtomicUsize, Ordering};
 
+use crate::counts::V2Counts;
 #[cfg(not(test))]
-use crate::config;
+use crate::{config, sys};
 
 fn write_bytes(buf: &mut [u8], pos: &mut usize, src: &[u8]) {
     let n = buf.len().saturating_sub(*pos).min(src.len());
@@ -66,6 +67,28 @@ pub(crate) fn format_count_line(
     write_u64(buf, &mut pos, open_count);
     write_bytes(buf, &mut pos, b" ");
     write_u64(buf, &mut pos, stat_count);
+    write_bytes(buf, &mut pos, b"\n");
+    pos
+}
+
+pub(crate) fn format_v2_count_line(buf: &mut [u8], pid: u64, c: V2Counts) -> usize {
+    let mut pos = 0;
+    write_bytes(buf, &mut pos, b"O ");
+    write_u64(buf, &mut pos, pid);
+    for val in [
+        c.open,
+        c.stat,
+        c.close,
+        c.rename,
+        c.pipe,
+        c.wait_us,
+        c.service_us,
+        c.hits,
+        c.agent_unavailable,
+    ] {
+        write_bytes(buf, &mut pos, b" ");
+        write_u64(buf, &mut pos, val);
+    }
     write_bytes(buf, &mut pos, b"\n");
     pos
 }
@@ -132,29 +155,19 @@ fn append_log_line(line: &[u8]) {
     }
     // SAFETY: LOG_PATH_LEN > 0 was published with Release after writing NUL-terminated bytes.
     let path_ptr = unsafe { (*LOG_PATH.0.get()).as_ptr().cast::<c_char>() };
-    let flags = c_long::from(libc::O_WRONLY | libc::O_CREAT | libc::O_APPEND | libc::O_CLOEXEC);
-    // SAFETY: Raw SYS_openat bypasses PLT open* hooks so shim logging never recurses or counts.
-    let raw_fd = unsafe {
-        libc::syscall(
-            libc::SYS_openat,
-            c_long::from(libc::AT_FDCWD),
-            path_ptr,
-            flags,
-            0o666_i64,
-        )
-    };
-    let Some(fd) = c_int::try_from(raw_fd).ok().filter(|&f| f >= 0) else {
+    let flags = libc::O_WRONLY | libc::O_CREAT | libc::O_APPEND | libc::O_CLOEXEC;
+    // SAFETY: path_ptr is NUL-terminated and published before LOG_PATH_LEN; raw_openat bypasses hooks.
+    let fd = unsafe { sys::raw_openat(libc::AT_FDCWD, path_ptr, flags, 0o666) };
+    if fd < 0 {
         return;
-    };
+    }
     loop {
-        // SAFETY: fd is an open file descriptor and line points to initialized bytes.
-        let rc = unsafe { libc::write(fd, line.as_ptr().cast::<c_void>(), line.len()) };
+        let rc = sys::raw_write(fd, line);
         if rc >= 0 || crate::get_errno() != libc::EINTR {
             break;
         }
     }
-    // SAFETY: fd was opened above and is not referenced again.
-    unsafe { libc::close(fd) };
+    sys::raw_close(fd);
 }
 
 #[cfg(not(test))]
@@ -163,14 +176,7 @@ pub(crate) fn write_proc_line(pid: i32) {
         return;
     }
     let mut exe_buf = [0_u8; PATH_MAX];
-    // SAFETY: /proc/self/exe is NUL-terminated and exe_buf is writable up to PATH_MAX bytes.
-    let n = unsafe {
-        libc::readlink(
-            c"/proc/self/exe".as_ptr(),
-            exe_buf.as_mut_ptr().cast::<c_char>(),
-            exe_buf.len(),
-        )
-    };
+    let n = sys::raw_readlinkat(libc::AT_FDCWD, c"/proc/self/exe".as_ptr(), &mut exe_buf);
     let exe = usize::try_from(n)
         .ok()
         .and_then(|l| exe_buf.get(..l))
@@ -199,9 +205,21 @@ pub(crate) fn write_count_line(pid: i32, open_count: u64, stat_count: u64) {
     }
 }
 
+#[cfg(not(test))]
+pub(crate) fn write_v2_count_line(pid: i32, counts: V2Counts) {
+    if !has_log() {
+        return;
+    }
+    let mut line_buf = [0_u8; 256];
+    let len = format_v2_count_line(&mut line_buf, u64::from(pid.unsigned_abs()), counts);
+    if let Some(line) = line_buf.get(..len) {
+        append_log_line(line);
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{format_count_line, format_proc_line};
+    use super::{V2Counts, format_count_line, format_proc_line, format_v2_count_line};
 
     #[test]
     fn log_line_formatting_sanitizes_newlines() {
@@ -211,5 +229,22 @@ mod tests {
         let mut obuf = [0_u8; 48];
         let olen = format_count_line(&mut obuf, 1234, 987, 456);
         assert_eq!(&obuf[..olen], b"O 1234 987 456\n");
+        let mut v2buf = [0_u8; 256];
+        let v2len = format_v2_count_line(
+            &mut v2buf,
+            42,
+            V2Counts {
+                open: 1,
+                stat: 2,
+                close: 3,
+                rename: 4,
+                pipe: 5,
+                wait_us: 6,
+                service_us: 7,
+                hits: 8,
+                agent_unavailable: 9,
+            },
+        );
+        assert_eq!(&v2buf[..v2len], b"O 42 1 2 3 4 5 6 7 8 9\n");
     }
 }

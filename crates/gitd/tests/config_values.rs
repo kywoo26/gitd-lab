@@ -4,7 +4,8 @@
 //! time, to each value of a corpus for its kind: the spellings the kind
 //! accepts and near misses (case, leading zeros, bases, units, ranges,
 //! spaces, prefixes, missing and empty values). Each form is sent to
-//! `gitd --stdio` for the keys it checks. An in-process answer
+//! `gitd --stdio` for the union of keys checked by all forms, so a key
+//! assigned to the wrong form can still be caught. An in-process answer
 //! must be what git prints, with nothing on stderr and exit code 0.
 //! A key added to the rules is tried here without a change to this file.
 
@@ -296,9 +297,15 @@ impl Drop for Worker {
 )]
 fn every_checked_key_and_value_matches_git_or_falls_back() {
     let start = Instant::now();
-    let keys: Vec<_> = form::examples()
-        .into_iter()
-        .flat_map(|(form, argv)| keys(&form).into_iter().map(move |key| (argv, key)))
+    let forms = form::examples();
+    let mut checked: Vec<_> = forms.iter().flat_map(|(form, _)| keys(form)).collect();
+    checked.sort_by(|a, b| {
+        (a.section, &a.subsection, a.name).cmp(&(b.section, &b.subsection, b.name))
+    });
+    checked.dedup();
+    let keys: Vec<_> = forms
+        .iter()
+        .flat_map(|(_, argv)| checked.iter().map(move |key| (*argv, key)))
         .collect();
     assert!(keys.len() > 100, "{} keys", keys.len());
     let workers = std::thread::available_parallelism()
@@ -331,7 +338,7 @@ fn every_checked_key_and_value_matches_git_or_falls_back() {
     let native: usize = results.iter().map(|r| r.1).sum();
     let wrong: Vec<&String> = results.iter().flat_map(|r| &r.2).collect();
     eprintln!(
-        "{} keys, {tried} requests, {native} answered in-process and run by git, {:.1?}",
+        "{} form/key pairs, {tried} requests, {native} answered in-process and run by git, {:.1?}",
         keys.len(),
         start.elapsed()
     );
