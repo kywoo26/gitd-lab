@@ -6,13 +6,12 @@ use std::sync::atomic::AtomicBool;
 use gitd_proto::form::Untracked;
 use gix::bstr::{BStr, BString, ByteSlice as _};
 use gix::index::entry::Mode;
-use gix::status::plumbing::index_as_worktree::traits::{
-    CompareBlobs, FastEq, HashEq, ReadData, SubmoduleStatus,
-};
+use gix::status::plumbing::index_as_worktree::traits::{CompareBlobs, FastEq, HashEq, ReadData};
 use gix::status::plumbing::index_as_worktree::{Change, EntryStatus};
 use gix::status::plumbing::index_as_worktree_with_renames as worktree;
 
 use super::collect::Worktree;
+use super::submodule::{Dirty, Look, Submodules, holds_repository};
 
 /// How a file whose stat data differs from the index is compared.
 #[derive(Clone, Copy)]
@@ -62,29 +61,30 @@ pub(super) fn compared(
     index: &gix::index::State,
     untracked: Untracked,
     compare: Compare,
-    refresh: bool,
+    look: Look,
 ) -> Option<Compared> {
     let workdir = repo.workdir()?;
     #[cfg(windows)]
     let checked = super::windows_links::checked(repo, index)?;
     #[cfg(windows)]
     let index = checked.as_ref();
-    if index
-        .entries()
-        .iter()
-        .any(|entry| entry.mode == Mode::COMMIT)
-    {
+    let links = index.entries().iter().any(|e| e.mode == Mode::COMMIT);
+    let plain = if links {
         // git reads `.gitmodules` to learn how to look at each submodule,
         // and warns or dies over what it does not like in it.
         crate::native::submodule_status::mappings(workdir)?;
-    }
+        super::submodule::plain(repo, workdir)?
+    } else {
+        true
+    };
+    let inert = super::rules::without_drivers(repo)?;
     let every_file = gix::dir::walk::EmissionMode::Matching;
     // Ignored names and empty directories are asked for to learn of
     // ignore files among them.
     let dirwalk = if untracked == Untracked::No {
         None
     } else {
-        let options = repo.dirwalk_options().ok()?;
+        let options = inert.dirwalk_options().ok()?;
         Some(
             options
                 .emit_untracked(every_file)
@@ -100,14 +100,20 @@ pub(super) fn compared(
         read: Vec::new(),
         stale: false,
         refused: false,
+        plain,
     };
-    let outcome = repo
+    let submodules = Submodules {
+        workdir: workdir.to_owned(),
+        look,
+        plain,
+    };
+    let outcome = inert
         .index_worktree_status(
             index,
             Vec::<BString>::new(),
             &mut seen,
             compare,
-            NotCheckedOut(workdir.to_owned()),
+            submodules,
             &mut gix::progress::Discard,
             &AtomicBool::new(false),
             gix::status::index_worktree::Options {
@@ -128,6 +134,9 @@ pub(super) fn compared(
         compared_content = seen.read.len()
     );
     let unreadable = outcome.dirwalk.is_some_and(|walk| walk.read_dir_errors > 0);
+    // `git diff` always writes the index it refreshed; `look.refresh` is
+    // about the status inside a submodule then.
+    let refresh = matches!(compare, Compare::Content) || look.refresh?;
     if seen.refused || unreadable || (refresh && seen.stale) {
         return None;
     }
@@ -140,7 +149,10 @@ pub(super) fn compared(
         super::rules::ignore_files_quiet(repo, tracked.chain(found))?;
     }
     for (path, _, _, state) in &seen.changed {
-        if *state == Worktree::Deleted && holds_repository(workdir, path.as_ref())? {
+        // git calls a tracked path that is now a directory with a `.git`
+        // in it a type change to a submodule, where gix sees a deletion.
+        let dir = workdir.join(gix::path::from_bstr(path.as_bstr()).ok()?);
+        if *state == Worktree::Deleted && holds_repository(&dir)? {
             return None;
         }
     }
@@ -150,7 +162,7 @@ pub(super) fn compared(
             let same_mode = *state == Worktree::Changed(*mode);
             (same_mode && *mode != Mode::SYMLINK).then_some(path.as_bstr())
         });
-        line_endings_kept(repo, index, read.collect())?;
+        line_endings_kept(&inert, index, read.collect())?;
     }
     Some(Compared {
         changed: seen.changed,
@@ -201,13 +213,16 @@ struct Seen {
     /// An unchanged file has stat data other than the index records.
     stale: bool,
     refused: bool,
+    plain: bool,
 }
+
+type Status = EntryStatus<(), Option<Dirty>>;
 
 impl<'index> worktree::VisitEntry<'index> for Seen {
     type ContentChange = ();
-    type SubmoduleStatus = ();
+    type SubmoduleStatus = Option<Dirty>;
 
-    fn visit_entry(&mut self, entry: worktree::Entry<'index, (), ()>) {
+    fn visit_entry(&mut self, entry: worktree::Entry<'index, (), Option<Dirty>>) {
         match entry {
             worktree::Entry::Modification {
                 entry,
@@ -222,13 +237,21 @@ impl<'index> worktree::VisitEntry<'index> for Seen {
 }
 
 impl Seen {
-    fn tracked(&mut self, entry: &gix::index::Entry, path: &BStr, status: &EntryStatus<(), ()>) {
-        if entry.mode == Mode::COMMIT {
-            // A submodule that is gone, replaced or checked out.
-            self.refused = true;
-            return;
-        }
+    fn tracked(&mut self, entry: &gix::index::Entry, path: &BStr, status: &Status) {
         let state = match status {
+            EntryStatus::Change(Change::SubmoduleModification(Some(dirty))) => {
+                Worktree::Submodule(*dirty)
+            }
+            // The directory of a submodule is gone, which is a deletion
+            // unless git is told to pass over the submodule.
+            EntryStatus::Change(Change::Removed) if entry.mode == Mode::COMMIT && self.plain => {
+                Worktree::Deleted
+            }
+            // A submodule that is replaced, or one whose state is git's.
+            _ if entry.mode == Mode::COMMIT => {
+                self.refused = true;
+                return;
+            }
             EntryStatus::NeedsUpdate(now) => {
                 let stale = !now.matches(&entry.stat, self.stat);
                 #[cfg(feature = "status-profile")]
@@ -261,7 +284,7 @@ impl Seen {
             {
                 Worktree::Changed(*worktree_mode)
             }
-            EntryStatus::Change(Change::Type { .. } | Change::SubmoduleModification(()))
+            EntryStatus::Change(Change::Type { .. } | Change::SubmoduleModification(_))
             | EntryStatus::Conflict { .. }
             | EntryStatus::IntentToAdd => {
                 self.refused = true;
@@ -288,32 +311,4 @@ impl Seen {
         }
         self.untracked.push(path);
     }
-}
-
-/// A submodule whose directory has no `.git` is not checked out, and to
-/// git not modified (`submodule.c`, `is_submodule_modified`). One that has
-/// is reported as changed, which `Seen` refuses: git would run a status
-/// inside it.
-#[derive(Clone)]
-struct NotCheckedOut(std::path::PathBuf);
-
-impl SubmoduleStatus for NotCheckedOut {
-    type Output = ();
-
-    fn status(
-        &mut self,
-        _entry: &gix::index::Entry,
-        rela_path: &BStr,
-    ) -> gix::Result<Option<Self::Output>> {
-        let checked_out = holds_repository(&self.0, rela_path).unwrap_or(true);
-        Ok(checked_out.then_some(()))
-    }
-}
-
-/// Whether the tracked `path` is now a directory with a `.git` in it. git
-/// calls that a type change to a submodule where gix sees a deletion.
-/// `None` if the path cannot be looked at.
-fn holds_repository(workdir: &std::path::Path, path: &BStr) -> Option<bool> {
-    let dir = workdir.join(gix::path::from_bstr(path).ok()?);
-    Some(dir.join(".git").symlink_metadata().is_ok())
 }

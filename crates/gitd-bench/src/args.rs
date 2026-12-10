@@ -23,6 +23,12 @@ pub struct Args {
     pub profile: Option<PathBuf>,
     #[arg(long)]
     pub preload: Option<PathBuf>,
+    /// Record the actual gitc route and invocation PID for the experiment matrix.
+    #[arg(long)]
+    pub route_audit: bool,
+    /// Inject the counting shim in the separate process-count pass only.
+    #[arg(long)]
+    pub count_preload: Option<PathBuf>,
     #[arg(long, requires = "preload")]
     pub proc_tax_ms: Option<u64>,
     #[arg(long, requires = "preload")]

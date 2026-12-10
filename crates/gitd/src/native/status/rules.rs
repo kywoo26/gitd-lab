@@ -18,8 +18,7 @@ const MAX_FILE: u64 = 100 * 1024 * 1024;
 /// (`dir.c`, `add_patterns`): each `.gitignore` among `walked`, the paths of
 /// the index and what the walk found beside them, has to be a file that can
 /// be read, or be gone. git does not follow a link there, and whether it
-/// can open a directory of that name depends on the system. So do the
-/// repository's and the user's exclude files, links followed.
+/// can open a directory of that name depends on the system.
 pub(super) fn ignore_files_quiet(
     repo: &gix::Repository,
     walked: impl Iterator<Item = impl AsRef<[u8]>>,
@@ -40,6 +39,11 @@ pub(super) fn ignore_files_quiet(
             from = end;
         }
     }
+    Some(())
+}
+
+/// Git initializes the repository and user excludes for status even with -uno.
+pub(super) fn standard_excludes_quiet(repo: &gix::Repository) -> Option<()> {
     readable(&repo.common_dir().join("info/exclude"), true)?;
     let named = repo.config_snapshot().trusted_path("core.excludesFile");
     if let Some(file) = named.ok()?.or_else(|| user_file("ignore")) {
@@ -179,6 +183,21 @@ fn lines_quiet(lines: &[u8], macros: bool) -> bool {
             };
             line.len() < MAX_LINE && pattern_quiet && words.all(attribute)
         })
+}
+
+pub(super) fn without_drivers(repo: &gix::Repository) -> Option<gix::Repository> {
+    let mut inert = repo.clone();
+    let config = repo.config_snapshot();
+    let drivers = config.plumbing().sections_and_ids_by_name("filter");
+    let drivers: Vec<_> = drivers.into_iter().flatten().map(|(_, id)| id).collect();
+    if !drivers.is_empty() {
+        let mut config = inert.config_snapshot_mut();
+        for id in drivers {
+            config.remove_section_by_id(id);
+        }
+        config.commit().ok()?;
+    }
+    Some(inert)
 }
 
 /// Whether the `read` files went through no conversion but that of line

@@ -15,11 +15,23 @@ use report::{Cell, report};
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
+pub fn list_forms() -> Result<()> {
+    let examples = gitd_proto::form::examples();
+    serde_json::to_writer(
+        std::io::stdout().lock(),
+        &examples.iter().map(|(_, args)| args).collect::<Vec<_>>(),
+    )?;
+    Ok(())
+}
+
 pub fn run(mut args: Args) -> Result<()> {
     if let Some(preload) = &mut args.preload {
         if !cfg!(target_os = "linux") {
             return Err("--preload is Linux-only".into());
         }
+        *preload = fs::canonicalize(&*preload)?;
+    }
+    if let Some(preload) = &mut args.count_preload {
         *preload = fs::canonicalize(&*preload)?;
     }
     let (variants, scenarios, counts) = config::read(&args.scenarios, args.proc_counts.as_deref())?;
@@ -91,7 +103,7 @@ pub fn run(mut args: Args) -> Result<()> {
         }
         for (cell, prefix) in row.iter_mut().zip(&selected).take(args.variants.len()) {
             let audited = audit_count(counts.as_ref(), cell)?;
-            let (count, source, route) = bench.count(
+            let (count, source, route, images) = bench.count(
                 cell.variant,
                 prefix,
                 scenario,
@@ -99,6 +111,7 @@ pub fn run(mut args: Args) -> Result<()> {
                 verified.as_ref().ok_or("missing reference output")?,
             )?;
             cell.proc_count = count;
+            cell.proc_images = images;
             cell.proc_count_source = source;
             cell.route = if cell.mismatch && route.is_some() {
                 Some("unverified")
