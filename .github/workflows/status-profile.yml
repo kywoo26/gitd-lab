@@ -1,0 +1,58 @@
+name: Windows status profile
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [76-windows-status-profile]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_BUILD_JOBS: 6
+
+jobs:
+  profile:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+        with:
+          target-sha: 63f1979ed782bd3b910ea8c9488db8ff1d472b59
+      - uses: actions/checkout@v7
+        with:
+          repository: git/git
+          ref: dbf0ae4b031f87a2770f0f1c1d9c7db24354236f
+          path: .scratch/git
+          persist-credentials: false
+      - name: Build the profiling binary and settle Git
+        run: |
+          git -C .scratch/git remote set-url --push origin DISABLED_no_push
+          git -C .scratch/cargo switch -c status-profile
+          git -C .scratch/git switch -c status-profile
+          git --version
+          cargo build --locked --release -p gitd-bench --example status-profile --features status-profile
+          python bench/prepare-repo.py .scratch/git out/git-preparation.json
+      - name: Run paired profiles in both protection states
+        run: |
+          $env:PATH = "$(Split-Path $env:GITD_BENCH_GIT);$env:PATH"
+          foreach ($condition in 'default', 'defender') {
+            if ($condition -eq 'defender') {
+              if ($env:DEFENDER_ON -ne 'True') { throw 'Defender could not be re-enabled without exclusions' }
+              Set-MpPreference -DisableRealtimeMonitoring $false
+              Remove-MpPreference -ExclusionPath 'C:\', 'D:\' -ErrorAction SilentlyContinue
+              if (!(Get-MpComputerStatus).RealTimeProtectionEnabled -or (Get-MpPreference).ExclusionPath) {
+                throw 'Defender did not re-enable without exclusions'
+              }
+            }
+            foreach ($repo in 'cargo', 'git') {
+              python bench/status-profile.py ".scratch/$repo" target/release/examples/status-profile.exe "out/$condition/$repo"
+              if ($LASTEXITCODE) { throw "Profile failed for $condition/$repo" }
+            }
+          }
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: status-profile
+          path: out/
