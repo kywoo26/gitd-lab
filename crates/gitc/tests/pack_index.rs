@@ -37,6 +37,7 @@ fn forms(h: &Harness, objects: Expect, graph: bool) {
             | Form::Status(_)
             | Form::CatFile(_)
             | Form::Show(_)
+            | Form::DiffNames(_)
             | Form::LsTree => objects,
         };
         h.assert(args, route);

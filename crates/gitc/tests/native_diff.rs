@@ -335,3 +335,206 @@ const STATES: &[Case] = &[
 fn states_and_conditions_match_git() {
     run(STATES, without_system_line_endings);
 }
+
+/// Generate every order of the selected diff arguments.
+fn permutations<'a>(args: &mut [&'a str], at: usize, run: &mut impl FnMut(&[&'a str])) {
+    if at == args.len() {
+        run(args);
+    } else {
+        for next in at..args.len() {
+            args.swap(at, next);
+            permutations(args, at + 1, run);
+            args.swap(at, next);
+        }
+    }
+}
+
+#[test]
+fn tree_diff_option_orders() {
+    let h = Harness::new(Fixture::Clean);
+    without_system_line_endings(&h);
+    write(&h, "한 with space.txt", "staged\n");
+    git(&h, &["add", "--all"]);
+    let switches = ["--cached", "--no-renames", "-z"];
+    for format in ["--name-only", "--name-status"] {
+        for mask in 0..1 << switches.len() {
+            let mut options = vec![format, "HEAD"];
+            options.extend(
+                switches
+                    .into_iter()
+                    .enumerate()
+                    .filter_map(|(bit, arg)| (mask & (1 << bit) != 0).then_some(arg)),
+            );
+            permutations(&mut options, 0, &mut |options| {
+                let mut args = vec!["diff"];
+                args.extend_from_slice(options);
+                h.assert(&args, Native);
+                args.push("--");
+                h.assert(&args, Native);
+            });
+        }
+    }
+}
+
+#[test]
+fn tree_diff_index_and_worktree_states() {
+    for staged in ["clean", "edit", "add", "rename"] {
+        for worktree in ["clean", "edit", "delete", "untracked"] {
+            let mut h = Harness::new(Fixture::Clean);
+            h.name = format!("{staged} index / {worktree} worktree");
+            without_system_line_endings(&h);
+            match staged {
+                "edit" => write(&h, "tracked.txt", "staged\n"),
+                "add" => write(&h, "한 with space.txt", "added\n"),
+                "rename" => git(&h, &["mv", "tracked.txt", "한 with space.txt"]),
+                _ => {}
+            }
+            git(&h, &["add", "--all"]);
+            let tracked = if staged == "rename" {
+                "한 with space.txt"
+            } else {
+                "tracked.txt"
+            };
+            match worktree {
+                "edit" => write(&h, tracked, "original\nmore\n"),
+                "delete" => fs::remove_file(h.repo.path().join(tracked)).unwrap(),
+                "untracked" => write(&h, "untracked.txt", "untracked\n"),
+                _ => {}
+            }
+            for cached in [false, true] {
+                for (format, nul) in [("--name-only", false), ("--name-status", true)] {
+                    let mut args = vec!["diff", format, "--no-renames"];
+                    args.extend(cached.then_some("--cached"));
+                    args.extend(nul.then_some("-z"));
+                    args.push(if cached { "HEAD" } else { "main" });
+                    args.extend(cached.then_some("--"));
+                    let expect = if !cached && staged == "edit" && worktree == "edit" {
+                        Fallback
+                    } else {
+                        Native
+                    };
+                    h.assert_route(&args, expect, None);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn tree_diff_delegates_unsupported_pieces_and_states() {
+    const CACHED: &[&str] = &["diff", "--cached", "--name-only", "HEAD", "--"];
+    const BASE: &[&str] = &["diff", "--name-status", "--no-renames", "-z", "main"];
+    let h = Harness::new(Fixture::Clean);
+    without_system_line_endings(&h);
+    for args in [
+        &["diff", "HEAD"][..],
+        &["diff", "--name-only", "--patch", "HEAD"],
+        &["diff", "--name-only", "--exit-code", "HEAD"],
+        &[
+            "diff",
+            "--cached",
+            "--name-only",
+            "HEAD",
+            "--",
+            "tracked.txt",
+        ],
+        &["diff", "--name-status", "--name-only", "HEAD"],
+        &["diff", "--name-status", "-z", "missing-branch"],
+    ] {
+        h.assert(args, Fallback);
+    }
+    git(&h, &["mv", "tracked.txt", "renamed.txt"]);
+    h.assert(CACHED, Fallback);
+    config(&h, "diff.renames", "false");
+    h.assert(CACHED, Native);
+    write(&h, "main", "name also in worktree\n");
+    h.assert(BASE, Fallback);
+    let mut disambiguated = BASE.to_vec();
+    disambiguated.push("--");
+    h.assert(&disambiguated, Native);
+    config(&h, "core.quotePath", "false");
+    write(&h, "한.txt", "quoted only when configured\n");
+    git(&h, &["add", "main", "한.txt"]);
+    h.assert(CACHED, Native);
+    git(&h, &["update-index", "--assume-unchanged", "renamed.txt"]);
+    h.assert(CACHED, Fallback);
+}
+
+#[test]
+fn tree_diff_repository_boundaries() {
+    const CACHED: &[&str] = &["diff", "--cached", "--name-only", "HEAD", "--"];
+    let h = Harness::new(Fixture::Clean);
+    without_system_line_endings(&h);
+    write(&h, "deep/a/b/c/d", "deep\n");
+    git(&h, &["add", "deep"]);
+    git(&h, &["commit", "-qm", "deep"]);
+    git(&h, &["rm", "-qr", "deep"]);
+    config(&h, "core.maxTreeDepth", "1");
+    h.assert(CACHED, Fallback);
+    git(&h, &["config", "--unset", "core.maxTreeDepth"]);
+    let head = h.git(&["rev-parse", "HEAD"]);
+    let graft = std::str::from_utf8(&head.stdout).unwrap();
+    for (path, contents) in [(".git/shallow", "bad\n"), (".git/info/grafts", graft)] {
+        write(&h, path, contents);
+        h.assert(CACHED, Fallback);
+        fs::remove_file(h.repo.path().join(path)).unwrap();
+    }
+
+    write(&h, "tracked.txt", "longer than the committed contents\n");
+    let blob = h.git(&["rev-parse", "HEAD:tracked.txt"]);
+    let (dir, name) = std::str::from_utf8(&blob.stdout)
+        .unwrap()
+        .trim()
+        .split_at(2);
+    let loose = h.repo.path().join(".git/objects").join(dir).join(name);
+    let saved = loose.with_extension("saved");
+    fs::rename(&loose, &saved).unwrap();
+    h.assert_route(
+        &["diff", "--name-status", "--no-renames", "-z", "HEAD"],
+        Fallback,
+        None,
+    );
+    fs::rename(saved, loose).unwrap();
+    git(&h, &["reset", "--hard", "-q"]);
+    side_branch(&h);
+    git(&h, &["checkout", "-q", "side"]);
+    git(&h, &["rm", "-q", "tracked.txt"]);
+    write(&h, "tracked.txt/inside.txt", "directory replaces file\n");
+    git(&h, &["add", "--all"]);
+    let args = ["diff", "--name-status", "--no-renames", "-z", "main", "--"];
+    h.assert(&args, Native);
+    git(&h, &["tag", "main", "HEAD"]);
+    h.assert(&args, Fallback);
+    git(&h, &["tag", "-d", "main"]);
+
+    // Git prints a diagnostic for unknown optional index extensions.
+    let index = h.repo.path().join(".git/index");
+    let mut bytes = fs::read(&index).unwrap();
+    bytes.truncate(bytes.len() - 20);
+    bytes.extend(b"TEST\0\0\0\0");
+    bytes.extend([0; 20]);
+    fs::write(index, bytes).unwrap();
+    h.assert_route(&args, Fallback, None);
+}
+
+#[cfg(unix)]
+#[test]
+fn tree_diff_loose_replace_symlink_falls_back() {
+    let h = Harness::new(Fixture::Clean);
+    without_system_line_endings(&h);
+    side_branch(&h);
+    let head = h.git(&["rev-parse", "HEAD"]);
+    let oid = std::str::from_utf8(&head.stdout).unwrap().trim();
+    let replace = h.repo.path().join(".git/refs/replace");
+    fs::create_dir(&replace).unwrap();
+    std::os::unix::fs::symlink("../../refs/heads/side", replace.join(oid)).unwrap();
+    for (format, stdout) in [
+        ("--name-only", "side.txt\n"),
+        ("--name-status", "D\tside.txt\n"),
+    ] {
+        let args = ["diff", "--cached", format, "HEAD", "--"];
+        let oracle = h.git(&args);
+        assert_eq!(oracle.stdout, stdout.as_bytes());
+        h.assert_route(&args, Fallback, Some(oracle));
+    }
+}

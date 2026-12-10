@@ -13,7 +13,7 @@
 mod cache_tree;
 mod ewah;
 mod extensions;
-mod index;
+pub(super) mod index;
 mod others;
 pub(super) use others::answer as others;
 mod untracked;

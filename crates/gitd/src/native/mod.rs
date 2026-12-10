@@ -16,6 +16,7 @@ mod config_files;
 mod environment;
 mod gitdir;
 mod history;
+mod local_ref;
 mod loose_commit;
 mod mailmap_files;
 mod pack_index;
@@ -153,7 +154,10 @@ fn open(cwd: &Path, form: &Form) -> Option<gix::Repository> {
 /// Whether git runs the command only in a work tree (`NEED_WORK_TREE` in
 /// `git.c`, or the command's own `setup_work_tree`).
 const fn needs_work_tree(form: &Form) -> bool {
-    matches!(form, Form::Status(_) | Form::DiffNameStatus)
+    matches!(
+        form,
+        Form::Status(_) | Form::DiffNameStatus | Form::DiffNames(_)
+    )
 }
 
 /// Whether `cwd` is in a directory git takes for a repository itself

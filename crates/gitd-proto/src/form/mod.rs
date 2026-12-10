@@ -35,6 +35,7 @@ crate::gitd_commands!(declare_forms);
 
 pub use cat_file::CatFile;
 pub use config_get::ConfigGet;
+pub use diff::{DiffNames, DiffOutput, DiffTarget};
 pub use for_each_ref::{Atom, ForEachRef};
 pub use log::{Ending, Log, Part};
 pub use ls_files::LsFiles;
@@ -140,7 +141,6 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
             textconv: true,
         }),
         Form::Log(log_template),
-        Form::DiffNameStatus,
         Form::ConfigGet(config_get_example()),
         Form::ForEachRef(refs),
         Form::ForEachRef(objects),
@@ -148,6 +148,7 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
     ]
     .into_iter()
     .chain(status_examples())
+    .chain(diff::examples())
     .map(|form| {
         let argv: &'static [&'static str] = match &form {
             Form::RevParseHead => &["rev-parse", "HEAD"],
@@ -172,6 +173,7 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
             Form::Show(_) => &["show", "--textconv", "HEAD:tracked.txt"],
             Form::Status(status) => status_example_args(status),
             Form::DiffNameStatus => &["diff", "--name-status", "-z", "--diff-filter=ADMR", "--"],
+            Form::DiffNames(_) => &["diff", "--cached", "--name-only", "HEAD", "--"],
             Form::ConfigGet(_) => &["config", "--get", "core.bare"],
             Form::ForEachRef(refs) if refs.atoms.contains(&Atom::PeeledObjectName) => object_query,
             Form::SubmoduleStatus => &["submodule", "status"],

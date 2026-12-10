@@ -31,6 +31,7 @@ fn check(harness: &Harness, expected: Expect) {
             | gitd_proto::form::Form::ForEachRef(_)
             | gitd_proto::form::Form::Status(_)
             | gitd_proto::form::Form::Show(_)
+            | gitd_proto::form::Form::DiffNames(_)
             | gitd_proto::form::Form::LsTree => expected,
             gitd_proto::form::Form::SubmoduleStatus => continue,
         };

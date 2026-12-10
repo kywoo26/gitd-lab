@@ -268,6 +268,7 @@ mod tests {
                 Form::SubmoduleStatus
                     | Form::Status(_)
                     | Form::DiffNameStatus
+                    | Form::DiffNames(_)
                     | Form::LsFilesStage(_)
                     | Form::LsFilesOthers
             );

@@ -17,7 +17,6 @@
 mod commit;
 mod decorations;
 mod mailmap;
-mod start;
 mod walk;
 
 // `status` counts ahead and behind over the same reading of a commit.
@@ -88,7 +87,7 @@ pub(super) fn answer(log: &Log, repo: &gix::Repository) -> Option<Vec<u8>> {
         }
         ids
     } else {
-        let start = start::resolve(repo, log.reference.as_deref())?;
+        let start = super::local_ref::resolve(repo, log.reference.as_deref())?;
         walk::walk(start, max_count, read)?
     };
     if log.reverse {
