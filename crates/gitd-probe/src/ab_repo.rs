@@ -23,7 +23,9 @@ fn resolve(git: &Path, repo: &Path, flag: &str) -> io::Result<PathBuf> {
     let bytes = checked(git, repo, &["rev-parse", "--path-format=absolute", flag])?;
     let path =
         String::from_utf8(bytes).map_err(|_| io::Error::other("repository path is not UTF-8"))?;
-    Path::new(path.trim_end_matches(['\r', '\n'])).canonicalize()
+    // Keep Git's ordinary absolute worktree path for the request. On Windows
+    // canonicalize adds a verbatim prefix that the Node helper never sends.
+    std::path::absolute(path.trim_end_matches(['\r', '\n']))
 }
 
 pub(crate) fn inspect(
@@ -40,9 +42,13 @@ pub(crate) fn inspect(
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."))
         .canonicalize()?;
-    if [root.as_path(), common.as_path(), git_dir.as_path()]
-        .iter()
-        .any(|parent| scratch.starts_with(parent) || output_dir.starts_with(parent))
+    if [
+        root.canonicalize()?,
+        common.canonicalize()?,
+        git_dir.canonicalize()?,
+    ]
+    .iter()
+    .any(|parent| scratch.starts_with(parent) || output_dir.starts_with(parent))
     {
         return Err(io::Error::other(
             "scratch and report must be outside the target repository",
