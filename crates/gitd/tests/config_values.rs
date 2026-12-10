@@ -5,11 +5,10 @@
 //! accepts and near misses (case, leading zeros, bases, units, ranges,
 //! spaces, prefixes, missing and empty values). Each form is sent to
 //! `gitd --stdio` for the union of keys checked by all forms, so a key
-//! assigned to the wrong form can still be caught. On Windows, the
-//! shell-backed submodule command runs only its own keys in this matrix;
-//! the normal submodule fixtures and common startup regressions still run.
-//! An in-process answer must match git's stdout and exit code, with nothing
-//! on stderr.
+//! assigned to the wrong form can still be caught. On Windows, where a git
+//! process costs too much for that, each value meets one form and the
+//! forms take turns (`try_key`). An in-process answer must match git's
+//! stdout and exit code, with nothing on stderr.
 //! A key added to the rules is tried here without a change to this file.
 
 #![expect(clippy::unwrap_used, reason = "test helpers fail by panicking")]
@@ -261,10 +260,26 @@ impl Worker {
             .unwrap()
     }
 
-    /// Tries every value of `key`. Returns what was tried and what differed.
-    fn try_key(&mut self, argv: &[&str], key: &Key) -> (usize, usize, Vec<String>) {
+    /// Tries the values of `key` with the form `argv`, which is the form
+    /// number `turn.0` of `turn.1`. Returns what was tried and what differed.
+    ///
+    /// Every value meets every form where a git process is cheap. On
+    /// Windows one costs some twenty times more, and the whole product no
+    /// longer fits the time CI gives a job; there every value meets one
+    /// form, each in turn. Values are checked by the same code on both.
+    fn try_key(
+        &mut self,
+        argv: &[&str],
+        key: &Key,
+        turn: (usize, usize),
+    ) -> (usize, usize, Vec<String>) {
         let (mut tried, mut native, mut wrong) = (0, 0, Vec::new());
-        for value in corpus(key.value) {
+        // Keys with few values start at different forms.
+        let first = key.section.len() + key.name.len();
+        for (at, value) in corpus(key.value).into_iter().enumerate() {
+            if cfg!(windows) && (first + at) % turn.1 != turn.0 {
+                continue;
+            }
             self.set(key, value.as_deref());
             tried += 1;
             let Some((stdout, code)) = self.ask(argv) else {
@@ -311,23 +326,11 @@ fn every_checked_key_and_value_matches_git_or_falls_back() {
         (a.section, &a.subsection, a.name).cmp(&(b.section, &b.subsection, b.name))
     });
     checked.dedup();
-    let builtin_keys: Vec<_> = forms
-        .iter()
-        .filter(|(form, _)| *form != form::Form::SubmoduleStatus)
-        .flat_map(|(form, _)| keys(form))
-        .collect();
-    let builtin_keys = &builtin_keys;
     let keys: Vec<_> = checked
         .iter()
         .flat_map(|key| {
-            forms
-                .iter()
-                .filter(move |(form, _)| {
-                    !cfg!(windows)
-                        || *form != form::Form::SubmoduleStatus
-                        || !builtin_keys.contains(key)
-                })
-                .map(move |(_, argv)| (*argv, key))
+            let (turns, count) = (forms.iter().enumerate(), forms.len());
+            turns.map(move |(turn, (_, argv))| (*argv, key, (turn, count)))
         })
         .collect();
     assert!(keys.len() > 100, "{} keys", keys.len());
@@ -342,8 +345,8 @@ fn every_checked_key_and_value_matches_git_or_falls_back() {
                 scope.spawn(move || {
                     let mut worker = Worker::new();
                     let mut total = (0, 0, Vec::new());
-                    for (argv, key) in keys {
-                        let (tried, native, wrong) = worker.try_key(argv, key);
+                    for &(argv, key, turn) in keys {
+                        let (tried, native, wrong) = worker.try_key(argv, key, turn);
                         total.0 += tried;
                         total.1 += native;
                         total.2.extend(wrong);

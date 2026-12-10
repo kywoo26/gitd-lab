@@ -19,6 +19,9 @@ mod decorations;
 mod mailmap;
 mod walk;
 
+// `status` counts ahead and behind over the same reading of a commit.
+pub(super) use walk::parse;
+
 use std::collections::HashMap;
 
 use gitd_proto::form::{Ending, Log, Part};

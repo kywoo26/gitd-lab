@@ -5,6 +5,11 @@
 //! `advice.c`, `repo-settings.c`, `setup.c`, `config.c`). Where these paths
 //! read a key or two of another command's section, those keys are listed
 //! and the rest pass. Sections not listed pass.
+//!
+//! `status` also parses `status.*`, `column.*` and the status colors
+//! (`builtin/commit.c`, `git_status_config`). Those are rules of its own
+//! (`STATUS_RULES`), so that a value only `status` rejects costs no other
+//! command its answer.
 
 use gitd_proto::form::{Atom, Form};
 
@@ -171,23 +176,28 @@ const DIFF_DRIVER: &[(&str, Value)] = &[
     ),
 ];
 
-/// `[color]`.
-const COLOR: &[(&str, Value)] = &[
-    ("ui", ColorBool),
-    ("diff", ColorBool),
-    ("grep", ColorBool),
-    ("advice", ColorBool),
-    ("pager", Bool),
-    ("branch", Text),
-    ("status", Text),
-    ("interactive", Text),
-    ("showbranch", Text),
-    ("remote", Text),
-    ("transport", Text),
-    ("push", Text),
-    ("decorate", Text),
-    ("blame", Text),
-];
+/// `[color]`. Only `status` parses `color.status`; to the rest it is text.
+macro_rules! color {
+    ($status:expr) => {
+        &[
+            ("ui", ColorBool),
+            ("diff", ColorBool),
+            ("grep", ColorBool),
+            ("advice", ColorBool),
+            ("pager", Bool),
+            ("branch", Text),
+            ("status", $status),
+            ("interactive", Text),
+            ("showbranch", Text),
+            ("remote", Text),
+            ("transport", Text),
+            ("push", Text),
+            ("decorate", Text),
+            ("blame", Text),
+        ]
+    };
+}
+const COLOR: &[(&str, Value)] = color!(Text);
 
 const GREP: &[(&str, Value)] = &[
     ("extendedregexp", Bool),
@@ -234,6 +244,40 @@ const FORMAT: &[(&str, Value)] = &[
     ("attach", Text),
     ("from", Text),
 ];
+
+/// What `status` does with a value of these is in `native::status`.
+const STATUS: &[(&str, Value)] = &[
+    ("showuntrackedfiles", OneOf(&["no", "normal", "all"])),
+    ("showstash", Bool),
+    ("relativepaths", Bool),
+    ("renames", BoolOr(&["copy", "copies"])),
+    ("renamelimit", INT),
+    ("branch", Bool),
+    ("short", Bool),
+    ("aheadbehind", Bool),
+    ("displaycommentprefix", Bool),
+    ("submodulesummary", Bool),
+    ("color", ColorBool),
+];
+
+/// The slots `parse_status_slot` knows; git skips any other.
+const STATUS_COLORS: &[(&str, Value)] = &[
+    ("header", Color),
+    ("branch", Color),
+    ("added", Color),
+    ("updated", Color),
+    ("changed", Color),
+    ("untracked", Color),
+    ("nobranch", Color),
+    ("unmerged", Color),
+    ("localbranch", Color),
+    ("remotebranch", Color),
+];
+
+/// One layout word; git also takes several.
+const COLUMN: Value = OneOf(&[
+    "always", "never", "auto", "column", "row", "plain", "dense", "nodense",
+]);
 
 const NOTES: &[(&str, Value)] = &[
     ("displayref", Text),
@@ -472,6 +516,28 @@ const UPSTREAM_RULES: &[Rule] = &[
     ),
 ];
 
+/// What `status` parses besides the common rules. These come first, so
+/// its `[color]` is the one checked.
+const STATUS_RULES: &[Rule] = &[
+    rule("color", Names::None, Check::Strict(color!(ColorBool))),
+    rule(
+        "color",
+        Names::These(&["status"]),
+        Check::Partial(STATUS_COLORS),
+    ),
+    rule(
+        "status",
+        Names::These(&["color"]),
+        Check::Partial(STATUS_COLORS),
+    ),
+    rule("status", Names::None, Check::Partial(STATUS)),
+    rule(
+        "column",
+        Names::None,
+        Check::Partial(&[("ui", COLUMN), ("status", COLUMN)]),
+    ),
+];
+
 // Keep a rule common if a startup configuration reader in any supported
 // Git version reads it for all commands.
 pub(super) fn rules(form: &Form) -> impl Iterator<Item = &'static Rule> {
@@ -481,13 +547,17 @@ pub(super) fn rules(form: &Form) -> impl Iterator<Item = &'static Rule> {
         form,
         Form::Log(_) | Form::ConfigGet(_) | Form::SubmoduleStatus
     );
-    let submodule = matches!(form, Form::SubmoduleStatus);
-    let upstream = matches!(form, Form::ForEachRef(refs) if refs.atoms.contains(&Atom::Track));
-    SUBMODULE_RULES
-        .iter()
-        .filter(move |_| submodule)
+    // `status` reads the index, the submodules and, for its branch lines,
+    // the remotes; its diff settings are those of `diff`.
+    let status = matches!(form, Form::Status(_));
+    let submodule = status || matches!(form, Form::SubmoduleStatus);
+    let upstream = matches!(form, Form::Status(status) if status.branch)
+        || matches!(form, Form::ForEachRef(refs) if refs.atoms.contains(&Atom::Track));
+    (STATUS_RULES.iter().filter(move |_| status))
+        .chain(SUBMODULE_RULES.iter().filter(move |_| submodule))
         .chain(RULES.iter().filter(move |rule| match rule.section {
-            "log" | "diff" | "grep" | "format" | "pretty" | "notes" => log,
+            "diff" => log || status,
+            "log" | "grep" | "format" | "pretty" | "notes" => log,
             _ => true,
         }))
         .chain(UPSTREAM_RULES.iter().filter(move |_| upstream))

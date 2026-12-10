@@ -18,7 +18,9 @@ fn check(harness: &Harness, expected: Expect) {
             gitd_proto::form::Form::RevParseHead | gitd_proto::form::Form::ConfigGet(_) => {
                 Expect::Native
             }
-            gitd_proto::form::Form::Log(_) | gitd_proto::form::Form::ForEachRef(_) => expected,
+            gitd_proto::form::Form::Log(_)
+            | gitd_proto::form::Form::ForEachRef(_)
+            | gitd_proto::form::Form::Status(_) => expected,
             gitd_proto::form::Form::SubmoduleStatus => continue,
         };
         harness.assert(argv, route);
