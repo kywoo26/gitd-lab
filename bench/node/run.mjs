@@ -2,7 +2,7 @@ import { runGit } from '../../clients/node/gitd-client.mjs';
 import { withMode } from './modes.mjs';
 import { cleanEnv, withAgent } from './profile.mjs';
 
-async function replay(argv, cwd, concurrency, mode, run) {
+export async function replay(argv, cwd, concurrency, mode, run) {
   const calls = [];
   const start = performance.now();
   for (let i = 0; i < argv.length; i += i === 0 ? 1 : concurrency) {

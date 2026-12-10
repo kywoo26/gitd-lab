@@ -1,13 +1,47 @@
 import assert from 'node:assert/strict';
-import { mkdir, readdir, rename, utimes, writeFile } from 'node:fs/promises';
-import { join, relative, sep } from 'node:path';
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, utimes, writeFile } from 'node:fs/promises';
+import { join, relative, resolve, sep } from 'node:path';
 import { runGit } from '../../clients/node/gitd-client.mjs';
+import { gitFirst } from './modes.mjs';
+import { cleanEnv } from './profile.mjs';
 
 const readme = 'docs/readme.txt';
 const staged = 'd00/s00/file.txt';
 const unstaged = 'd00/s01/file.txt';
 const missing = 'd00/s02/file.txt';
 const untracked = 'd00/s02/new.txt';
+
+export async function withAppScenarios(git, run) {
+  const readCalls = async name => JSON.parse(await readFile(new URL(name, import.meta.url), 'utf8'));
+  const best = await readCalls('calls-app-best.json');
+  const typical = best.concat(await readCalls('calls-app-typical-extra.json'));
+  assert.equal(best.length, 22);
+  assert.equal(typical.length, 28);
+
+  const scratch = resolve('.scratch');
+  await mkdir(scratch, { recursive: true });
+  const dir = await mkdtemp(join(scratch, 'app-'));
+  try {
+    const home = join(dir, 'home');
+    await mkdir(home);
+    const isolated = /^(?:GIT_|GITD_|LC_|LANG$|LANGUAGE$|HOME$|XDG_CONFIG_HOME$|TMPDIR$|TMP$|TEMP$)/i;
+    const env = gitFirst(Object.fromEntries(Object.entries(cleanEnv(process.env))
+      .filter(([name]) => !isolated.test(name))), git);
+    Object.assign(env, { HOME: home, XDG_CONFIG_HOME: home, GIT_CONFIG_NOSYSTEM: '1',
+      GIT_CONFIG_GLOBAL: join(home, '.gitconfig'), LC_ALL: 'C', TZ: 'UTC',
+      GIT_OPTIONAL_LOCKS: '0', TMPDIR: dir, TMP: dir, TEMP: dir });
+    const version = await runGit(['--version'], { cwd: dir, env, git });
+    assert.equal(version.code, 0, version.stderr.toString('utf8'));
+
+    for (const [name, argv] of [['best', best], ['typical', typical]]) {
+      const cwd = join(dir, name);
+      await appFixture(cwd, git, env, name === 'typical');
+      await run({ name, argv, cwd, env, version: version.stdout.toString('utf8').trim(), dir });
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
 
 export async function appFixture(cwd, git, env, dirty) {
   await mkdir(cwd);

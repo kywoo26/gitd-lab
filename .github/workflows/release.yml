@@ -4,6 +4,13 @@ name: release
 # A v* tag also attaches them to this repository's GitHub Release.
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/release.yml'
+      - 'Cargo.toml'
+      - 'bench/node/**'
+      - 'clients/node/**'
+      - 'docs/FIELD-GUIDE.md'
   push:
     tags: ["v*"]
 
@@ -44,6 +51,10 @@ jobs:
           RUSTFLAGS: ${{ runner.os == 'Windows' && '-C target-feature=+crt-static' || '' }}
         run: cargo build --locked --release --target "${{ matrix.target }}" -p gitd -p gitc -p gitd-probe
 
+      - name: Build instrumentable Linux helper and shim
+        if: runner.os == 'Linux'
+        run: cargo build --locked --release --target x86_64-unknown-linux-gnu -p gitd -p spawn-tax
+
       - name: Stage the bundle
         shell: bash
         run: |
@@ -51,9 +62,17 @@ jobs:
           mkdir -p "stage/$NAME"
           for b in gitd gitc gitd-probe; do cp "$OUT/$b$EXT" "stage/$NAME/"; done
           mkdir -p "stage/$NAME/clients" && cp -r clients/node "stage/$NAME/clients/node"
+          mkdir -p "stage/$NAME/bench/node"
+          cp bench/node/{field-replay,app-fixture,modes,profile,run,unverified-pipe}.mjs \
+            bench/node/calls-app-{best,typical-extra}.json "stage/$NAME/bench/node/"
           cp LICENSE-MIT LICENSE-APACHE "stage/$NAME/"
-          if [ -f docs/FIELD-GUIDE.md ]; then cp docs/FIELD-GUIDE.md "stage/$NAME/"; fi
+          cp docs/FIELD-GUIDE.md "stage/$NAME/"
           cargo tree --locked --target "${{ matrix.target }}" -p gitd -p gitc -p gitd-probe > "stage/$NAME/DEPENDENCIES.txt"
+          if [ "$RUNNER_OS" = Linux ]; then
+            mkdir -p "stage/$NAME/sim"
+            cp target/x86_64-unknown-linux-gnu/release/{gitd,libspawn_tax.so} "stage/$NAME/sim/"
+            cargo tree --locked --target x86_64-unknown-linux-gnu -p gitd -p spawn-tax > "stage/$NAME/sim/DEPENDENCIES.txt"
+          fi
           (cd "stage/$NAME" && find . -type f ! -name SHA256SUMS | sort | xargs sha256sum > SHA256SUMS)
           cat "stage/$NAME/SHA256SUMS"
 
@@ -79,7 +98,7 @@ jobs:
         shell: pwsh
         run: |
           Expand-Archive "$env:NAME.zip" -DestinationPath "$env:RUNNER_TEMP/unpacked"
-          "$env:RUNNER_TEMP/unpacked/$env:NAME" | Set-Content unpacked.path
+          "$env:RUNNER_TEMP/unpacked/$env:NAME".Replace('\', '/') | Set-Content -NoNewline unpacked.path
       - name: Unpack and run (Linux)
         if: runner.os == 'Linux'
         shell: bash
@@ -87,21 +106,26 @@ jobs:
           mkdir "$RUNNER_TEMP/unpacked"
           tar -C "$RUNNER_TEMP/unpacked" -xzf "$NAME.tar.gz"
           echo "$RUNNER_TEMP/unpacked/$NAME" > unpacked.path
-      - name: Smoke test the unpacked executables
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 'lts/*'
+      - name: Smoke test from the unpacked bundle
         shell: bash
         run: |
           set -euo pipefail
-          dir="$(cat unpacked.path)"
-          # The checkout is a git repository, so gitd can answer from it.
-          (cd "$dir" && sha256sum -c SHA256SUMS)
-          "$dir/gitc$EXT" --version
-          "$dir/gitd$EXT" repeat 1 rev-parse HEAD
-          "$dir/gitd-probe$EXT" --quick --out "$RUNNER_TEMP/probe.json"
+          cd "$(cat unpacked.path)"
+          sha256sum -c SHA256SUMS
+          "./gitc$EXT" --version
+          "./gitd-probe$EXT" --quick --out "$RUNNER_TEMP/probe.json"
+          node bench/node/field-replay.mjs
+          node -e "if (require('./.scratch/field-replay.json').rows.filter(row => row.phase !== 'git spawn').some(row => row.calls[3].route !== 'native')) process.exit(1)"
           if [ "$RUNNER_OS" = Linux ]; then
-            file "$dir/gitd" | grep -E 'statically linked|static-pie'
+            file gitd | grep -E 'statically linked|static-pie'
+            node bench/node/field-replay.mjs --linux-delays --out .scratch/linux-delays.json
           fi
 
       - uses: actions/attest-build-provenance@v4
+        if: github.event_name != 'pull_request'
         with:
           subject-path: |
             ${{ matrix.name }}.zip
