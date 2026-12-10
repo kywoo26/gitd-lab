@@ -161,6 +161,17 @@ fn shorten(repo: &Repository, ids: &BTreeMap<&str, ObjectId>, dest: &str) -> Opt
 
 fn track(repo: &Repository, ours: ObjectId, theirs: Option<ObjectId>) -> Option<String> {
     if let Some(theirs) = theirs {
+        // Git can diagnose an unreadable graph while looking up either tip.
+        if repo
+            .config_snapshot()
+            .boolean("core.commitGraph")
+            .unwrap_or(true)
+            && ["objects/info/commit-graph", "objects/info/commit-graphs"]
+                .iter()
+                .any(|path| repo.common_dir().join(path).exists())
+        {
+            return None;
+        }
         let ours_commit = repo.find_commit(ours).ok()?;
         let theirs_commit = repo.find_commit(theirs).ok()?;
         ours_commit.decode().ok()?;
