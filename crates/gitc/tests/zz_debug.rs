@@ -15,17 +15,19 @@ fn zz_debug_windows() {
     let sys = run(&["config", "--system", "--show-origin", "-l"]);
     let all = run(&["config", "--show-origin", "-l"]);
     let attrs = run(&["config", "--get", "core.attributesfile"]);
-    let mut found = String::new();
-    for base in [
+    let found: Vec<String> = [
         "C:/Program Files/Git/etc",
         "C:/Program Files/Git/mingw64/etc",
         "C:/Program Files/Git/usr/etc",
-    ] {
-        found += &format!(
-            "{base}: {:?}\n",
-            std::fs::read_dir(base).map(|d| d.flatten().map(|e| e.file_name()).collect::<Vec<_>>())
-        );
-    }
+    ]
+    .iter()
+    .map(|base| {
+        let names =
+            std::fs::read_dir(base).map(|d| d.flatten().map(|e| e.file_name()).collect::<Vec<_>>());
+        format!("{base}: {names:?}")
+    })
+    .collect();
+    let found = found.join("\n");
     assert_eq!(
         format!("DEBUG exec={exec}\nSYS={sys}\nALL={all}\nATTRS={attrs}\n{found}"),
         ""
