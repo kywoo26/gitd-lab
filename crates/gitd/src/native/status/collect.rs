@@ -80,6 +80,7 @@ pub(super) fn changes(
     refresh: bool,
 ) -> Option<Changes> {
     let index = plain_index(repo)?;
+    super::rules::standard_excludes_quiet(repo)?;
     let mut tracked = super::staged::staged(repo, &head_tree, &index, copies)?;
     // git runs a status in every checked-out submodule, without the
     // untracked files when it lists none itself (`wt-status.c`,
