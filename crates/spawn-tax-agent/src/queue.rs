@@ -118,3 +118,74 @@ impl<T> Queue<T> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc;
+    use std::thread;
+    use std::time::Duration;
+
+    use super::*;
+
+    #[test]
+    fn workers_drain_eight_requests_in_fifo_waves() {
+        const REQUESTS: usize = 8;
+        for workers in [2, 8] {
+            let queue = Queue::new();
+            // Fill the real queue before any worker can dequeue a request.
+            for request in 0..REQUESTS {
+                queue.push(request, None, false);
+            }
+            let all_queued = Instant::now();
+            queue.close();
+
+            thread::scope(|scope| {
+                let (enter, entered) = mpsc::channel();
+                for _ in 0..workers {
+                    let queue = &queue;
+                    let enter = enter.clone();
+                    scope.spawn(move || {
+                        queue.work(|request, queued, started| {
+                            let (release, released) = mpsc::channel();
+                            if enter.send((request, queued, started, release)).is_ok() {
+                                let _ = released.recv();
+                            }
+                        });
+                    });
+                }
+                drop(enter);
+
+                let mut earliest_start = all_queued;
+                for first in (0..REQUESTS).step_by(workers) {
+                    // Hold every worker in its handler until we inspect the saturated queue.
+                    let wave: Vec<_> = (0..workers)
+                        .map(|_| entered.recv_timeout(Duration::from_secs(10)).unwrap())
+                        .collect();
+                    let mut requests: Vec<_> = wave
+                        .iter()
+                        .map(|&(request, queued, started, _)| {
+                            assert!(queued <= all_queued);
+                            assert!(started >= earliest_start, "request {request}");
+                            request
+                        })
+                        .collect();
+                    requests.sort_unstable();
+                    assert_eq!(requests, (first..first + workers).collect::<Vec<_>>());
+                    {
+                        let state = queue.state.lock().unwrap();
+                        assert_eq!(state.active, workers);
+                        assert_eq!(state.pending.len(), REQUESTS - first - workers);
+                    }
+                    earliest_start = Instant::now();
+                    for (_, _, _, release) in wave {
+                        release.send(()).unwrap();
+                    }
+                }
+                assert!(matches!(
+                    entered.recv_timeout(Duration::from_secs(10)),
+                    Err(mpsc::RecvTimeoutError::Disconnected)
+                ));
+            });
+        }
+    }
+}

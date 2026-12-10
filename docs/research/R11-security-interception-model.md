@@ -655,7 +655,7 @@ v2를 만든 뒤 아래 예측이 맞는지 확인한다. 예측이 틀리면 �
 |---|---|---|
 | T1 | 같은 exe(사용자 경로에 복사한 작은 바이너리)를 두 번 실행 | 첫 회 ≥ 둘째 회 + `untrusted_image_ms` × 0.8. 에이전트 로그에서 첫 회 `IMAGE` miss, 둘째 회 hit |
 | T2 | exe를 다시 쓴다(내용 1바이트 추가, mtime 변경) | 다시 miss. `touch`만 해도 miss. **rename만 하면 hit**(신원 유지) |
-| T3 | `workers=2`, 처리 시간 S인 첫 실행 exe 8개를 동시에 시작 | 전체 벽시계 ≈ 4S(±25%). 8개 중 6개의 `queue_wait_us` > 0. `workers=8`이면 ≈ S |
+| T3 | 작업자 2개·8개로 각각 첫 실행 exe 8개 시작, 별도 대기열 시험에서 요청 8개를 미리 넣고 작업자를 차례로 해제 | 에이전트의 실제 작업자 수와 8개 프로세스의 검사 로그가 일치. 대기열은 작업자 2개에서 FIFO 순으로 2건씩 네 번, 8개에서 8건을 한 번에 꺼냄. 에이전트 IPC 시험은 응답과 로그의 `queue_wait_us`가 일치하는지 확인 |
 | T4 | 1 MiB 파일을 쓰고 닫고 다시 연다(`write_scan=on_close`) | `close()` 시간 ≥ `scan_fixed_us` + 1 MiB/`scan_mbps`. 다시 열기는 hit. `on_next_open`이면 close가 빠르고 다시 열기가 miss |
 | T5 | `stat`, `O_PATH` 열기, 디렉터리 열기, 없는 파일 열기 | 에이전트 요청 0건. shim의 셈만 오름 |
 | T6 | `fork` 뒤 exec 없이 자식에서 파일 열기 | 자식 pid로 새 연결이 생기고, 요청이 자식 pid로 기록됨 |
