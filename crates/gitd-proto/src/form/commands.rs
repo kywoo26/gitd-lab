@@ -15,7 +15,7 @@ macro_rules! gitd_commands {
             merge_base "merge-base" => merge_base::parse(args).map(Form::MergeBase);
                 MergeBase(revs: [String; 2]) => merge_base::answer(revs, repo);
             rev_list "rev-list" => rev_list::parse(args).map(Form::RevList);
-                RevList(revs: [String; 2]) => rev_list::answer(revs, repo, cwd);
+                RevList(list: RevList) => rev_list::answer(list, repo, cwd);
             cat_file "cat-file" => cat_file::parse(args);
                 CatFile(target: CatFile) => cat_file::answer(target, repo);
             show "show" => show::parse(args);

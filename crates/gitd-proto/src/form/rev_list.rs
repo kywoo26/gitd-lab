@@ -1,7 +1,24 @@
-//! `git rev-list --count <commit>..<commit>`.
+//! Range counts and parent lists.
 
-pub(super) fn parse(args: &[String]) -> Option<[String; 2]> {
-    let mut args = super::revision::operands(args, "--count")?;
-    let (left, right) = args.next()?.split_once("..")?;
-    args.next().is_none().then(|| super::revision::pair(left, right))?
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RevList {
+    Count([String; 2]),
+    Parents { range: [String; 2], explicit: bool },
+}
+
+pub(super) fn parse(args: &[String]) -> Option<RevList> {
+    if let Some(mut operands) = super::revision::operands(args, "--count") {
+        let range = super::revision::range(operands.next()?)?;
+        return operands.next().is_none().then_some(RevList::Count(range));
+    }
+    let (args, explicit) = match args {
+        [args @ .., end] if end == "--" => (args, true),
+        _ => (args, false),
+    };
+    let [first, second] = args else { return None };
+    let range = match (first.as_str(), second.as_str()) {
+        ("--parents", range) | (range, "--parents") => super::revision::range(range)?,
+        _ => return None,
+    };
+    Some(RevList::Parents { range, explicit })
 }

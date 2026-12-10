@@ -4,6 +4,8 @@ use std::{collections::HashMap, io::ErrorKind, path::Path};
 
 use gix::{ObjectId, Repository};
 
+use super::log::{Commit, walk};
+
 pub(super) struct History<'repo>(&'repo Repository);
 
 impl<'repo> History<'repo> {
@@ -34,7 +36,7 @@ impl<'repo> History<'repo> {
         Some([resolve(self.0, left)?, resolve(self.0, right)?])
     }
 
-    fn commit(&self, id: ObjectId) -> Option<super::log::Commit<ObjectId>> {
+    fn commit(&self, id: ObjectId) -> Option<Commit<ObjectId>> {
         let loose = super::loose_commit::open(self.0, id).ok()?;
         let commit = self.0.find_commit(id).ok()?;
         if let Some(file) = loose {
@@ -43,6 +45,39 @@ impl<'repo> History<'repo> {
         let actual =
             gix::objs::compute_hash(id.kind(), gix::objs::Kind::Commit, &commit.data).ok()?;
         (actual == id).then(|| super::log::parse(&commit.data))?
+    }
+
+    /// Validate both sides before relying on set subtraction. Without
+    /// clock skew an excluded commit can only queue other excluded commits,
+    /// which cannot change the order of the included commits.
+    pub(super) fn ordered_range(
+        &self,
+        range: &[String; 2],
+        count: usize,
+    ) -> Option<Vec<(ObjectId, Commit<ObjectId>)>> {
+        let [left, right] = self.endpoints(range)?;
+        let mut excluded = self.walk(left);
+        for id in excluded.by_ref() {
+            id.ok()?;
+        }
+        let mut included = self.walk(right);
+        included.seen = excluded.seen;
+        let mut commits = HashMap::new();
+        while let Some(entry) = included.next_commit() {
+            let (id, commit) = entry.ok()?;
+            commits.insert(id, commit);
+        }
+        if !commits.contains_key(&right) {
+            return Some(Vec::new());
+        }
+        let ids = walk(right, count, |id| {
+            let mut commit = commits.get(id)?.clone();
+            commit.parents.retain(|parent| commits.contains_key(parent));
+            Some(commit)
+        })?;
+        ids.into_iter()
+            .map(|id| Some((id, commits.remove(&id)?)))
+            .collect()
     }
 
     pub(super) fn walk(&self, tip: ObjectId) -> Walk<'_> {
@@ -65,12 +100,8 @@ impl Walk<'_> {
     pub(super) fn start(&mut self, tip: ObjectId) {
         self.pending.push((tip, u64::MAX));
     }
-}
 
-impl Iterator for Walk<'_> {
-    type Item = Result<ObjectId, ()>;
-
-    fn next(&mut self) -> Option<Self::Item> {
+    fn next_commit(&mut self) -> Option<Result<(ObjectId, Commit<ObjectId>), ()>> {
         while let Some((id, child_date)) = self.pending.pop() {
             // Git's date-ordered range walk can stop marking excluded history
             // early. With clock skew the count can differ from a set difference.
@@ -87,17 +118,26 @@ impl Iterator for Walk<'_> {
             else {
                 return Some(Err(()));
             };
-            self.seen.insert(id, commit.date);
             self.pending.extend(
                 commit
                     .parents
-                    .into_iter()
+                    .iter()
+                    .copied()
                     .rev()
                     .map(|parent| (parent, commit.date)),
             );
-            return Some(Ok(id));
+            self.seen.insert(id, commit.date);
+            return Some(Ok((id, commit)));
         }
         None
+    }
+}
+
+impl Iterator for Walk<'_> {
+    type Item = Result<ObjectId, ()>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        self.next_commit().map(|result| result.map(|(id, _)| id))
     }
 }
 
