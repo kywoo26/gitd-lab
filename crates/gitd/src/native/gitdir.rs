@@ -120,7 +120,7 @@ fn check_parent_components(path: &Path) -> Option<()> {
     Some(())
 }
 
-fn read_regular(path: &Path, max: u64) -> Option<String> {
+pub(super) fn read_regular(path: &Path, max: u64) -> Option<String> {
     let metadata = path.symlink_metadata().ok()?;
     if !metadata.is_file() || metadata.len() > max {
         return None;
@@ -134,7 +134,7 @@ fn read_regular(path: &Path, max: u64) -> Option<String> {
     (len as u64 == metadata.len()).then_some(data)
 }
 
-fn trim_eol(text: &str) -> &str {
+pub(super) fn trim_eol(text: &str) -> &str {
     text.trim_end_matches(['\r', '\n'])
 }
 
