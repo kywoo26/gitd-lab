@@ -127,8 +127,18 @@ fn environment(dir: &Path) -> BTreeMap<OsString, OsString> {
     vars
 }
 
+/// `path` with links and short names resolved, without Windows' `\\?\`.
+fn real_path(path: &Path) -> PathBuf {
+    let real = std::fs::canonicalize(path).unwrap();
+    let text = real.to_str().unwrap();
+    PathBuf::from(text.strip_prefix(r"\\?\").unwrap_or(text))
+}
+
 struct Worker {
-    dir: tempfile::TempDir,
+    _dir: tempfile::TempDir,
+    /// The directory's real path: a `gitdir:` condition is matched against
+    /// the real path of the git dir.
+    root: PathBuf,
     repo: PathBuf,
     base: Vec<u8>,
     vars: BTreeMap<OsString, OsString>,
@@ -145,13 +155,14 @@ impl Worker {
     /// directory, and a daemon, both with `extra` on top of `environment`.
     fn new(extra: &[(&str, &str)]) -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let repo = dir.path().join("repo");
+        let root = real_path(dir.path());
+        let repo = root.join("repo");
         for sub in ["repo", "home", "xdg/git"] {
-            std::fs::create_dir_all(dir.path().join(sub)).unwrap();
+            std::fs::create_dir_all(root.join(sub)).unwrap();
         }
-        let mut vars = environment(dir.path());
+        let mut vars = environment(&root);
         // `@` in a value stands for this worker's directory.
-        let at = dir.path().to_str().unwrap();
+        let at = root.to_str().unwrap();
         vars.extend(
             extra
                 .iter()
@@ -179,7 +190,7 @@ impl Worker {
         let env = env::compared(vars.clone()).unwrap();
         let mut daemon = Command::new(env!("CARGO_BIN_EXE_gitd"))
             .arg("--stdio")
-            .current_dir(dir.path())
+            .current_dir(&root)
             .env_clear()
             .envs(&vars)
             .stdin(Stdio::piped())
@@ -189,7 +200,8 @@ impl Worker {
         let input = daemon.stdin.take().unwrap();
         let output = BufReader::new(daemon.stdout.take().unwrap());
         Self {
-            dir,
+            _dir: dir,
+            root,
             repo,
             base,
             vars,
@@ -203,7 +215,7 @@ impl Worker {
     }
 
     fn path(&self, place: Place) -> PathBuf {
-        let dir = self.dir.path();
+        let dir = &self.root;
         match place {
             Place::System => dir.join("system.cfg"),
             Place::Xdg => dir.join("xdg/git/config"),
@@ -434,9 +446,9 @@ impl Worker {
             Broken::Loop | Broken::Dangling | Broken::Link => {
                 let target = match kind {
                     Broken::Loop => path.clone(),
-                    Broken::Dangling => self.dir.path().join("nowhere"),
+                    Broken::Dangling => self.root.join("nowhere"),
                     _ => {
-                        let good = self.dir.path().join("good.cfg");
+                        let good = self.root.join("good.cfg");
                         std::fs::write(&good, "[o]\n\tk = linked\n").unwrap();
                         good
                     }
@@ -544,7 +556,7 @@ fn include_sections_in_any_case() {
 #[test]
 fn files_git_does_not_open() {
     let mut worker = Worker::new(&[]);
-    let home = worker.dir.path().join("home");
+    let home = worker.root.join("home");
     let gitdir = worker.repo.to_str().unwrap().replace('\\', "/");
     let cases = [
         ("[include]\n\tpath = ~/.gitconfig-work\n", None),
@@ -611,6 +623,45 @@ fn files_git_does_not_open() {
         let native = worker.compare(&format!("config.worktree directory, extension {on}"), "o.k");
         assert!(native || on == "true", "extension {on}: fell back");
         std::fs::remove_dir(worker.path(Place::Worktree)).unwrap();
+    }
+    assert!(worker.wrong.is_empty(), "{:#?}", worker.wrong);
+}
+
+/// git matches `gitdir:` against the real path of the git dir, gix against
+/// the path it was given. Asked through a symbolic link, such a condition
+/// is answered only when git agrees; other conditions always are.
+#[cfg(unix)]
+#[test]
+fn gitdir_conditions_through_a_symbolic_link() {
+    let mut worker = Worker::new(&[]);
+    let real = worker.repo.clone();
+    let link = worker.root.join("link");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    let (real_text, link_text) = (real.to_str().unwrap(), link.to_str().unwrap());
+    let home = worker.root.join("home");
+    std::fs::write(home.join("cond.cfg"), "[o]\n\tk = included\n").unwrap();
+    for cwd in [&real, &link] {
+        for condition in [
+            None,
+            Some("onbranch:nowhere".to_owned()),
+            Some(format!("gitdir:{link_text}/")),
+            Some(format!("gitdir:{real_text}/")),
+            Some(format!("gitdir/i:{link_text}/")),
+        ] {
+            let include = condition.as_ref().map_or(String::new(), |condition| {
+                format!("[includeIf \"{condition}\"]\n\tpath = ~/cond.cfg\n")
+            });
+            let text = format!("[o]\n\tk = global\n{include}");
+            worker.write(&[(Place::Global, text.as_bytes())]);
+            worker.repo.clone_from(cwd);
+            let what = format!("cwd {cwd:?} condition {condition:?}");
+            let native = worker.compare(&what, "o.k");
+            worker.repo.clone_from(&real);
+            let gitdir = condition
+                .as_deref()
+                .is_some_and(|c| c.starts_with("gitdir"));
+            assert!(native || (gitdir && cwd == &link), "{what}: fell back");
+        }
     }
     assert!(worker.wrong.is_empty(), "{:#?}", worker.wrong);
 }

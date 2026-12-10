@@ -10,6 +10,11 @@
 //! - files that exist but cannot be read (a directory, no permission, a
 //!   loop of symbolic links): git warns or dies, gix passes over them.
 //!
+//! - `includeIf "gitdir:…"`: git matches the real path of the git dir
+//!   (and one from the physical working directory), gix the path it found
+//!   from the request's directory; they differ through a symbolic link or,
+//!   on Windows, a short name such as `RUNNER~1`.
+//!
 //! A missing file, or a symbolic link to nothing, is skipped by both, and
 //! only the files git opens are looked at: `config.worktree` when
 //! `extensions.worktreeConfig` is on, and the targets of an `includeIf`
@@ -25,11 +30,36 @@ pub(super) fn read_as_git(repo: &gix::Repository) -> bool {
     let sections: Vec<SectionRef<'_>> = config.plumbing().sections().collect();
     let worktree_config = config.boolean("extensions.worktreeConfig").unwrap_or(false);
     sections.iter().all(include_spelled_for_gix)
+        && gitdir_conditions_agree(repo, &sections)
         && base_files_distinct()
         && base_files().iter().all(|path| readable_or_missing(path))
         && readable_or_missing(&repo.common_dir().join("config"))
         && (!worktree_config || readable_or_missing(&repo.git_dir().join("config.worktree")))
         && includes_readable(repo, &sections)
+}
+
+/// Without `includeIf "gitdir…"` nothing to agree on; with one, the git dir
+/// gix found must be its own real path, so both match the same text.
+fn gitdir_conditions_agree(repo: &gix::Repository, sections: &[SectionRef<'_>]) -> bool {
+    let conditional = sections.iter().any(|section| {
+        let header = section.header();
+        header.name() == "includeIf"
+            && header
+                .subsection_name()
+                .is_some_and(|condition| condition.starts_with(b"gitdir"))
+    });
+    !conditional || is_real_path(repo.git_dir())
+}
+
+/// `path` is absolute and is what resolving its links and short names
+/// gives, apart from Windows' `\\?\` prefix.
+fn is_real_path(path: &Path) -> bool {
+    let Ok(real) = std::fs::canonicalize(path) else {
+        return false;
+    };
+    let real = real.to_string_lossy();
+    let real = real.strip_prefix(r"\\?\").unwrap_or(&real);
+    path.is_absolute() && path == Path::new(real)
 }
 
 /// Every include target git opens is readable or missing. Cheaply first:
