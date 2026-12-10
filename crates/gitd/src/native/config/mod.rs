@@ -158,6 +158,9 @@ mod tests {
         Form::Log(gitd_proto::form::Log {
             max_count: 1,
             ending: gitd_proto::form::Ending::Terminator,
+            nul: false,
+            template: vec![gitd_proto::form::Part::Hash],
+            utf8_output: false,
         })
     }
 

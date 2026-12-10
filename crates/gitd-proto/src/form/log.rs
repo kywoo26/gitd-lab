@@ -1,12 +1,37 @@
-//! `git log -n <N> --format=%H`: the ids of the first N commits from HEAD.
+//! `git log -n <N> --format=<template> [-z]`: the first N commits from
+//! HEAD, each written by the template.
 
-/// How the ids are put together.
+/// How the commits are put together.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ending {
-    /// `tformat:` (and a bare `%H`): every id ends with a newline.
+    /// `tformat:`, and a template without a prefix: every commit ends with
+    /// the line ending.
     Terminator,
-    /// `format:`: a newline between ids, none after the last.
+    /// `format:`: a line ending between commits, none after the last.
     Separator,
+}
+
+/// A piece of the template.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Part {
+    /// Text as written; `%n` and `%%` are text too.
+    Literal(String),
+    /// `%H`
+    Hash,
+    /// `%P`: the parents' ids, space separated.
+    Parents,
+    /// `%aN`: the author's name, with the mailmap applied.
+    AuthorName,
+    /// `%aE`: the author's email, with the mailmap applied.
+    AuthorEmail,
+    /// `%at`
+    AuthorTime,
+    /// `%ct`
+    CommitterTime,
+    /// `%D`: the ref names, without the parentheses.
+    Decorations,
+    /// `%B`: the raw message.
+    Body,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -14,23 +39,51 @@ pub struct Log {
     /// At most this many commits. git keeps the count in an `int`.
     pub max_count: u32,
     pub ending: Ending,
+    /// `-z`: the line ending is NUL.
+    pub nul: bool,
+    /// Never empty: git writes nothing at all for an empty template.
+    pub template: Vec<Part>,
+    /// `-c i18n.logOutputEncoding=UTF-8` came before `log`.
+    pub utf8_output: bool,
 }
 
-/// Exactly one count and one format, in either order. The spellings are the
-/// ones the parity tests run against git:
+impl Log {
+    /// Whether the template reads more of a commit than its id.
+    pub fn hash_only(&self) -> bool {
+        self.template
+            .iter()
+            .all(|part| matches!(part, Part::Hash | Part::Literal(_)))
+    }
+}
+
+/// One count, one format and maybe `-z`, in any order. The spellings are
+/// the ones the parity tests run against git:
 ///
 /// - count: `-n N`, `-nN`, `-N`, `--max-count=N`, `--max-count N`
-/// - format: `--format=%H`, `--format=tformat:%H`, `--pretty=%H`,
-///   `--pretty=tformat:%H`, `--format=format:%H`, `--pretty=format:%H`
+/// - format: `--format=` or `--pretty=`, then `tformat:`, `format:` or
+///   nothing, then a template of the placeholders in `Part`. Without a
+///   prefix the template must have a `%`, or git takes it for the name of
+///   a format.
 ///
 /// A count is plain decimal digits. git also takes a sign and leading
 /// blanks, and a negative count means no limit; those stay with git.
-pub(super) fn parse(args: &[String]) -> Option<Log> {
-    let (mut max_count, mut ending) = (None, None);
+pub(super) fn parse(args: &[String], utf8_output: bool) -> Option<Log> {
+    let (mut max_count, mut format, mut nul) = (None, None, false);
     let mut args = args.iter().map(String::as_str);
     while let Some(arg) = args.next() {
-        if let Some(found) = format(arg) {
-            ending.replace(found).is_none().then_some(())?;
+        if arg == "-z" {
+            (!nul).then_some(())?;
+            nul = true;
+            continue;
+        }
+        if let Some(value) = ["--format=", "--pretty="]
+            .iter()
+            .find_map(|option| arg.strip_prefix(option))
+        {
+            format
+                .replace(user_format(value)?)
+                .is_none()
+                .then_some(())?;
             continue;
         }
         let digits = match arg {
@@ -42,9 +95,13 @@ pub(super) fn parse(args: &[String]) -> Option<Log> {
         };
         max_count.replace(count(digits)?).is_none().then_some(())?;
     }
+    let (ending, template) = format?;
     Some(Log {
         max_count: max_count?,
-        ending: ending?,
+        ending,
+        nul,
+        template,
+        utf8_output,
     })
 }
 
@@ -61,14 +118,58 @@ fn count(digits: &str) -> Option<u32> {
     (i32::try_from(count).is_ok()).then_some(count)
 }
 
-fn format(arg: &str) -> Option<Ending> {
-    match arg {
-        "--format=%H" | "--format=tformat:%H" | "--pretty=%H" | "--pretty=tformat:%H" => {
-            Some(Ending::Terminator)
+fn user_format(value: &str) -> Option<(Ending, Vec<Part>)> {
+    let (ending, template) = if let Some(template) = value.strip_prefix("tformat:") {
+        (Ending::Terminator, template)
+    } else if let Some(template) = value.strip_prefix("format:") {
+        (Ending::Separator, template)
+    } else if value.contains('%') {
+        (Ending::Terminator, value)
+    } else {
+        return None;
+    };
+    let parts = template_parts(template)?;
+    (!parts.is_empty()).then_some((ending, parts))
+}
+
+/// The template's pieces, or `None` if it has a placeholder not in `Part`.
+fn template_parts(template: &str) -> Option<Vec<Part>> {
+    const TEXT: [(&str, char); 2] = [("%", '%'), ("n", '\n')];
+    const PLACEHOLDERS: [(&str, Part); 8] = [
+        ("H", Part::Hash),
+        ("P", Part::Parents),
+        ("aN", Part::AuthorName),
+        ("aE", Part::AuthorEmail),
+        ("at", Part::AuthorTime),
+        ("ct", Part::CommitterTime),
+        ("D", Part::Decorations),
+        ("B", Part::Body),
+    ];
+    let mut parts = Vec::new();
+    let mut text = String::new();
+    let mut rest = template;
+    while let Some(at) = rest.find('%') {
+        text.push_str(&rest[..at]);
+        rest = &rest[at + 1..];
+        if let Some(&(name, c)) = TEXT.iter().find(|(name, _)| rest.starts_with(name)) {
+            text.push(c);
+            rest = &rest[name.len()..];
+            continue;
         }
-        "--format=format:%H" | "--pretty=format:%H" => Some(Ending::Separator),
-        _ => None,
+        let (name, part) = PLACEHOLDERS
+            .iter()
+            .find(|(name, _)| rest.starts_with(name))?;
+        if !text.is_empty() {
+            parts.push(Part::Literal(std::mem::take(&mut text)));
+        }
+        parts.push(part.clone());
+        rest = &rest[name.len()..];
     }
+    text.push_str(rest);
+    if !text.is_empty() {
+        parts.push(Part::Literal(text));
+    }
+    Some(parts)
 }
 
 #[cfg(test)]
@@ -77,11 +178,17 @@ mod tests {
 
     fn parsed(args: &[&str]) -> Option<Log> {
         let args: Vec<String> = args.iter().map(|&arg| arg.to_owned()).collect();
-        parse(&args)
+        parse(&args, false)
     }
 
     fn log(max_count: u32, ending: Ending) -> Log {
-        Log { max_count, ending }
+        Log {
+            max_count,
+            ending,
+            nul: false,
+            template: vec![Part::Hash],
+            utf8_output: false,
+        }
     }
 
     #[test]
@@ -109,6 +216,49 @@ mod tests {
         for (args, expected) in cases {
             assert_eq!(parsed(args).as_ref(), Some(expected), "{args:?}");
         }
+        let z = parsed(&["-z", "-1", "--format=%H"]).unwrap();
+        assert!(z.nul);
+    }
+
+    #[test]
+    fn templates_are_split_into_placeholders_and_text() {
+        use Part::{
+            AuthorEmail, AuthorName, AuthorTime, Body, CommitterTime, Decorations, Hash, Parents,
+        };
+        let text = |s: &str| Part::Literal(s.to_owned());
+        let cases: &[(&str, Vec<Part>)] = &[
+            (
+                "%H%n%aN%n%aE%n%at%n%ct%n%P%n%D%n%B",
+                vec![
+                    Hash,
+                    text("\n"),
+                    AuthorName,
+                    text("\n"),
+                    AuthorEmail,
+                    text("\n"),
+                    AuthorTime,
+                    text("\n"),
+                    CommitterTime,
+                    text("\n"),
+                    Parents,
+                    text("\n"),
+                    Decorations,
+                    text("\n"),
+                    Body,
+                ],
+            ),
+            ("x%%y %H", vec![text("x%y "), Hash]),
+            ("%n", vec![text("\n")]),
+            ("a%%", vec![text("a%")]),
+            ("%%n%n", vec![text("%n\n")]),
+            ("한 %B", vec![text("한 "), Body]),
+        ];
+        for (template, expected) in cases {
+            let args = ["-1".to_owned(), format!("--format={template}")];
+            let parsed = parse(&args, true).unwrap();
+            assert_eq!(&parsed.template, expected, "{template}");
+            assert!(parsed.utf8_output);
+        }
     }
 
     #[test]
@@ -117,7 +267,23 @@ mod tests {
             &["--format=%H"],
             &["-n", "3"],
             &["-n", "3", "--format=%h"],
-            &["-n", "3", "--format=%H%n"],
+            &["-n", "3", "--format=%an"],
+            &["-n", "3", "--format=%ae"],
+            &["-n", "3", "--format=%d"],
+            &["-n", "3", "--format=%s"],
+            &["-n", "3", "--format=%b"],
+            &["-n", "3", "--format=%x00"],
+            &["-n", "3", "--format=%C(auto)%H"],
+            &["-n", "3", "--format=%"],
+            &["-n", "3", "--format=%H%"],
+            &["-n", "3", "--format=%a"],
+            &["-n", "3", "--format=%-B"],
+            &["-n", "3", "--format=%+D"],
+            &["-n", "3", "--format="],
+            &["-n", "3", "--format=tformat:"],
+            &["-n", "3", "--format=format:"],
+            &["-n", "3", "--format=oneline"],
+            &["-n", "3", "--format=H"],
             &["-n", "3", "--format", "%H"],
             &["-n", "3", "--oneline"],
             &["-n", "-1", "--format=%H"],
@@ -130,6 +296,8 @@ mod tests {
             &["-n", "99999999999", "--format=%H"],
             &["-n", "1", "-n", "2", "--format=%H"],
             &["-n", "1", "--format=%H", "--format=%H"],
+            &["-n", "1", "--format=%H", "-z", "-z"],
+            &["-n", "1", "--format=%H", "-Z"],
             &["-n", "1", "--format=%H", "HEAD"],
             &["-n", "1", "--format=%H", "--"],
             &["-n", "1", "--format=%H", "--", "file"],

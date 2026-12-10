@@ -1,0 +1,134 @@
+name: release
+
+# Builds the gitd, gitc and gitd-probe bundles (Windows zip, Linux tar.gz).
+# A v* tag also attaches them to this repository's GitHub Release.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  bundle:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, ext: .exe, name: gitd-lab-windows-x64 }
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-musl, ext: "", name: gitd-lab-linux-x64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    env:
+      NAME: ${{ matrix.name }}
+      EXT: ${{ matrix.ext }}
+      OUT: target/${{ matrix.target }}/release
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+        shell: bash
+      - run: rustup target add ${{ matrix.target }}
+        shell: bash
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.target }}
+      - name: Build (Windows links the CRT statically)
+        shell: bash
+        env:
+          # Only this step: dev builds and CI tests keep the default CRT.
+          RUSTFLAGS: ${{ runner.os == 'Windows' && '-C target-feature=+crt-static' || '' }}
+        run: cargo build --locked --release --target "${{ matrix.target }}" -p gitd -p gitc -p gitd-probe
+
+      - name: Stage the bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "stage/$NAME"
+          for b in gitd gitc gitd-probe; do cp "$OUT/$b$EXT" "stage/$NAME/"; done
+          mkdir -p "stage/$NAME/clients" && cp -r clients/node "stage/$NAME/clients/node"
+          cp LICENSE-MIT LICENSE-APACHE "stage/$NAME/"
+          if [ -f docs/FIELD-GUIDE.md ]; then cp docs/FIELD-GUIDE.md "stage/$NAME/"; fi
+          cargo tree --locked --target "${{ matrix.target }}" -p gitd -p gitc -p gitd-probe > "stage/$NAME/DEPENDENCIES.txt"
+          (cd "stage/$NAME" && find . -type f ! -name SHA256SUMS | sort | xargs sha256sum > SHA256SUMS)
+          cat "stage/$NAME/SHA256SUMS"
+
+      - name: Archive (zip)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Compress-Archive -Path "stage/$env:NAME" -DestinationPath "$env:NAME.zip"
+      - name: Archive (tar.gz)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: tar -C stage -czf "$NAME.tar.gz" "$NAME"
+
+      - name: Checksum of the archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          for f in "$NAME".zip "$NAME".tar.gz; do
+            if [ -f "$f" ]; then sha256sum "$f" > "$f.sha256"; ls -l "$f"; cat "$f.sha256"; fi
+          done
+
+      - name: Unpack and run (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Expand-Archive "$env:NAME.zip" -DestinationPath "$env:RUNNER_TEMP/unpacked"
+          "$env:RUNNER_TEMP/unpacked/$env:NAME" | Set-Content unpacked.path
+      - name: Unpack and run (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          mkdir "$RUNNER_TEMP/unpacked"
+          tar -C "$RUNNER_TEMP/unpacked" -xzf "$NAME.tar.gz"
+          echo "$RUNNER_TEMP/unpacked/$NAME" > unpacked.path
+      - name: Smoke test the unpacked executables
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir="$(cat unpacked.path)"
+          # The checkout is a git repository, so gitd can answer from it.
+          (cd "$dir" && sha256sum -c SHA256SUMS)
+          "$dir/gitc$EXT" --version
+          "$dir/gitd$EXT" repeat 1 rev-parse HEAD
+          "$dir/gitd-probe$EXT" --quick --out "$RUNNER_TEMP/probe.json"
+          if [ "$RUNNER_OS" = Linux ]; then
+            file "$dir/gitd" | grep -E 'statically linked|static-pie'
+          fi
+
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: |
+            ${{ matrix.name }}.zip
+            ${{ matrix.name }}.tar.gz
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.name }}
+          path: |
+            ${{ matrix.name }}.zip
+            ${{ matrix.name }}.tar.gz
+            ${{ matrix.name }}.zip.sha256
+            ${{ matrix.name }}.tar.gz.sha256
+          if-no-files-found: error
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Create the release in this repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes

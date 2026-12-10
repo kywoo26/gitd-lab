@@ -7,22 +7,27 @@
 //! for its answer; adding a command adds an arm to `parse` and to `gitd`'s
 //! `native::answer`.
 
+mod config_get;
 mod for_each_ref;
 mod log;
 mod rev_parse;
 mod submodule_status;
 
+pub use config_get::ConfigGet;
 pub use for_each_ref::{Atom, ForEachRef};
-pub use log::{Ending, Log};
+pub use log::{Ending, Log, Part};
 
 /// A call the daemon may answer in-process.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Form {
     /// `git rev-parse HEAD`
     RevParseHead,
-    /// `git log -n <N> --format=%H` and its spellings.
+    /// `git log -n <N> --format=<template> [-z]` and its spellings, maybe
+    /// after `-c i18n.logOutputEncoding=UTF-8`.
     Log(Log),
     ForEachRef(ForEachRef),
+    /// `git config --get <key>`
+    ConfigGet(ConfigGet),
     /// `git submodule status`
     SubmoduleStatus,
 }
@@ -34,11 +39,20 @@ pub enum Form {
 /// it changes nothing.
 pub fn parse(argv: &[String]) -> Option<Form> {
     let start = argv.iter().take_while(|arg| *arg == "--no-pager").count();
-    let (command, rest) = argv[start..].split_first()?;
+    let argv = &argv[start..];
+    if let [c, setting, command, rest @ ..] = argv
+        && c == "-c"
+        && setting == "i18n.logOutputEncoding=UTF-8"
+        && command == "log"
+    {
+        return log::parse(rest, true).map(Form::Log);
+    }
+    let (command, rest) = argv.split_first()?;
     match command.as_str() {
         "rev-parse" => rev_parse::parse(rest),
         "for-each-ref" => for_each_ref::parse(rest).map(Form::ForEachRef),
-        "log" => log::parse(rest).map(Form::Log),
+        "log" => log::parse(rest, false).map(Form::Log),
+        "config" => config_get::parse(rest).map(Form::ConfigGet),
         "submodule" => submodule_status::parse(rest),
         _ => None,
     }
@@ -51,12 +65,45 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
     let log = Log {
         max_count: 1,
         ending: Ending::Terminator,
+        nul: false,
+        template: vec![Part::Hash],
+        utf8_output: false,
+    };
+    let log_template = Log {
+        max_count: 1,
+        ending: Ending::Terminator,
+        nul: true,
+        template: vec![
+            Part::Hash,
+            Part::Literal("\n".into()),
+            Part::AuthorName,
+            Part::Literal("\n".into()),
+            Part::AuthorEmail,
+            Part::Literal("\n".into()),
+            Part::AuthorTime,
+            Part::Literal("\n".into()),
+            Part::CommitterTime,
+            Part::Literal("\n".into()),
+            Part::Parents,
+            Part::Literal("\n".into()),
+            Part::Decorations,
+            Part::Literal("\n".into()),
+            Part::Body,
+        ],
+        utf8_output: true,
+    };
+    let config_get = ConfigGet {
+        section: "core".to_owned(),
+        subsection: None,
+        name: "bare".to_owned(),
     };
     let (refs, tracking) = for_each_ref::example();
     let (objects, object_query) = for_each_ref::objects_example();
     [
         Form::RevParseHead,
         Form::Log(log),
+        Form::Log(log_template),
+        Form::ConfigGet(config_get),
         Form::ForEachRef(refs),
         Form::ForEachRef(objects),
         Form::SubmoduleStatus,
@@ -65,7 +112,17 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
     .map(|form| {
         let argv: &'static [&'static str] = match &form {
             Form::RevParseHead => &["rev-parse", "HEAD"],
+            Form::Log(log) if log.utf8_output => &[
+                "-c",
+                "i18n.logOutputEncoding=UTF-8",
+                "log",
+                "-n",
+                "1",
+                "--format=%H%n%aN%n%aE%n%at%n%ct%n%P%n%D%n%B",
+                "-z",
+            ],
             Form::Log(_) => &["log", "-n", "1", "--format=%H"],
+            Form::ConfigGet(_) => &["config", "--get", "core.bare"],
             Form::ForEachRef(refs) if refs.atoms.contains(&Atom::PeeledObjectName) => object_query,
             Form::SubmoduleStatus => &["submodule", "status"],
             Form::ForEachRef(_) => tracking,
@@ -93,20 +150,68 @@ mod tests {
 
     #[test]
     fn commands_are_told_apart() {
-        let log = Form::Log(Log {
-            max_count: 1,
-            ending: Ending::Terminator,
-        });
+        let log = |utf8_output| {
+            Form::Log(Log {
+                max_count: 1,
+                ending: Ending::Terminator,
+                nul: false,
+                template: vec![Part::Hash],
+                utf8_output,
+            })
+        };
         let cases: &[(&[&str], Option<Form>)] = &[
             (&["rev-parse", "HEAD"], Some(Form::RevParseHead)),
             (
                 &["--no-pager", "rev-parse", "HEAD"],
                 Some(Form::RevParseHead),
             ),
-            (&["log", "-1", "--format=%H"], Some(log.clone())),
+            (&["log", "-1", "--format=%H"], Some(log(false))),
             (
                 &["--no-pager", "--no-pager", "log", "-1", "--format=%H"],
-                Some(log),
+                Some(log(false)),
+            ),
+            (
+                &["config", "--get", "commit.template"],
+                Some(Form::ConfigGet(ConfigGet {
+                    section: "commit".to_owned(),
+                    subsection: None,
+                    name: "template".to_owned(),
+                })),
+            ),
+            (&["config", "commit.template"], None),
+            (
+                &[
+                    "-c",
+                    "i18n.logOutputEncoding=UTF-8",
+                    "log",
+                    "-1",
+                    "--format=%H",
+                ],
+                Some(log(true)),
+            ),
+            (
+                &[
+                    "-c",
+                    "i18n.logOutputEncoding=utf-8",
+                    "log",
+                    "-1",
+                    "--format=%H",
+                ],
+                None,
+            ),
+            (
+                &[
+                    "-c",
+                    "i18n.commitEncoding=UTF-8",
+                    "log",
+                    "-1",
+                    "--format=%H",
+                ],
+                None,
+            ),
+            (
+                &["-c", "i18n.logOutputEncoding=UTF-8", "rev-parse", "HEAD"],
+                None,
             ),
             (&[], None),
             (&["--no-pager"], None),
