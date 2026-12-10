@@ -6,10 +6,13 @@
 //! read a key or two of another command's section, those keys are listed
 //! and the rest pass. Sections not listed pass.
 
+use gitd_proto::form::{Atom, Form};
+
 use super::Value::{self, Abbrev, Bool, BoolOr, Color, ColorBool, Date, Int, OneOf, Path, Text};
 use super::{Check, Names, Rule};
 
-const INT: Value = Int(i32::MIN as i64, i32::MAX as i64);
+// Git 2.44 bounds signed parsing by the magnitude of INT_MAX.
+const INT: Value = Int(-(i32::MAX as i64), i32::MAX as i64);
 const COUNT: Value = Int(0, i32::MAX as i64);
 /// `unsigned long`, which is 32 bits on Windows.
 const SIZE: Value = Int(0, u32::MAX as i64);
@@ -248,16 +251,6 @@ const EXTENSIONS: &[(&str, Value)] = &[
 
 /// The first rule whose section and subsection match applies.
 pub(super) const RULES: &[Rule] = &[
-    rule(
-        "submodule",
-        Names::None,
-        Check::Partial(&[("active", Text)]),
-    ),
-    rule(
-        "submodule",
-        Names::Any,
-        Check::Partial(&[("active", Bool), ("url", Text)]),
-    ),
     rule("core", Names::None, Check::Strict(CORE)),
     rule("user", Names::None, Check::Strict(USER)),
     rule("author", Names::None, Check::Strict(IDENT)),
@@ -306,6 +299,7 @@ pub(super) const RULES: &[Rule] = &[
     // `pretty.<name>` aliases.
     rule("pretty", Names::None, Check::Every(Text, "x")),
     rule("notes", Names::Any, Check::Strict(NOTES)),
+    // Git 2.44 reads mailmap in git_default_config, including for rev-parse.
     rule(
         "mailmap",
         Names::None,
@@ -396,12 +390,7 @@ pub(super) const RULES: &[Rule] = &[
     rule(
         "index",
         Names::None,
-        Check::Partial(&[
-            ("sparse", Bool),
-            ("skiphash", Bool),
-            ("version", Int(2, 4)),
-            ("threads", Value::BoolOrInt(0, i32::MAX as i64)),
-        ]),
+        Check::Partial(&[("sparse", Bool), ("skiphash", Bool), ("version", Int(2, 4))]),
     ),
     rule(
         "safe",
@@ -409,6 +398,100 @@ pub(super) const RULES: &[Rule] = &[
         Check::Partial(&[("barerepository", OneOf(&["all", "explicit"]))]),
     ),
 ];
+
+const SUBMODULE_RULES: &[Rule] = &[
+    rule(
+        "submodule",
+        Names::None,
+        Check::Partial(&[("active", Text)]),
+    ),
+    rule(
+        "submodule",
+        Names::Any,
+        Check::Partial(&[("active", Bool), ("url", Text)]),
+    ),
+    rule(
+        "index",
+        Names::None,
+        Check::Partial(&[
+            ("sparse", Bool),
+            ("skiphash", Bool),
+            ("version", Int(2, 4)),
+            ("threads", Value::BoolOrInt(0, i32::MAX as i64)),
+        ]),
+    ),
+];
+
+// remote.c validates recognized values when expanding upstream atoms. Other
+// remote metadata is ignored. Push mappings are parsed for validity, even
+// though they are never used to resolve the fetch upstream.
+const UPSTREAM_RULES: &[Rule] = &[
+    rule(
+        "branch",
+        Names::Any,
+        Check::Partial(&[("remote", Text), ("merge", Text), ("pushremote", Text)]),
+    ),
+    rule(
+        "remote",
+        Names::Any,
+        Check::Partial(&[
+            ("pushdefault", Text),
+            ("url", Text),
+            ("pushurl", Text),
+            ("push", Text),
+            ("fetch", Text),
+            ("mirror", Bool),
+            ("skipdefaultupdate", Bool),
+            ("skipfetchall", Bool),
+            ("prune", Bool),
+            ("prunetags", Bool),
+            ("tagopt", Text),
+            ("proxy", Text),
+            ("proxyauthmethod", Text),
+            ("vcs", Text),
+            ("receivepack", Text),
+            ("uploadpack", Text),
+            ("serveroption", Text),
+            ("negotiationrestrict", Text),
+            ("negotiationinclude", Text),
+            (
+                "followremotehead",
+                OneOf(&["never", "create", "warn", "always"]),
+            ),
+        ]),
+    ),
+    rule(
+        "url",
+        Names::Any,
+        Check::Partial(&[("insteadof", Text), ("pushinsteadof", Text)]),
+    ),
+    rule(
+        "transfer",
+        Names::None,
+        Check::Partial(&[("credentialsinurl", OneOf(&["allow", "warn", "die"]))]),
+    ),
+];
+
+// Keep a rule common if a startup configuration reader in any supported
+// Git version reads it for all commands.
+pub(super) fn rules(form: &Form) -> impl Iterator<Item = &'static Rule> {
+    // Log templates share the log rules. Config reads and submodule status
+    // keep the checks they had before the rules were scoped by form.
+    let log = matches!(
+        form,
+        Form::Log(_) | Form::ConfigGet(_) | Form::SubmoduleStatus
+    );
+    let submodule = matches!(form, Form::SubmoduleStatus);
+    let upstream = matches!(form, Form::ForEachRef(refs) if refs.atoms.contains(&Atom::Track));
+    SUBMODULE_RULES
+        .iter()
+        .filter(move |_| submodule)
+        .chain(RULES.iter().filter(move |rule| match rule.section {
+            "log" | "diff" | "grep" | "format" | "pretty" | "notes" => log,
+            _ => true,
+        }))
+        .chain(UPSTREAM_RULES.iter().filter(move |_| upstream))
+}
 
 const fn rule(section: &'static str, names: Names, check: Check) -> Rule {
     Rule {

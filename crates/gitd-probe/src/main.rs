@@ -8,12 +8,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if args.next_if(|arg| arg == "ab").is_some() {
         return ab(args);
     }
+    let calibrate = args.next_if(|arg| arg == "calibrate").is_some();
+    let mut daemon = None;
     let mut dir = None;
-    let mut out = PathBuf::from("gitd-probe.json");
+    let mut out = PathBuf::from(if calibrate {
+        "gitd-probe-calibrate.json"
+    } else {
+        "gitd-probe.json"
+    });
     let mut quick = false;
     while let Some(arg) = args.next() {
         match arg.to_str() {
             Some("--quick") => quick = true,
+            Some("--gitd") if calibrate => {
+                daemon = Some(PathBuf::from(
+                    args.next()
+                        .ok_or(io::Error::other("missing path argument"))?,
+                ));
+            }
             Some("--dir" | "--out") => {
                 let path = args
                     .next()
@@ -32,7 +44,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
     }
-    gitd_probe::run(&dir.unwrap_or_else(env::temp_dir), &out, quick)
+    let dir = dir.unwrap_or_else(env::temp_dir);
+    if calibrate {
+        return gitd_probe::calibrate::run(&dir, &out, quick, daemon.as_deref());
+    }
+    gitd_probe::run(&dir, &out, quick)
 }
 
 fn ab(

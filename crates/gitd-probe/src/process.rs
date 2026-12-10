@@ -28,21 +28,23 @@ pub(crate) fn series(name: &'static str, command: &mut Command, count: usize) ->
     Ok(Row::new(name, samples))
 }
 
-fn batch(this: &Path, samples: &mut Vec<u128>) -> io::Result<()> {
+pub(crate) fn batch(this: &Path, width: usize, samples: &mut Vec<u128>) -> io::Result<()> {
     let start = OnceLock::new();
     thread::scope(|scope| {
-        let children = [(); 4].map(|()| {
-            thread::Builder::new().spawn_scoped(scope, || {
-                let mut command = Command::new(this);
-                command
-                    .arg("--noop")
-                    .stdin(Stdio::null())
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null());
-                start.wait();
-                status(command.status()?)
+        let children: Vec<_> = (0..width)
+            .map(|_| {
+                thread::Builder::new().spawn_scoped(scope, || {
+                    let mut command = Command::new(this);
+                    command
+                        .arg("--noop")
+                        .stdin(Stdio::null())
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null());
+                    start.wait();
+                    status(command.status()?)
+                })
             })
-        });
+            .collect();
         timed(samples, || {
             start.get_or_init(|| ());
             let mut result = Ok(());
@@ -95,7 +97,7 @@ pub(crate) fn measure(
     rows.push(series("self", Command::new(this).arg("--noop"), count)?);
     let mut samples = Vec::with_capacity(count);
     for _ in 0..count {
-        batch(this, &mut samples)?;
+        batch(this, 4, &mut samples)?;
     }
     rows.push(Row::new("self x4 wall", samples));
 

@@ -6,7 +6,11 @@
 
 #![expect(clippy::unwrap_used, reason = "failed checks should panic in tests")]
 
+#[path = "common/commit_graph.rs"]
+mod commit_graph;
 mod common;
+#[path = "common/for_each_ref.rs"]
+mod for_each_ref;
 mod submodule_status;
 
 use std::io::{BufReader, Write as _};
@@ -68,6 +72,7 @@ const FIXTURES: &[(Fixture, Expect, Expect)] = &[
     (Fixture::SparseIndex, Native, Native),
     (Fixture::Merges, Native, Native),
     (Fixture::PackedRefs, Native, Native),
+    (Fixture::PackedRefsCrlf, Fallback, Fallback),
     (Fixture::LinkedWorktree, Native, Native),
     (Fixture::Mailmap, Native, Native),
     (Fixture::Decorated, Native, Native),
@@ -100,6 +105,19 @@ fn forms_match_git_in_every_fixture() {
                 Kind::Other => Fallback,
             };
             harness.assert(args, expect);
+        }
+    }
+}
+
+#[test]
+fn mailmap_is_startup_configuration_in_git_2_44() {
+    let harness = Harness::new(Fixture::Clean);
+    let config = harness.repo.path().join(".git/config");
+    let base = std::fs::read_to_string(&config).unwrap();
+    for line in ["file", "blob", "file = ~gitd-unknown-user/x"] {
+        std::fs::write(&config, format!("{base}\n[mailmap]\n\t{line}\n")).unwrap();
+        for (_, args) in gitd_proto::form::examples() {
+            harness.assert(args, Fallback);
         }
     }
 }
@@ -174,7 +192,7 @@ fn config_get_matches_git_in_every_fixture() {
         }
         let harness = Harness::new(fixture);
         for &(expect, args) in CONFIG_ARGS {
-            let readable = !matches!(fixture, Fixture::Reftable);
+            let readable = !matches!(fixture, Fixture::Reftable | Fixture::PackedRefsCrlf);
             harness.assert(args, if readable { expect } else { Fallback });
         }
     }
