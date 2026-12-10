@@ -11,10 +11,12 @@
 //! out. To add a command: a form in `gitd_proto::form`, a module here, and an
 //! arm in `answer`.
 
+mod cat_file;
 pub(crate) mod config;
 mod environment;
 mod log;
 mod rev_parse;
+mod tree_path;
 
 use std::path::Path;
 use std::sync::OnceLock;
@@ -42,6 +44,7 @@ pub(crate) fn answer(request: &Request) -> Answer {
             match form {
                 Form::RevParseHead => rev_parse::answer(&repo),
                 Form::Log(log) => log::answer(&log, &repo),
+                Form::CatFileSize(target) => cat_file::answer(&target, &repo),
             }
         });
     stdout.map_or(Answer::Fallback, Answer::Native)

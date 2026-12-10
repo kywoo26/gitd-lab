@@ -7,10 +7,13 @@
 //! for its answer; adding a command adds an arm to `parse` and to `gitd`'s
 //! `native::answer`.
 
+mod cat_file;
 mod log;
 mod rev_parse;
+mod tree_path;
 
 pub use log::{Ending, Log};
+pub use tree_path::{Rev, TreePath};
 
 /// A call the daemon may answer in-process.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -19,6 +22,8 @@ pub enum Form {
     RevParseHead,
     /// `git log -n <N> --format=%H` and its spellings.
     Log(Log),
+    /// `git cat-file -s <rev>:<path>`
+    CatFileSize(TreePath),
 }
 
 /// Recognizes `argv`, the arguments after `git`. `None` means the call is
@@ -32,6 +37,7 @@ pub fn parse(argv: &[String]) -> Option<Form> {
     match command.as_str() {
         "rev-parse" => rev_parse::parse(rest),
         "log" => log::parse(rest).map(Form::Log),
+        "cat-file" => cat_file::parse(rest),
         _ => None,
     }
 }
@@ -45,12 +51,17 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
         max_count: 1,
         ending: Ending::Terminator,
     };
-    [Form::RevParseHead, Form::Log(log)]
+    let size = TreePath {
+        rev: Rev::Head,
+        path: "tracked.txt".to_owned(),
+    };
+    [Form::RevParseHead, Form::Log(log), Form::CatFileSize(size)]
         .into_iter()
         .map(|form| {
             let argv: &'static [&'static str] = match form {
                 Form::RevParseHead => &["rev-parse", "HEAD"],
                 Form::Log(_) => &["log", "-n", "1", "--format=%H"],
+                Form::CatFileSize(_) => &["cat-file", "-s", "HEAD:tracked.txt"],
             };
             (form, argv)
         })
