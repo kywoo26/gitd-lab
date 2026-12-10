@@ -1,7 +1,11 @@
 //! Exercise gitc's normal fallback policy against a same-logon pipe server.
 
 #![cfg(windows)]
-#![expect(clippy::unwrap_used, reason = "test failures panic with context")]
+#![expect(
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "test failures panic with context"
+)]
 
 use std::fs;
 use std::io::BufReader;
