@@ -36,6 +36,7 @@ jobs:
           git -C .scratch/git remote set-url --push origin DISABLED_no_push
           git -C .scratch/cargo switch -c status-profile
           git -C .scratch/git switch -c status-profile
+          cargo metadata --locked --format-version 1 > .scratch/metadata.json
           python - <<'PYTHON'
           import os, shutil
           from pathlib import Path
