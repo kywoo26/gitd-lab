@@ -228,7 +228,9 @@ impl Seen {
             }
             // The directory of a submodule is gone, which is a deletion
             // unless git is told to pass over the submodule.
-            EntryStatus::Change(Change::Removed) if entry.mode == Mode::COMMIT => Worktree::Deleted,
+            EntryStatus::Change(Change::Removed) if entry.mode == Mode::COMMIT && self.plain => {
+                Worktree::Deleted
+            }
             // A submodule that is replaced, or one whose state is git's.
             _ if entry.mode == Mode::COMMIT => {
                 self.refused = true;
