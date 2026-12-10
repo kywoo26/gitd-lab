@@ -11,6 +11,10 @@ name = "log"
 args = ["log", "-n", "20", "--format=%H%x09%s"]
 
 [[scenario]]
+name = "log-hashes"
+args = ["log", "-n", "20", "--format=%H"]
+
+[[scenario]]
 name = "diff"
 args = ["diff", "--name-status", "HEAD~5"]
 
