@@ -1,0 +1,4 @@
+# P0′ measures the simulator itself. Omitted costs default to zero.
+workers = 2
+cache_entries = 1024
+scan_mbps = 0
