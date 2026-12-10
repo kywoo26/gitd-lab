@@ -69,6 +69,10 @@ const FIXTURES: &[(Fixture, Expect, Expect)] = &[
     (Fixture::Merges, Native, Native),
     (Fixture::PackedRefs, Native, Native),
     (Fixture::LinkedWorktree, Native, Native),
+    (Fixture::Mailmap, Native, Native),
+    (Fixture::Decorated, Native, Native),
+    (Fixture::Latin1Message, Native, Native),
+    (Fixture::EmptyMessage, Native, Native),
     // HEAD has no commit: git fails with a message.
     (Fixture::Unborn, Fallback, Fallback),
     // gix cannot read reftable.
@@ -95,6 +99,49 @@ fn forms_match_git_in_every_fixture() {
                 Kind::Log => log,
                 Kind::Other => Fallback,
             };
+            harness.assert(args, expect);
+        }
+    }
+}
+
+/// `log` with templates, VS Code's first, at the counts it uses.
+const TEMPLATE_ARGS: &[&[&str]] = &[
+    &[
+        "-c",
+        "i18n.logOutputEncoding=UTF-8",
+        "log",
+        "-n",
+        "20",
+        "--format=%H%n%aN%n%aE%n%at%n%ct%n%P%n%D%n%B",
+        "-z",
+    ],
+    &[
+        "-c",
+        "i18n.logOutputEncoding=UTF-8",
+        "log",
+        "-n",
+        "200",
+        "--format=%H%n%aN%n%aE%n%at%n%ct%n%P%n%D%n%B",
+        "-z",
+    ],
+    &["log", "-n", "5", "--format=%aN <%aE>%n%D"],
+    &["log", "-n", "5", "--format=format:%P %at %ct%n%B"],
+];
+
+/// The template forms wherever `log` is answered, except where git
+/// re-encodes a message.
+#[test]
+fn log_templates_match_git_in_every_fixture() {
+    for &(fixture, _, log) in FIXTURES {
+        if fixture.skip_reason().is_some() {
+            continue;
+        }
+        let harness = Harness::new(fixture);
+        let expect = match fixture {
+            Fixture::Latin1Message => Fallback,
+            _ => log,
+        };
+        for args in TEMPLATE_ARGS {
             harness.assert(args, expect);
         }
     }
