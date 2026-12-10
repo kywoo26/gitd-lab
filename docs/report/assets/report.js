@@ -9,6 +9,18 @@
   const sessions = data.sessions ?? [];
   const simulator = data.simulator ?? [];
   const processes = data.processes ?? [];
+  // 세션 하나(읽기 호출열)의 프로세스 수 행. subject는 문자열이거나 {kind, calls, repo} 객체다.
+  const isReadLoop = row => row.subject === 'read-loop'
+    || (row.subject?.kind === 'session' && row.subject?.calls === 'read-loop');
+  const sessionProcs = (os, mode, defender) => processes.find(row => row.os === os && row.mode === mode && isReadLoop(row)
+    && (defender === undefined || row.defender === undefined || String(row.defender ?? 'none') === String(defender ?? 'none')));
+  // routes는 여러 세션의 합일 수 있어서 세션 하나의 호출 수에 맞춘다.
+  const perSession = row => {
+    const sum = row.routes.native + row.routes.fallback + row.routes.git;
+    const scale = sum ? (row.n_calls ?? sum) / sum : 0;
+    return { native: Math.round(row.routes.native * scale), fallback: Math.round(row.routes.fallback * scale), git: Math.round(row.routes.git * scale) };
+  };
+  const profileId = name => String(name ?? '').replace(/[′']/g, 'x');
   const submodules = data.submodules ?? [];
 
   const VARIANTS = [
@@ -114,7 +126,7 @@
         series: [{ key: 'ms', label: '세션 시간' }],
         rows: rows.map(row => ({
           label: MODES[row.mode] ?? row.mode, code: false,
-          sub: `직접 ${row.routes.native} · 넘김 ${row.routes.fallback} · git ${row.routes.git}`,
+          sub: (({ native, fallback, git }) => `직접 ${native} · 넘김 ${fallback} · git ${git}`)(perSession(row)),
           values: { ms: row.session_ms.median },
         })),
       });
@@ -123,13 +135,12 @@
       const row = sequential(sessions.filter(item => inEnv(item) && item.repo === state.repo)).find(item => item.mode === 'C2');
       if (!row) return empty(figure);
       segments(figure, { parts: [
-        { label: '데몬이 직접 답함', value: row.routes.native },
-        { label: '넘겨서 git이 실행', value: row.routes.fallback, color: 'var(--muted-mark)', ink: true },
+        { label: '데몬이 직접 답함', value: perSession(row).native },
+        { label: '넘겨서 git이 실행', value: perSession(row).fallback, color: 'var(--muted-mark)', ink: true },
       ] });
     },
     'process-count'(figure) {
-      const rows = processes.filter(row => row.os === env().os && row.subject === 'read-loop')
-        .sort((a, b) => MODE_ORDER.indexOf(a.mode) - MODE_ORDER.indexOf(b.mode));
+      const rows = MODE_ORDER.map(mode => sessionProcs(env().os, mode, env().defender)).filter(Boolean);
       if (!rows.length) return empty(figure);
       bars(figure, {
         unit: '개', labelWidth: 280, axisTitle: '세션 하나에서 새로 만든 프로세스',
@@ -156,7 +167,7 @@
     },
     'sim-profiles'(figure) {
       const rows = simulator.filter(row => row.model === 'v2' && row.subject.kind === 'session' && row.subject.calls === 'read-loop');
-      const profiles = ['P0x', 'P1', 'P1b', 'P2'].filter(id => rows.some(row => row.profile === id));
+      const profiles = ['P0x', 'P1', 'P1b', 'P2'].filter(id => rows.some(row => profileId(row.profile) === id));
       if (!profiles.length) return empty(figure);
       const modes = MODE_ORDER.filter(mode => rows.some(row => row.subject.mode === mode));
       bars(figure, {
@@ -165,7 +176,7 @@
         rows: profiles.map(id => ({
           label: PROFILE_NAMES[id] ?? id, code: false,
           values: Object.fromEntries(modes.map(mode => [mode,
-            rows.find(row => row.profile === id && row.subject.mode === mode)?.ms.median ?? null])),
+            rows.find(row => profileId(row.profile) === id && row.subject.mode === mode)?.ms.median ?? null])),
         })),
       });
     },
@@ -246,7 +257,7 @@
       if (kind === 'form') value = median(forms.find(row => match(row) && row.form === name)?.variants[key]);
       if (kind === 'session') value = sequential(sessions.filter(match)).find(row => row.mode === name)?.session_ms.median ?? null;
       if (kind === 'procs') {
-        const audit = processes.find(row => row.os === os && row.subject === 'read-loop' && row.mode === name);
+        const audit = sessionProcs(os, name, defender === 'none' ? null : defender);
         value = audit ? audit.total * (48 / (audit.n_calls ?? 48)) : null;
       }
       node.textContent = num(value, kind === 'procs' || kind === 'session');
@@ -271,9 +282,9 @@
       out.replaceChildren();
       for (const mode of MODE_ORDER) {
         const row = base.find(item => item.mode === mode);
-        if (!row || !processes.some(item => item.os === 'windows' && item.subject === 'read-loop' && item.mode === mode)) continue;
         // 프로세스 수는 호출 48건짜리 세션 하나로 맞춘다. conhost도 프로세스 하나로 센다.
-        const audit = processes.find(item => item.os === 'windows' && item.subject === 'read-loop' && item.mode === mode);
+        const audit = sessionProcs('windows', mode, 'off');
+        if (!row || !audit) continue;
         const spawned = audit.total * (48 / (audit.n_calls ?? 48));
         const tr = document.createElement('tr');
         const cells = [MODES[mode], num(spawned, true), num(row.session_ms.median, true), num((row.session_ms.median + spawned * tax) / 1000)];
