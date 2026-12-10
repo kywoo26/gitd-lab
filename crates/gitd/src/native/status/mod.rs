@@ -109,7 +109,9 @@ fn supported(
 /// - sparse checkout: git looks at files the index says to skip;
 /// - an ignore or attributes file given by a relative path, which git
 ///   takes from the caller's directory and gix from the daemon's;
-/// - `core.fsmonitor` naming a hook, which git would run.
+/// - `core.fsmonitor` naming a hook, which git would run;
+/// - `index.threads` or a `submodule` setting git rejects: it reads them
+///   with the index, which the other forms do not open.
 pub(super) fn worktree_supported(config: &gix::config::Snapshot<'_>) -> bool {
     let relative = |key: &str| {
         config.string(key).is_some_and(|path| {
@@ -121,7 +123,10 @@ pub(super) fn worktree_supported(config: &gix::config::Snapshot<'_>) -> bool {
         .string("core.fsmonitor")
         .is_some_and(|value| !BOOLEAN.iter().any(|word| value == *word));
     let sparse = config.boolean("core.sparseCheckout").unwrap_or(false);
-    !(hook || sparse || relative("core.excludesFile") || relative("core.attributesFile"))
+    let read_with_the_index = crate::native::config::supported_submodule(config.plumbing());
+    let refused =
+        hook || sparse || relative("core.excludesFile") || relative("core.attributesFile");
+    read_with_the_index && !refused
 }
 
 /// Whether the caller's git would write the index it refreshed: not with

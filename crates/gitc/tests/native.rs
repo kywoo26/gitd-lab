@@ -4,7 +4,10 @@
 //! the daemon's own answer is either the native one with git's exact bytes
 //! or a fallback, as the table expects. To cover a case, add a line.
 
+#![expect(clippy::unwrap_used, reason = "failed checks should panic in tests")]
+
 mod common;
+mod submodule_status;
 
 use std::io::{BufReader, Write as _};
 use std::process::{Output, Stdio};
@@ -118,7 +121,10 @@ fn a_commit_by_git_shows_at_once() {
 #[test]
 fn the_stdio_helper_answers_in_process() {
     let harness = Harness::new(Fixture::Merges);
-    let args = ["log", "-n", "10", "--format=%H"];
+    assert_stdio(&harness, &["log", "-n", "10", "--format=%H"], Native);
+}
+
+fn assert_stdio(harness: &Harness, args: &[&str], expect: Expect) {
     let mut helper = harness.command(gitd());
     helper
         .arg("--stdio")
@@ -128,7 +134,7 @@ fn the_stdio_helper_answers_in_process() {
     let mut stdin = helper.stdin.take().unwrap();
     let mut from_helper = BufReader::new(helper.stdout.take().unwrap());
     let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
-    let request = harness.request(&args);
+    let request = harness.request(args);
     let outcome = client::exchange(
         &mut stdin,
         &mut from_helper,
@@ -136,17 +142,32 @@ fn the_stdio_helper_answers_in_process() {
         &mut stdout,
         &mut stderr,
     );
-    let (code, route) = (0, Route::Native);
-    assert_eq!(outcome.unwrap(), Outcome::Exit { code, route });
     drop(stdin);
     assert!(helper.wait().unwrap().success());
-    let git = harness.repo.git(&args).unwrap();
+    let git = harness.git(args);
+    if expect == Fallback {
+        assert_eq!(
+            outcome.unwrap(),
+            Outcome::Fallback,
+            "{}: {git:?}",
+            harness.name
+        );
+        assert!(stdout.is_empty() && stderr.is_empty());
+        return;
+    }
+    let (code, route) = (git.status.code().unwrap(), Route::Native);
+    assert_eq!(
+        outcome.unwrap(),
+        Outcome::Exit { code, route },
+        "{}: {git:?}",
+        harness.name
+    );
     let native = Output {
         status: git.status,
         stdout,
         stderr,
     };
-    assert_git_eq(&harness.name, &args, &git, &native);
+    assert_git_eq(&harness.name, args, &git, &native);
 }
 
 /// `gitd repeat` answers in-process without a transport and prints what
