@@ -59,8 +59,7 @@ fn spawn_daemon() -> io::Result<()> {
 /// As on Unix. `std::process::Command` hands every inheritable handle to the
 /// child, and the stdio handles of a process whose output is being captured
 /// are inheritable, so this calls `CreateProcess` with inheritance off. The
-/// daemon gets a hidden console of its own, which the git processes it starts
-/// share instead of each opening a window.
+/// daemon starts without a console window.
 #[cfg(windows)]
 fn spawn_daemon() -> io::Result<()> {
     use winsafe::{CreateProcess, STARTUPINFO, co::CREATE};

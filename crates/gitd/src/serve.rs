@@ -38,7 +38,17 @@ pub(crate) fn stream(
 /// Runs the real git and streams its output back as frames. git's stdin is
 /// closed: requests carry no input.
 fn run_git(request: &Request, out: &mut (impl Write + Send)) -> io::Result<()> {
-    let spawned = Command::new("git")
+    let mut command = Command::new("git");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+
+        // A detached daemon would otherwise make Windows start a console
+        // host for every Git child. All three standard handles are redirected.
+        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        command.creation_flags(DETACHED_PROCESS);
+    }
+    let spawned = command
         .args(&request.argv)
         .current_dir(&request.cwd)
         .stdin(Stdio::null())

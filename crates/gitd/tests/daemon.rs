@@ -57,9 +57,15 @@ struct Daemon {
 
 impl Daemon {
     fn start(test: &str, idle_ms: &str) -> Self {
+        Self::start_with(test, idle_ms, |_| {})
+    }
+
+    fn start_with(test: &str, idle_ms: &str, configure: impl FnOnce(&mut Command)) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let socket = socket_in(dir.path(), test);
-        let child = gitd(&socket, idle_ms).spawn().unwrap();
+        let mut command = gitd(&socket, idle_ms);
+        configure(&mut command);
+        let child = command.spawn().unwrap();
         Self { child, socket, dir }
     }
 
@@ -89,7 +95,23 @@ fn rest(conn: &Conn) -> String {
 
 #[test]
 fn response_has_the_documented_bytes() {
-    let daemon = Daemon::start("wire", "5000");
+    assert_version_frames(&Daemon::start("wire", "5000"));
+}
+
+#[cfg(windows)]
+#[test]
+fn a_detached_daemon_relays_git_output_on_fresh_and_reused_pipes() {
+    use std::os::windows::process::CommandExt as _;
+
+    const DETACHED_PROCESS: u32 = 0x0000_0008;
+    let daemon = Daemon::start_with("detached", "5000", |command| {
+        command.creation_flags(DETACHED_PROCESS);
+    });
+    assert_version_frames(&daemon);
+    assert_version_frames(&daemon);
+}
+
+fn assert_version_frames(daemon: &Daemon) {
     let conn = daemon.connect();
     let version = Command::new("git")
         .arg("--version")
