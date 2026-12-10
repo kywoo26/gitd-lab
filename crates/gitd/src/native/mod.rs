@@ -11,6 +11,7 @@
 //! out. To add a command: a form in `gitd_proto::form`, a module here, and an
 //! arm in `answer`.
 
+mod commit_graph;
 pub(crate) mod config;
 mod config_files;
 mod config_get;

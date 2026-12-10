@@ -6,6 +6,8 @@
 
 #![expect(clippy::unwrap_used, reason = "failed checks should panic in tests")]
 
+#[path = "common/commit_graph.rs"]
+mod commit_graph;
 mod common;
 #[path = "common/for_each_ref.rs"]
 mod for_each_ref;

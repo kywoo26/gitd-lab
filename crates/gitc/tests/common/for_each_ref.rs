@@ -426,3 +426,129 @@ fn generated_upstreams_match_git_or_fall_back_before_output() {
         }
     }
 }
+
+const OBJECTS: &str = "%(refname)%00%(objectname)%00%(*objectname)";
+
+#[test]
+fn object_format_matches_git_across_ref_storage_and_tag_kinds() {
+    for layout in ["loose", "packed", "mixed"] {
+        let mut harness = Harness::new(Fixture::Clean);
+        harness.name = format!("object refs, {layout}");
+        for (name, target) in [
+            ("annotated", "HEAD"),
+            ("nested", "annotated"),
+            ("nested-again", "nested"),
+            ("tree", "HEAD^{tree}"),
+            ("blob", "HEAD:tracked.txt"),
+        ] {
+            git_ok(
+                &harness,
+                &["tag", "--no-sign", "-a", "-m", "tag", name, target],
+            );
+        }
+        git_ok(&harness, &["tag", "lightweight", "HEAD"]);
+        if layout != "loose" {
+            git_ok(&harness, &["pack-refs", "--all"]);
+        }
+        if layout != "packed" {
+            git_ok(
+                &harness,
+                &["symbolic-ref", "refs/tags/alias", "refs/tags/nested"],
+            );
+        }
+        if layout == "mixed" {
+            git_ok(&harness, &["tag", "-f", "lightweight", "HEAD:tracked.txt"]);
+        }
+        let equals = format!("--format={OBJECTS}");
+        compare_stdio(
+            &harness,
+            &[
+                (&["for-each-ref", "--format", OBJECTS], Some(Native)),
+                (
+                    &["for-each-ref", &equals, "refs/tags", "refs/heads"],
+                    Some(Native),
+                ),
+                (&["for-each-ref", &equals, "refs/tags/nest*"], Some(Native)),
+            ],
+        );
+        harness.assert(&["for-each-ref", "--format", OBJECTS], Native);
+    }
+}
+
+#[test]
+fn bad_tag_target_falls_back_before_any_rows() {
+    let harness = Harness::new(Fixture::Clean);
+    let path = harness.repo.path().join("bad-tag");
+    fs::write(
+        &path,
+        b"object 1111111111111111111111111111111111111111\ntype commit\ntag bad\n\nmessage\n",
+    )
+    .unwrap();
+    let args = ["hash-object", "-t", "tag", "-w", "--literally", "bad-tag"];
+    let git = harness.git(&args);
+    assert!(git.status.success(), "git {args:?}: {git:?}");
+    let hash = String::from_utf8(git.stdout).unwrap();
+    git_ok(&harness, &["update-ref", "refs/tags/bad", hash.trim()]);
+    compare_stdio(
+        &harness,
+        &[(&["for-each-ref", "--format", OBJECTS], Some(Fallback))],
+    );
+}
+
+#[test]
+fn malformed_commit_links_fall_back_before_any_rows() {
+    let harness = Harness::new(Fixture::Clean);
+    git_ok(&harness, &["tag", "blob", "HEAD:tracked.txt"]);
+    let id = |revision| {
+        let git = harness.git(&["rev-parse", revision]);
+        assert!(git.status.success(), "{git:?}");
+        String::from_utf8(git.stdout).unwrap().trim().to_owned()
+    };
+    let (tree, blob, commit) = (id("HEAD^{tree}"), id("HEAD:tracked.txt"), id("HEAD"));
+    let missing = "1111111111111111111111111111111111111111";
+    let path = harness.repo.path().join("bad-commit");
+    let bad_ref = harness.repo.path().join(".git/refs/heads/z-broken");
+    let args = ["for-each-ref", "--format", OBJECTS];
+    for (tree, parent) in [
+        (tree.as_str(), tree.as_str()),
+        (&blob, &commit),
+        (&commit, &commit),
+        (missing, &commit),
+        (&tree, missing),
+    ] {
+        fs::write(
+            &path,
+            format!("tree {tree}\nparent {parent}\nauthor t <t@t> 0 +0000\ncommitter t <t@t> 0 +0000\n\nx\n"),
+        ).unwrap();
+        let git = harness.git(&[
+            "hash-object",
+            "-t",
+            "commit",
+            "-w",
+            "--literally",
+            "bad-commit",
+        ]);
+        assert!(git.status.success(), "{git:?}");
+        fs::write(&bad_ref, git.stdout).unwrap();
+        compare_stdio(&harness, &[(&args, Some(Fallback))]);
+    }
+}
+
+#[test]
+fn object_format_uses_common_packed_checks_but_not_tracking_config() {
+    let args = ["for-each-ref", "--format", OBJECTS];
+    let clean = Harness::new(Fixture::PackedRefs);
+    git_ok(&clean, &["config", "remote.origin.gh-resolved", "base"]);
+    git_ok(
+        &clean,
+        &[
+            "config",
+            "remote.origin.push",
+            "refs/heads/*:refs/heads/main",
+        ],
+    );
+    compare_stdio(&clean, &[(&args, Some(Native))]);
+
+    let broken = Harness::new(Fixture::PackedRefsCrlf);
+    compare_stdio(&broken, &[(&args, Some(Fallback))]);
+}
