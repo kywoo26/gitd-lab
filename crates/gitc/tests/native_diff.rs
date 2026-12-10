@@ -336,6 +336,19 @@ fn states_and_conditions_match_git() {
     run(STATES, without_system_line_endings);
 }
 
+/// Generate every order of the selected diff arguments.
+fn permutations<'a>(args: &mut [&'a str], at: usize, run: &mut impl FnMut(&[&'a str])) {
+    if at == args.len() {
+        run(args);
+    } else {
+        for next in at..args.len() {
+            args.swap(at, next);
+            permutations(args, at + 1, run);
+            args.swap(at, next);
+        }
+    }
+}
+
 #[test]
 fn tree_diff_option_orders() {
     let h = Harness::new(Fixture::Clean);
@@ -345,17 +358,20 @@ fn tree_diff_option_orders() {
     let switches = ["--cached", "--no-renames", "-z"];
     for format in ["--name-only", "--name-status"] {
         for mask in 0..1 << switches.len() {
-            let mut args = vec!["diff", format, "HEAD"];
-            for (bit, arg) in switches.into_iter().enumerate() {
-                args.extend((mask & (1 << bit) != 0).then_some(arg));
-            }
-            for _ in 1..args.len() {
+            let mut options = vec![format, "HEAD"];
+            options.extend(
+                switches
+                    .into_iter()
+                    .enumerate()
+                    .filter_map(|(bit, arg)| (mask & (1 << bit) != 0).then_some(arg)),
+            );
+            permutations(&mut options, 0, &mut |options| {
+                let mut args = vec!["diff"];
+                args.extend_from_slice(options);
                 h.assert(&args, Native);
                 args.push("--");
                 h.assert(&args, Native);
-                args.pop();
-                args[1..].rotate_left(1);
-            }
+            });
         }
     }
 }
@@ -410,15 +426,32 @@ fn tree_diff_delegates_unsupported_pieces_and_states() {
     const BASE: &[&str] = &["diff", "--name-status", "--no-renames", "-z", "main"];
     let h = Harness::new(Fixture::Clean);
     without_system_line_endings(&h);
-    h.assert(&["diff", "--name-only", "--patch", "HEAD"], Fallback);
-    h.assert(&["diff", "--name-only", "--exit-code", "HEAD"], Fallback);
+    for args in [
+        &["diff", "HEAD"][..],
+        &["diff", "--name-only", "--patch", "HEAD"],
+        &["diff", "--name-only", "--exit-code", "HEAD"],
+        &[
+            "diff",
+            "--cached",
+            "--name-only",
+            "HEAD",
+            "--",
+            "tracked.txt",
+        ],
+        &["diff", "--name-status", "--name-only", "HEAD"],
+        &["diff", "--name-status", "-z", "missing-branch"],
+    ] {
+        h.assert(args, Fallback);
+    }
     git(&h, &["mv", "tracked.txt", "renamed.txt"]);
     h.assert(CACHED, Fallback);
     config(&h, "diff.renames", "false");
     h.assert(CACHED, Native);
     write(&h, "main", "name also in worktree\n");
     h.assert(BASE, Fallback);
-    h.assert(&[BASE, &["--"]].concat(), Native);
+    let mut disambiguated = BASE.to_vec();
+    disambiguated.push("--");
+    h.assert(&disambiguated, Native);
     config(&h, "core.quotePath", "false");
     write(&h, "한.txt", "quoted only when configured\n");
     git(&h, &["add", "main", "한.txt"]);
