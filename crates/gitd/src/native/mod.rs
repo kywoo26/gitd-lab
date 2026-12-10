@@ -13,6 +13,7 @@
 
 pub(crate) mod config;
 mod environment;
+mod gitdir;
 mod log;
 mod rev_parse;
 mod submodule_status;
@@ -79,6 +80,7 @@ fn open(cwd: &Path) -> Option<gix::Repository> {
         && files_refs
         && !alternates.exists()
         && found_as_git_finds_it(cwd, repo.workdir()?)
+        && gitdir::supported(&repo)
         && config::supported(config.plumbing());
     supported.then_some(repo)
 }

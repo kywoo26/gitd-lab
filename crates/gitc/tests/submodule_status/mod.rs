@@ -125,3 +125,67 @@ fn submodule_status_history_by_index_state() {
         assert_stdio(&harness, SUB_STATUS, Native);
     }
 }
+
+mod gitdir_cases;
+
+#[test]
+fn accepts_unused_config_and_common_gitmodules_values() {
+    let harness = Harness::new(Fixture::SubmoduleClean);
+    for (key, value) in [
+        ("submodule.module.unknown", "whatever"),
+        ("submodule.module.update", "irrelevant"),
+        ("core.fsmonitor", "false"),
+        ("index.threads", "4"),
+    ] {
+        assert!(harness.git(&["config", key, value]).status.success());
+    }
+
+    let gitmodules = harness.repo.path().join(".gitmodules");
+    let original = std::fs::read_to_string(&gitmodules).unwrap();
+    std::fs::write(
+        gitmodules,
+        format!(
+            "{original}[submodule \"module\"]\n path = module\n ignore = dirty\n update = none\n fetchRecurseSubmodules = on-demand\n unknown\n"
+        ).replace('\n', "\r\n"),
+    ).unwrap();
+    harness.assert(&["rev-parse", "HEAD"], Native);
+    assert_stdio(&harness, SUB_STATUS, Native);
+
+    assert!(
+        harness
+            .git(&["config", "submodule.module.active", "false"])
+            .status
+            .success()
+    );
+    assert_stdio(&harness, SUB_STATUS, Native);
+}
+
+#[test]
+fn index_order_and_exact_ref_ties_match_git() {
+    let harness = Harness::new(Fixture::SubmoduleClean);
+    let git = |args: &[&str]| {
+        let output = harness.git(args);
+        assert!(output.status.success(), "{args:?}: {output:?}");
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    };
+    let oid = git(&["-C", "module", "rev-parse", "HEAD"]);
+    git(&["-C", "module", "branch", "aaa"]);
+    for path in ["zzz", "aaa"] {
+        git(&[
+            "config",
+            "-f",
+            ".gitmodules",
+            &format!("submodule.{path}.path"),
+            path,
+        ]);
+        git(&[
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            &format!("160000,{oid},{path}"),
+        ]);
+    }
+    let expected = format!("-{oid} aaa\n {oid} module (heads/aaa)\n-{oid} zzz");
+    assert_eq!(git(SUB_STATUS), expected);
+    assert_stdio(&harness, SUB_STATUS, Native);
+}

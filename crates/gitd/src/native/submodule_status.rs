@@ -3,7 +3,7 @@
 
 mod describe;
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::{ErrorKind, Write as _};
 use std::path::Path;
@@ -11,9 +11,15 @@ use std::path::Path;
 use gix::index::entry::{Flags, Mode};
 use gix::{ObjectId, Repository};
 
+use super::config::{Value, supported_submodule, valid};
+
 pub(super) fn answer(repo: &Repository, cwd: &Path) -> Option<Vec<u8>> {
     let config = repo.config_snapshot();
-    if config.string("core.fsmonitor").is_some() {
+    if config
+        .string("core.fsmonitor")
+        .is_some_and(|value| value != "false")
+        || !supported_submodule(config.plumbing())
+    {
         return None;
     }
     let mut out = Vec::new();
@@ -59,24 +65,8 @@ pub(super) fn answer(repo: &Repository, cwd: &Path) -> Option<Vec<u8>> {
             continue;
         }
         previous = Some(path);
-        let mut checkout = root.to_owned();
-        for component in path.split('/') {
-            checkout.push(safe_component(component)?);
-            if metadata(&checkout).ok()?.is_some_and(|m| !m.is_dir()) {
-                return None;
-            }
-        }
-        let common = path
-            .split('/')
-            .zip(&prefix)
-            .take_while(|(a, b)| a == *b)
-            .count();
-        let tail = path.split('/').skip(common).collect::<Vec<_>>().join("/");
-        let mut display = "../".repeat(prefix.len() - common);
-        display.push_str(&tail);
-        if display.is_empty() {
-            display.push_str("./");
-        }
+        let checkout = checkout_path(root, path)?;
+        let display = display_path(path, &prefix);
         if entry.stage_raw() != 0 {
             writeln!(out, "U{} {display}", ObjectId::null(repo.object_hash())).ok()?;
             continue;
@@ -113,6 +103,32 @@ pub(super) fn answer(repo: &Repository, cwd: &Path) -> Option<Vec<u8>> {
     Some(out)
 }
 
+fn checkout_path(root: &Path, path: &str) -> Option<std::path::PathBuf> {
+    let mut checkout = root.to_owned();
+    for component in path.split('/') {
+        checkout.push(safe_component(component)?);
+        if metadata(&checkout).ok()?.is_some_and(|m| !m.is_dir()) {
+            return None;
+        }
+    }
+    Some(checkout)
+}
+
+fn display_path(path: &str, prefix: &[&str]) -> String {
+    let common = path
+        .split('/')
+        .zip(prefix)
+        .take_while(|(a, b)| a == *b)
+        .count();
+    let tail = path.split('/').skip(common).collect::<Vec<_>>().join("/");
+    let mut display = "../".repeat(prefix.len() - common);
+    display.push_str(&tail);
+    if display.is_empty() {
+        display.push_str("./");
+    }
+    display
+}
+
 fn metadata(path: &Path) -> std::io::Result<Option<fs::Metadata>> {
     match path.symlink_metadata() {
         Ok(meta) if !meta.file_type().is_symlink() => Ok(Some(meta)),
@@ -133,40 +149,60 @@ fn safe_component(value: &str) -> Option<&str> {
 }
 
 /// Worktree .gitmodules only. Git may read the index or HEAD when it is
-/// absent and may warn about invalid names, values or repeated definitions.
+/// absent and may warn about invalid names and values.
 fn mappings(root: &Path) -> Option<BTreeMap<String, String>> {
     let path = root.join(".gitmodules");
     if !metadata(&path).ok()??.is_file() {
         return None;
     }
     let raw = fs::read_to_string(path).ok()?;
+    if raw.contains('\0') {
+        return None;
+    }
     let file = gix::config::File::try_from(raw.as_str()).ok()?;
-    let mut names = HashSet::new();
-    let mut paths = BTreeMap::new();
+    let mut names = BTreeMap::new();
     for section in file.sections() {
         let header = section.header();
-        let name = std::str::from_utf8(header.subsection_name()?).ok()?;
-        if !header.name().eq_ignore_ascii_case(b"submodule")
-            || !names.insert(name)
-            || !name.split('/').all(|part| safe_component(part).is_some())
-        {
+        if !header.name().eq_ignore_ascii_case(b"submodule") {
+            continue;
+        }
+        let Some(name) = header.subsection_name() else {
+            continue;
+        };
+        let name = std::str::from_utf8(name).ok()?;
+        if !name.split('/').all(|part| safe_component(part).is_some()) {
             return None;
         }
         let body = section.body();
-        let mut keys = HashSet::new();
         for key in body.value_names().map(|key| key.to_ascii_lowercase()) {
-            let value = body.value(&key)?;
-            if !keys.insert(key.clone())
-                || match key.as_str() {
-                    "path" | "url" | "branch" => value.is_empty() || value.starts_with(b"-"),
-                    "shallow" => ![b"true".as_slice(), b"false"].contains(&value.as_ref()),
-                    _ => true,
+            let kind = match key.as_str() {
+                "path" | "url" | "branch" => Value::Text,
+                "shallow" => Value::Bool,
+                "ignore" => Value::OneOf(&["none", "untracked", "dirty", "all"]),
+                "update" => Value::OneOf(&["checkout", "none", "rebase", "merge"]),
+                "fetchrecursesubmodules" => Value::BoolOr(&["on-demand"]),
+                _ => continue,
+            };
+            for value in body.values(&key) {
+                if !valid(kind, std::str::from_utf8(&value).ok()?)
+                    || matches!(key.as_str(), "path" | "url") && value.starts_with(b"-")
+                {
+                    return None;
                 }
-            {
-                return None;
+                if key == "path" {
+                    let path = value.to_string();
+                    if names
+                        .insert(name, path.clone())
+                        .is_some_and(|old| old != path)
+                    {
+                        return None;
+                    }
+                }
             }
         }
-        let path = body.value("path")?.to_string();
+    }
+    let mut paths = BTreeMap::new();
+    for (name, path) in names {
         if paths.insert(path, name.to_owned()).is_some() {
             return None;
         }

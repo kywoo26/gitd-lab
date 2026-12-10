@@ -7,7 +7,6 @@
 #![expect(clippy::unwrap_used, reason = "failed checks should panic in tests")]
 
 mod common;
-#[path = "common/submodule_status.rs"]
 mod submodule_status;
 
 use std::io::{BufReader, Write as _};

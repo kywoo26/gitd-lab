@@ -256,16 +256,7 @@ pub(super) const RULES: &[Rule] = &[
     rule(
         "submodule",
         Names::Any,
-        Check::Partial(&[
-            ("active", Bool),
-            ("url", Text),
-            ("path", Text),
-            ("branch", Text),
-            ("shallow", Bool),
-            ("ignore", OneOf(&["none", "untracked", "dirty", "all"])),
-            ("update", OneOf(&["checkout", "none", "rebase", "merge"])),
-            ("fetchrecursesubmodules", BoolOr(&["on-demand"])),
-        ]),
+        Check::Partial(&[("active", Bool), ("url", Text)]),
     ),
     rule("core", Names::None, Check::Strict(CORE)),
     rule("user", Names::None, Check::Strict(USER)),
@@ -409,7 +400,7 @@ pub(super) const RULES: &[Rule] = &[
             ("sparse", Bool),
             ("skiphash", Bool),
             ("version", Int(2, 4)),
-            ("threads", BoolOr(&[])),
+            ("threads", Value::BoolOrInt(0, i32::MAX as i64)),
         ]),
     ),
     rule(
