@@ -1,7 +1,19 @@
-use core::ffi::c_int;
-
-pub(crate) fn open_needs_mode(oflag: c_int) -> bool {
-    (oflag & libc::O_CREAT) != 0 || (oflag & libc::O_TMPFILE) == libc::O_TMPFILE
+pub(crate) fn unix_socket_path(addr: &[u8]) -> Option<&[u8]> {
+    let family_bytes: [u8; 2] = addr.get(..2)?.try_into().ok()?;
+    let family = u16::from_ne_bytes(family_bytes);
+    if usize::from(family) != usize::try_from(libc::AF_UNIX).ok()? {
+        return None;
+    }
+    let path_area = addr.get(2..addr.len().min(110))?;
+    if *path_area.first()? == 0 {
+        return None;
+    }
+    let end = path_area
+        .iter()
+        .position(|&b| b == 0)
+        .unwrap_or(path_area.len());
+    let path = path_area.get(..end)?;
+    (!path.is_empty()).then_some(path)
 }
 
 #[cfg(not(test))]
@@ -14,11 +26,8 @@ mod imp {
 
     static INIT_PID: AtomicI32 = AtomicI32::new(0);
 
-    type OpenFn = unsafe extern "C" fn(*const c_char, c_int, ...) -> c_int;
-    type OpenAtFn = unsafe extern "C" fn(c_int, *const c_char, c_int, ...) -> c_int;
-    type Open2Fn = unsafe extern "C" fn(*const c_char, c_int) -> c_int;
-    type OpenAt2Fn = unsafe extern "C" fn(c_int, *const c_char, c_int) -> c_int;
     type DlopenFn = unsafe extern "C" fn(*const c_char, c_int) -> *mut c_void;
+    type ConnectFn = unsafe extern "C" fn(c_int, *const libc::sockaddr, libc::socklen_t) -> c_int;
 
     #[used]
     // SAFETY: ELF .init_array runs init_shim once when the dynamic linker loads this library.
@@ -78,6 +87,9 @@ mod imp {
                 && let Some(cfg) = resp.proc_config
             {
                 config::set_proc_config(cfg);
+                if cfg.stat_us > 0 || cfg.rename_us > 0 {
+                    delay::calibrate_cpu();
+                }
             }
         }
         if agent::is_alive() {
@@ -143,7 +155,7 @@ mod imp {
         crate::set_errno(saved_errno);
     }
 
-    fn resolve_real(slot: &AtomicPtr<c_void>, symbol: &CStr) -> Option<*mut c_void> {
+    pub(crate) fn resolve_real(slot: &AtomicPtr<c_void>, symbol: &CStr) -> Option<*mut c_void> {
         let cached = slot.load(Ordering::Acquire);
         if !cached.is_null() {
             return Some(cached);
@@ -155,19 +167,6 @@ mod imp {
         }
         slot.store(ptr, Ordering::Release);
         Some(ptr)
-    }
-
-    fn resolve_and_tax(
-        slot: &AtomicPtr<c_void>,
-        symbol: &CStr,
-        inc: fn(),
-        delay_us: u64,
-    ) -> Option<*mut c_void> {
-        if crate::shim_state() == crate::STATE_V1 {
-            inc();
-            delay::sleep_jittered_us(delay_us, config::jitter_pct());
-        }
-        resolve_real(slot, symbol)
     }
 
     /// Intercepts `dlopen` to report newly loaded shared objects in v2 mode.
@@ -199,187 +198,144 @@ mod imp {
         handle
     }
 
-    macro_rules! hook_variadic {
-        ($name:ident, $sym:expr, $fn_ty:ty $(, $dirfd:ident : $dirfd_ty:ty)?) => {
-            /// Intercepts libc `open*` variadic call and forwards optional `mode_t`.
-            ///
-            /// # Safety
-            /// `path` must be a valid NUL-terminated C string, and callers passing `O_CREAT` or
-            /// `O_TMPFILE` must supply a `mode_t` variadic argument.
-            // SAFETY: Symbol name matches glibc's exported entry point for LD_PRELOAD interposition.
-            #[unsafe(no_mangle)]
-            pub unsafe extern "C" fn $name($($dirfd: $dirfd_ty,)? path: *const c_char, oflag: c_int, mut args: ...) -> c_int {
-                static REAL: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
-                let saved_errno = crate::get_errno();
-                // SAFETY: Caller passes a mode_t whenever open_needs_mode(oflag) is true.
-                let mode = super::open_needs_mode(oflag).then(|| unsafe { args.next_arg::<c_uint>() });
-                let Some(ptr) =
-                    resolve_and_tax(&REAL, $sym, counts::inc_open, config::open_delay_us())
-                else {
-                    crate::set_errno(libc::ENOSYS);
-                    return -1;
-                };
-                // SAFETY: dlsym(RTLD_NEXT, ...) returned the address of the real C open* function.
-                let real = unsafe { core::mem::transmute::<*mut c_void, $fn_ty>(ptr) };
-                crate::set_errno(saved_errno);
-                // SAFETY: Arguments match the intercepted C open* ABI.
-                unsafe {
-                    match mode {
-                        Some(m) => real($($dirfd,)? path, oflag, m),
-                        None => real($($dirfd,)? path, oflag),
+    /// Intercepts `connect` in v2 mode and sends `PIPE` for pathname `AF_UNIX` sockets.
+    ///
+    /// # Safety
+    /// `addr` must be readable for `addrlen` bytes when non-null.
+    // SAFETY: Symbol name matches glibc's exported connect entry point for LD_PRELOAD interposition.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn connect(
+        sockfd: c_int,
+        addr: *const libc::sockaddr,
+        addrlen: libc::socklen_t,
+    ) -> c_int {
+        static REAL: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
+        let saved_errno = crate::get_errno();
+        let Some(ptr) = resolve_real(&REAL, c"connect") else {
+            crate::set_errno(libc::ENOSYS);
+            return -1;
+        };
+        // SAFETY: dlsym(RTLD_NEXT, c"connect") returned the address of the real connect function.
+        let real = unsafe { core::mem::transmute::<*mut c_void, ConnectFn>(ptr) };
+        if crate::shim_state() == crate::STATE_V2
+            && let Some(_guard) = agent::HookGuard::enter()
+        {
+            crate::set_errno(saved_errno);
+            // SAFETY: Arguments match the intercepted C connect ABI.
+            let rc = unsafe { real(sockfd, addr, addrlen) };
+            let real_errno = crate::get_errno();
+            if (rc == 0 || real_errno == libc::EINPROGRESS) && !addr.is_null() {
+                let len = usize::try_from(addrlen)
+                    .unwrap_or(0)
+                    .min(core::mem::size_of::<libc::sockaddr_un>());
+                if len > 2 {
+                    // SAFETY: Caller guarantees addr points to at least addrlen readable bytes.
+                    let bytes = unsafe { core::slice::from_raw_parts(addr.cast::<u8>(), len) };
+                    if let Some(path) = super::unix_socket_path(bytes) {
+                        counts::inc_pipe();
+                        agent::send_pipe(path);
                     }
                 }
             }
-        };
+            crate::set_errno(real_errno);
+            return rc;
+        }
+        crate::set_errno(saved_errno);
+        // SAFETY: Arguments match the intercepted C connect ABI.
+        unsafe { real(sockfd, addr, addrlen) }
     }
 
-    macro_rules! hook_fortified {
-        ($name:ident, $sym:expr, $fn_ty:ty $(, $dirfd:ident : $dirfd_ty:ty)?) => {
-            /// Intercepts fortified glibc `__open*_2` call.
-            ///
-            /// # Safety
-            /// `path` must be a valid NUL-terminated C string and `oflag` must satisfy glibc rules.
-            // SAFETY: Symbol name matches glibc's fortified entry point.
-            #[unsafe(no_mangle)]
-            pub unsafe extern "C" fn $name($($dirfd: $dirfd_ty,)? path: *const c_char, oflag: c_int) -> c_int {
-                static REAL: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
-                let saved_errno = crate::get_errno();
-                let Some(ptr) =
-                    resolve_and_tax(&REAL, $sym, counts::inc_open, config::open_delay_us())
-                else {
-                    crate::set_errno(libc::ENOSYS);
-                    return -1;
-                };
-                // SAFETY: dlsym(RTLD_NEXT, ...) returned the address of the real fortified function.
-                let real = unsafe { core::mem::transmute::<*mut c_void, $fn_ty>(ptr) };
-                crate::set_errno(saved_errno);
-                // SAFETY: Arguments match the intercepted fortified C ABI.
-                unsafe { real($($dirfd,)? path, oflag) }
-            }
-        };
-    }
-
-    macro_rules! hook_stat {
+    macro_rules! hook_rename {
         ($name:ident, $sym:expr, ($($arg:ident : $ty:ty),+)) => {
-            /// Intercepts libc `stat*` call, counts and delays it, and forwards to the real symbol.
+            /// Intercepts `rename*`/`unlink*`/`link` in v2 mode to count without IPC.
             ///
             /// # Safety
-            /// Path and output buffer pointers must satisfy the intercepted C `stat*` contract.
+            /// Path pointers must be valid NUL-terminated C strings matching the intercepted ABI.
             // SAFETY: Symbol name matches glibc's exported entry point for LD_PRELOAD interposition.
             #[unsafe(no_mangle)]
             pub unsafe extern "C" fn $name($($arg: $ty),+) -> c_int {
                 type RealFn = unsafe extern "C" fn($($ty),+) -> c_int;
                 static REAL: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
                 let saved_errno = crate::get_errno();
-                let Some(ptr) =
-                    resolve_and_tax(&REAL, $sym, counts::inc_stat, config::stat_delay_us())
-                else {
+                let Some(ptr) = resolve_real(&REAL, $sym) else {
                     crate::set_errno(libc::ENOSYS);
                     return -1;
                 };
-                // SAFETY: dlsym(RTLD_NEXT, ...) returned the address of the real C stat* function.
+                // SAFETY: dlsym(RTLD_NEXT, ...) returned the address of the real function.
                 let real = unsafe { core::mem::transmute::<*mut c_void, RealFn>(ptr) };
+                if crate::shim_state() == crate::STATE_V2
+                    && let Some(_guard) = agent::HookGuard::enter()
+                {
+                    counts::inc_rename();
+                    delay::burn_us(config::rename_us());
+                }
                 crate::set_errno(saved_errno);
-                // SAFETY: Arguments match the intercepted C stat* ABI.
+                // SAFETY: Arguments match the intercepted C ABI.
                 unsafe { real($($arg),+) }
             }
         };
     }
 
-    hook_variadic!(open, c"open", OpenFn);
-    hook_variadic!(open64, c"open64", OpenFn);
-    hook_variadic!(openat, c"openat", OpenAtFn, dirfd: c_int);
-    hook_variadic!(openat64, c"openat64", OpenAtFn, dirfd: c_int);
-    hook_fortified!(__open_2, c"__open_2", Open2Fn);
-    hook_fortified!(__open64_2, c"__open64_2", Open2Fn);
-    hook_fortified!(__openat_2, c"__openat_2", OpenAt2Fn, dirfd: c_int);
-    hook_fortified!(__openat64_2, c"__openat64_2", OpenAt2Fn, dirfd: c_int);
-
-    hook_stat!(stat, c"stat", (path: *const c_char, buf: *mut c_void));
-    hook_stat!(stat64, c"stat64", (path: *const c_char, buf: *mut c_void));
-    hook_stat!(lstat, c"lstat", (path: *const c_char, buf: *mut c_void));
-    hook_stat!(lstat64, c"lstat64", (path: *const c_char, buf: *mut c_void));
-    hook_stat!(
-        fstatat,
-        c"fstatat",
-        (dirfd: c_int, path: *const c_char, buf: *mut c_void, flags: c_int)
+    hook_rename!(rename, c"rename", (old: *const c_char, new: *const c_char));
+    hook_rename!(
+        renameat,
+        c"renameat",
+        (olddirfd: c_int, oldpath: *const c_char, newdirfd: c_int, newpath: *const c_char)
     );
-    hook_stat!(
-        fstatat64,
-        c"fstatat64",
-        (dirfd: c_int, path: *const c_char, buf: *mut c_void, flags: c_int)
-    );
-    hook_stat!(
-        statx,
-        c"statx",
+    hook_rename!(
+        renameat2,
+        c"renameat2",
         (
-            dirfd: c_int,
-            path: *const c_char,
-            flags: c_int,
-            mask: c_uint,
-            buf: *mut c_void
+            olddirfd: c_int,
+            oldpath: *const c_char,
+            newdirfd: c_int,
+            newpath: *const c_char,
+            flags: c_uint
         )
     );
-    hook_stat!(
-        __xstat,
-        c"__xstat",
-        (ver: c_int, path: *const c_char, buf: *mut c_void)
+    hook_rename!(unlink, c"unlink", (path: *const c_char));
+    hook_rename!(
+        unlinkat,
+        c"unlinkat",
+        (dirfd: c_int, path: *const c_char, flags: c_int)
     );
-    hook_stat!(
-        __xstat64,
-        c"__xstat64",
-        (ver: c_int, path: *const c_char, buf: *mut c_void)
-    );
-    hook_stat!(
-        __lxstat,
-        c"__lxstat",
-        (ver: c_int, path: *const c_char, buf: *mut c_void)
-    );
-    hook_stat!(
-        __lxstat64,
-        c"__lxstat64",
-        (ver: c_int, path: *const c_char, buf: *mut c_void)
-    );
-    hook_stat!(
-        __fxstatat,
-        c"__fxstatat",
-        (
-            ver: c_int,
-            dirfd: c_int,
-            path: *const c_char,
-            buf: *mut c_void,
-            flags: c_int
-        )
-    );
-    hook_stat!(
-        __fxstatat64,
-        c"__fxstatat64",
-        (
-            ver: c_int,
-            dirfd: c_int,
-            path: *const c_char,
-            buf: *mut c_void,
-            flags: c_int
-        )
-    );
+    hook_rename!(link, c"link", (old: *const c_char, new: *const c_char));
 }
 
 #[cfg(not(test))]
-pub use imp::{
-    __fxstatat, __fxstatat64, __lxstat, __lxstat64, __open_2, __open64_2, __openat_2, __openat64_2,
-    __xstat, __xstat64, dlopen, fstatat, fstatat64, lstat, lstat64, open, open64, openat, openat64,
-    stat, stat64, statx,
-};
+pub(crate) use imp::resolve_real;
+
+#[cfg(not(test))]
+pub use imp::{connect, dlopen, link, rename, renameat, renameat2, unlink, unlinkat};
 
 #[cfg(test)]
 mod tests {
-    use super::open_needs_mode;
+    use super::unix_socket_path;
 
     #[test]
-    fn open_needs_mode_checks_creat_and_tmpfile_bits() {
-        assert!(!open_needs_mode(libc::O_RDONLY));
-        assert!(!open_needs_mode(libc::O_DIRECTORY));
-        assert!(open_needs_mode(libc::O_WRONLY | libc::O_CREAT));
-        assert!(open_needs_mode(libc::O_RDWR | libc::O_TMPFILE));
+    fn unix_socket_path_accepts_pathname_and_rejects_abstract_or_inet() {
+        let mut sun = [0_u8; 32];
+        let fam = u16::try_from(libc::AF_UNIX).unwrap().to_ne_bytes();
+        sun[..2].copy_from_slice(&fam);
+        sun[2..13].copy_from_slice(b"/tmp/a.sock");
+        assert_eq!(unix_socket_path(&sun), Some(b"/tmp/a.sock".as_slice()));
+        assert_eq!(
+            unix_socket_path(&sun[..13]),
+            Some(b"/tmp/a.sock".as_slice())
+        );
+
+        // Abstract namespace socket (leading NUL in sun_path).
+        let mut abs = [0_u8; 16];
+        abs[..2].copy_from_slice(&fam);
+        abs[3..8].copy_from_slice(b"hello");
+        assert_eq!(unix_socket_path(&abs), None);
+
+        // Non-AF_UNIX family.
+        let mut inet = [0_u8; 16];
+        let af_inet = u16::try_from(libc::AF_INET).unwrap().to_ne_bytes();
+        inet[..2].copy_from_slice(&af_inet);
+        inet[2..6].copy_from_slice(b"abcd");
+        assert_eq!(unix_socket_path(&inet), None);
+        assert_eq!(unix_socket_path(&fam), None);
     }
 }

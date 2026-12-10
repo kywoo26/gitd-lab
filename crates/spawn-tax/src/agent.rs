@@ -75,11 +75,11 @@ mod imp {
     use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
     use spawn_tax_wire::{
-        Body, Identity, MAX_RESPONSE, Request, Response, Status, decode_response, encode_request,
+        Body, Identity, MAX_RESPONSE, Request, Response, WriteScan, decode_response, encode_request,
     };
 
     use super::{build_sockaddr_path, pack_conn, unpack_conn};
-    use crate::{counts, sys};
+    use crate::{config, counts, sys};
 
     struct AddrCell(UnsafeCell<libc::sockaddr_un>);
 
@@ -194,6 +194,23 @@ mod imp {
             .saturating_add(u32::try_from(path_len).unwrap_or(0))
             .saturating_add(1);
         SOCKET_ADDR_LEN.store(total_len, Ordering::Release);
+    }
+
+    pub(crate) fn on_app_closing_fd(fd: c_int) {
+        if fd < 0 || !KEYS_READY.load(Ordering::Acquire) {
+            return;
+        }
+        // SAFETY: KEYS_READY guarantees CONN_KEY was initialized.
+        let key = unsafe { *CONN_KEY.0.get() };
+        // SAFETY: key is a valid pthread_key_t.
+        let ptr = unsafe { libc::pthread_getspecific(key) };
+        if let Some((_, conn_fd)) = unpack_conn(ptr)
+            && conn_fd == fd
+        {
+            // App is closing the agent fd; clear TLS without marking the agent dead.
+            // SAFETY: key is a valid pthread_key_t.
+            unsafe { libc::pthread_setspecific(key, ptr::null_mut()) };
+        }
     }
 
     pub(crate) fn close_current_thread_conn() {
@@ -334,7 +351,7 @@ mod imp {
             mark_dead();
             return None;
         };
-        if resp.seq != seq || resp.status == Status::Error {
+        if resp.seq != seq {
             mark_dead();
             return None;
         }
@@ -356,6 +373,26 @@ mod imp {
         exchange(Body::Image { id, path }, &mut buf)
     }
 
+    pub(crate) fn send_open(fd: c_int, flags: u32, id: Identity) {
+        let mut buf = [0_u8; 128];
+        let _ = exchange(Body::Open { fd, flags, id }, &mut buf);
+    }
+
+    pub(crate) fn send_close_written(fd: c_int, id: Identity) {
+        let mut buf = [0_u8; 128];
+        let body = Body::CloseWritten { fd, id };
+        if config::write_scan() == WriteScan::OnClose {
+            let _ = exchange(body, &mut buf);
+        } else {
+            send_only(body, &mut buf);
+        }
+    }
+
+    pub(crate) fn send_pipe(path: &[u8]) {
+        let mut buf = [0_u8; 192];
+        let _ = exchange(Body::Pipe { path }, &mut buf);
+    }
+
     pub(crate) fn send_bye() {
         if !is_alive() {
             return;
@@ -373,7 +410,8 @@ mod imp {
 
 #[cfg(not(test))]
 pub(crate) use imp::{
-    HookGuard, close_current_thread_conn, init, is_alive, send_bye, send_image, send_proc_start,
+    HookGuard, close_current_thread_conn, init, is_alive, on_app_closing_fd, send_bye,
+    send_close_written, send_image, send_open, send_pipe, send_proc_start,
 };
 
 #[cfg(test)]
