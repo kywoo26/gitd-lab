@@ -188,3 +188,45 @@ for filename in sys.argv[1:]:
 절차 확인용 로컬 Linux checkout `9debfbf`에서 Git 2.44.0과 2.56.0 각각
 기존 40/8, 독립 4/20(native/fallback), 세 출력 불일치·결측·route 오류 0건을
 얻었다. 독립 입력의 stdin 우회는 버전마다 1건이다. 이 값은 최종 측정에서 제외한다.
+
+### 반복 중앙값과 출판 표의 대조 예제
+
+[과거 전체 행렬](https://github.com/kywoo26/gitd-lab/actions/runs/48490640339)의
+`matrix-ubuntu-cargo-forms-plain`에서 읽기·쓰기 형태별 첫 호출을 분리하고
+나머지 표본의 중앙값을 출판 JSON과 대조한다. 아래 코드는 artifact 루트와
+`forms.json`을 인자로 받는다. 모든 OS·보호 상태로 확장할 때에는 해당 셀의
+키를 사용하며 무효 형태·결측 비교군은 null 여부를 별도로 대조한다.
+
+```python
+import json
+import sys
+from pathlib import Path
+from statistics import median
+
+root, table = map(Path, sys.argv[1:])
+def read(path):
+    return json.loads(path.read_text())
+
+rows = [r for r in read(table) if (r["os"], r["repo"], r["defender"]) == ("ubuntu", "cargo", None)]
+published = {(r["form"], mode): v for r in rows for mode, v in r["variants"].items() if v}
+raw = {}
+for section in ("forms", "writes"):
+    for cell in read(root / section / "results.json"):
+        assert not cell["mismatch"] and all(s["matches_a0"] for s in cell["runs"])
+        mode = {"a0": "git", "b": "gitc"}[cell["variant"]]
+        key = cell["scenario"], mode
+        assert key not in raw
+        raw[key] = [s["seconds"] * 1000 for s in cell["runs"]]
+    for cell in read(root / section / "helper/results.json"):
+        assert all(s["equal"] for s in cell["samples"])
+        key = cell["name"], "helper"
+        assert key not in raw
+        raw[key] = [s["ms"] for s in cell["samples"]]
+assert raw.keys() == published.keys()
+for key, values in raw.items():
+    v = published[key]
+    assert (values[0], len(values)-1, median(values[1:])) == (v["first_ms"], v["n"], v["median_ms"]), key
+print(len(raw), "matched form/mode rows")
+```
+
+이 과거 셀의 20형태 × 3비교군, 총 60행에서 첫 시간·반복 n·반복 중앙값이 일치했다.
