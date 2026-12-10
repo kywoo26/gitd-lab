@@ -23,8 +23,7 @@ struct State<T> {
 
 pub(crate) struct Queue<T> {
     state: Mutex<State<T>>,
-    ready: Condvar,
-    file_ready: Condvar,
+    changed: Condvar,
 }
 
 impl<T> Queue<T> {
@@ -38,8 +37,7 @@ impl<T> Queue<T> {
                 barrier: false,
                 closed: false,
             }),
-            ready: Condvar::new(),
-            file_ready: Condvar::new(),
+            changed: Condvar::new(),
         }
     }
 
@@ -57,15 +55,14 @@ impl<T> Queue<T> {
             barrier,
             queued: Instant::now(),
         });
-        drop(state);
-        self.ready.notify_one();
+        // A worker waiting for its file also uses this condition variable.
+        self.changed.notify_all();
     }
 
     pub(crate) fn close(&self) {
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         state.closed = true;
-        drop(state);
-        self.ready.notify_all();
+        self.changed.notify_all();
     }
 
     pub(crate) fn work(&self, mut handle: impl FnMut(T, Instant, Instant)) {
@@ -79,18 +76,11 @@ impl<T> Queue<T> {
                 entry.get_mut().pop_front();
                 if entry.get().is_empty() {
                     entry.remove();
-                } else {
-                    // Only a worker behind this inode can advance here.
-                    self.file_ready.notify_all();
                 }
             }
             state.active -= 1;
             state.barrier = false;
-            if item.barrier || (state.closed && state.pending.is_empty()) {
-                self.ready.notify_all();
-            } else if state.active == 0 && state.pending.front().is_some_and(|item| item.barrier) {
-                self.ready.notify_one();
-            }
+            self.changed.notify_all();
         }
     }
 
@@ -113,7 +103,7 @@ impl<T> Queue<T> {
                 // Keep same-inode processing in dequeue order, including fire-and-forget closes.
                 if let Some(key) = item.key {
                     let _guard = self
-                        .file_ready
+                        .changed
                         .wait_while(state, |state| {
                             state.by_file.get(&key).and_then(VecDeque::front) != Some(&item.serial)
                         })
@@ -122,7 +112,7 @@ impl<T> Queue<T> {
                 return Some((item, started));
             }
             state = self
-                .ready
+                .changed
                 .wait(state)
                 .unwrap_or_else(PoisonError::into_inner);
         }
