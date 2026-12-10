@@ -307,9 +307,11 @@ fn every_checked_key_and_value_matches_git_or_falls_back() {
         (a.section, &a.subsection, a.name).cmp(&(b.section, &b.subsection, b.name))
     });
     checked.dedup();
-    let keys: Vec<_> = forms
+    // Interleave forms in each worker's chunk. On Windows the shell-backed
+    // submodule command costs more to launch than the other forms.
+    let keys: Vec<_> = checked
         .iter()
-        .flat_map(|(_, argv)| checked.iter().map(move |key| (*argv, key)))
+        .flat_map(|key| forms.iter().map(move |(_, argv)| (*argv, key)))
         .collect();
     assert!(keys.len() > 100, "{} keys", keys.len());
     let workers = std::thread::available_parallelism()
