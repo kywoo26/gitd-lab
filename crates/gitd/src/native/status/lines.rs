@@ -12,15 +12,22 @@
 /// A line this long is not a common one. git refuses an attributes line
 /// of twice this length (`attr.h`).
 const MAX_LINE: usize = 1024;
+const MAX_STARS: usize = 16;
 
-/// Whether `bytes` are lines as rule files commonly have them: no byte
-/// order mark, no NUL, every line ended the same way, by a line feed or by
-/// a carriage return and a line feed (the last one may have no end), and
-/// no long or whitespace-only lines. Empty lines are fine.
+/// Whether the ignore file has common lines and patterns.
 pub(super) fn common(bytes: &[u8]) -> bool {
+    common_lines(bytes, |line| {
+        line.is_empty()
+            || line.starts_with(b"#")
+            || common_pattern(line.strip_prefix(b"!").unwrap_or(line))
+    })
+}
+
+/// Rule files share the limits on line endings, bytes and length.
+fn common_lines(bytes: &[u8], check: impl Fn(&[u8]) -> bool) -> bool {
     // Use the same detector as gix-ignore and gix-attributes. Even an
     // ordinary ASCII path can start with a signature they remove.
-    if unicode_bom::Bom::from(bytes) != unicode_bom::Bom::Null || bytes.contains(&0) {
+    if unicode_bom::Bom::from(bytes) != unicode_bom::Bom::Null {
         return false;
     }
     let mut lines: Vec<&[u8]> = bytes.split(|&byte| byte == b'\n').collect();
@@ -31,10 +38,75 @@ pub(super) fn common(bytes: &[u8]) -> bool {
     let plain = |line: &[u8]| {
         let line = line.strip_suffix(b"\r").unwrap_or(line);
         line.len() <= MAX_LINE
-            && !line.contains(&b'\r')
+            && !line
+                .iter()
+                .any(|&byte| byte.is_ascii_control() && byte != b'\t')
             && (line.is_empty() || !line.iter().all(u8::is_ascii_whitespace))
+            && line
+                .iter()
+                .filter(|&&byte| byte == b'*')
+                .nth(MAX_STARS)
+                .is_none()
+            && check(line)
     };
     one_ending && lines.into_iter().all(plain) && plain(last) && !last.ends_with(b"\r")
+}
+
+/// Accept only the glob shapes both matchers are known to handle alike.
+fn common_pattern(mut pattern: &[u8]) -> bool {
+    if pattern.iter().all(u8::is_ascii_whitespace) {
+        return false;
+    }
+    let mut component_start = true;
+    while let [first, rest @ ..] = pattern {
+        pattern = match first {
+            b'\\' => match rest {
+                [b' ' | b'#' | b'!', tail @ ..] => tail,
+                _ => return false,
+            },
+            b'[' => match rest.iter().position(|&byte| byte == b']') {
+                Some(end) if common_class(&rest[..end]) => &rest[end + 1..],
+                _ => return false,
+            },
+            b'*' => {
+                let end = rest.iter().take_while(|&&byte| byte == b'*').count();
+                if end != 0 && rest[end..].starts_with(b"/") && !component_start {
+                    return false;
+                }
+                &rest[end..]
+            }
+            _ => rest,
+        };
+        component_start = *first == b'/';
+    }
+    true
+}
+
+/// Allow literal class members and simple ASCII ranges. Nested brackets,
+/// escaped members and chained ranges are left to git.
+fn common_class(class: &[u8]) -> bool {
+    let mut members = match class {
+        [b'!' | b'^', rest @ ..] => rest,
+        _ => class,
+    };
+    if members.is_empty() || members.iter().any(|byte| matches!(byte, b'[' | b'\\')) {
+        return false;
+    }
+    while let [first, rest @ ..] = members {
+        members = match rest {
+            [b'-', last, tail @ ..] => {
+                let same_kind = (first.is_ascii_digit() && last.is_ascii_digit())
+                    || (first.is_ascii_lowercase() && last.is_ascii_lowercase())
+                    || (first.is_ascii_uppercase() && last.is_ascii_uppercase());
+                if !same_kind || first > last || matches!(tail, [b'-', _, ..]) {
+                    return false;
+                }
+                tail
+            }
+            _ => rest,
+        };
+    }
+    true
 }
 
 /// Whether git reads these attribute lines without a diagnostic and as
@@ -44,8 +116,7 @@ pub(super) fn common(bytes: &[u8]) -> bool {
 /// (`macros`). A quoted pattern must have a non-whitespace byte and no
 /// escapes. gix drops a whitespace-only pattern after unquoting it.
 pub(super) fn quiet(lines: &[u8], macros: bool) -> bool {
-    let attributes = |line: &[u8]| line_quiet(line.strip_suffix(b"\r").unwrap_or(line), macros);
-    common(lines) && lines.split(|&byte| byte == b'\n').all(attributes)
+    common_lines(lines, |line| line_quiet(line, macros))
 }
 
 fn blank(byte: u8) -> bool {
@@ -72,9 +143,7 @@ fn line_quiet(line: &[u8], macros: bool) -> bool {
             return false;
         };
         let (name, rest) = (&line[1..=end], &line[end + 2..]);
-        let plain = !name.iter().all(u8::is_ascii_whitespace)
-            && !name.contains(&b'\\')
-            && !name.starts_with(b"[attr]");
+        let plain = !name.contains(&b'\\') && !name.starts_with(b"[attr]");
         if !plain || !rest.first().is_none_or(|&byte| blank(byte)) {
             return false;
         }
@@ -88,7 +157,7 @@ fn line_quiet(line: &[u8], macros: bool) -> bool {
     };
     let pattern_quiet = match pattern.strip_prefix(b"[attr]") {
         Some(name) if !name.is_empty() && line[0] != b'"' => macros && named(name),
-        _ => pattern[0] != b'!',
+        _ => !pattern.starts_with(b"!") && common_pattern(pattern),
     };
     let attribute = |word: &[u8]| {
         let name = word.split(|&byte| byte == b'=').next().unwrap_or(word);
@@ -162,7 +231,6 @@ mod tests {
             "\n\n",
             "# comment\n  # indented\n",
             "*.txt text eol=lf -diff !merge\n",
-            "a\\ b.txt binary\r\n",
             "\\!bang text\n",
             "[attr] text\n",
             "*.bin filter=lfs diff=lfs merge=lfs -text",
@@ -185,6 +253,7 @@ mod tests {
             "* [\n",
             "!f text\n",
             "  !f text\n",
+            "a\\ b.txt binary\r\n",
             "* -\n",
             "* --text\n",
             "* !\n",
@@ -217,3 +286,7 @@ mod tests {
         assert!(!lines_quiet(&[b"a ", &[b'x'; 1023][..]].concat(), false));
     }
 }
+
+#[cfg(test)]
+#[path = "lines/pattern_tests.rs"]
+mod pattern_tests;

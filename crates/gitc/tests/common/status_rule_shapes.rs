@@ -3,7 +3,7 @@
 use std::fs;
 use std::time::{Duration, UNIX_EPOCH};
 
-use super::cases::{Case, DIFF, case, git, run, write};
+use super::cases::{Case, DIFF, case, config, git, run, write};
 use super::common::{Expect, Harness};
 
 use Expect::{Fallback, Native};
@@ -105,6 +105,68 @@ const STATES: &[Case] = &[
                 let name = if cfg!(unix) { " " } else { "tracked.txt" };
                 changed_with_rule(h, name, "\" \" text eol=crlf\r\n");
             },
+            Fallback,
+        )
+    },
+    #[cfg(unix)]
+    case(
+        "negated ignore pattern made of a tab alone",
+        |h| {
+            write(h, ".gitignore", "*\n!\t\n");
+            write(h, "\t", "x");
+        },
+        Fallback,
+    ),
+    #[cfg(unix)]
+    Case {
+        args: DIFF,
+        ..case(
+            "unquoted form feed is the whole attribute pattern",
+            |h| changed_with_rule(h, "\x0c", "\x0c text eol=crlf\n"),
+            Fallback,
+        )
+    },
+    case(
+        "ignore pattern with 64 star backtracks",
+        |h| {
+            write(h, ".gitignore", &format!("{}\n", "*a".repeat(64)));
+            write(h, &"a".repeat(64), "x");
+        },
+        Fallback,
+    ),
+    case(
+        "mixed-case range in an ignore pattern",
+        |h| {
+            config(h, "core.ignoreCase", "true");
+            write(h, ".gitignore", "[A-z]\n");
+            write(h, "_", "x");
+        },
+        Fallback,
+    ),
+    Case {
+        args: DIFF,
+        ..case(
+            "descending attribute range",
+            |h| {
+                config(h, "core.ignoreCase", "true");
+                changed_with_rule(h, "b", "[z-a] text eol=crlf\n");
+            },
+            Fallback,
+        )
+    },
+    case(
+        "double star in the middle of a path component",
+        |h| {
+            write(h, ".gitignore", "a**/b\n");
+            write(h, "ab", "x");
+        },
+        Fallback,
+    ),
+    Case {
+        args: DIFF,
+        ..case(
+            "attribute double star in the middle of a path component",
+            |h| changed_with_rule(h, "a/x/b", "a**/b text eol=crlf\n"),
             Fallback,
         )
     },
