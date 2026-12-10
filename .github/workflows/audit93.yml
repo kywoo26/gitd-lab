@@ -1,0 +1,16 @@
+name: audit93
+on:
+  push:
+    branches: [93-gix-system-prefix]
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build -j 6 -p gitd
+      - run: ./bench/windows/request-children.ps1
