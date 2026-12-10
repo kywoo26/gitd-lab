@@ -18,7 +18,9 @@ assert.ok(!linuxDelays || process.platform === 'linux', '--linux-delays requires
 const windows = process.platform === 'win32';
 const bundle = fileURLToPath(new URL('../../', import.meta.url));
 const git = values.git ? resolve(values.git) : windows ? await windowsGit() : 'git';
-assert.equal(basename(git).toLowerCase(), windows ? 'git.exe' : 'git', '--git must name the Git executable');
+const gitName = basename(git);
+assert.equal(windows ? gitName.toLowerCase() : gitName, windows ? 'git.exe' : 'git',
+  '--git must name the Git executable');
 const gitd = await realpath(join(bundle, linuxDelays ? 'sim/gitd' : windows ? 'gitd.exe' : 'gitd'));
 const [direct, stdio] = modes([git]).filter(({ id }) => id === 'C0' || id === 'C2');
 
