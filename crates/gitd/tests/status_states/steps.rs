@@ -14,7 +14,7 @@ use super::git_steps::{
 };
 use super::lab::{Lab, TRACKED};
 use super::rule_steps::{
-    driver, enter_git, loud_attributes, modules, odd, rule_file, upstream_in_bytes,
+    commit_graph, driver, enter_git, loud_attributes, modules, odd, rule_file, upstream_in_bytes,
 };
 
 pub(crate) struct Step {
@@ -273,5 +273,6 @@ pub(crate) const STEPS: &[Step] = &[
     step("modules", modules),
     step("driver", driver),
     step("upstream in bytes", upstream_in_bytes),
+    step("commit graph", commit_graph),
     step("enter git", enter_git),
 ];

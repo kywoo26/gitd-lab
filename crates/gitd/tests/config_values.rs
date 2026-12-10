@@ -5,8 +5,10 @@
 //! accepts and near misses (case, leading zeros, bases, units, ranges,
 //! spaces, prefixes, missing and empty values). Each form is sent to
 //! `gitd --stdio` for the union of keys checked by all forms, so a key
-//! assigned to the wrong form can still be caught. An in-process answer
-//! must match git's stdout and exit code, with nothing on stderr.
+//! assigned to the wrong form can still be caught. On Windows, where a git
+//! process costs too much for that, each value meets one form and the
+//! forms take turns (`try_key`). An in-process answer must match git's
+//! stdout and exit code, with nothing on stderr.
 //! A key added to the rules is tried here without a change to this file.
 
 #![expect(clippy::unwrap_used, reason = "test helpers fail by panicking")]
@@ -324,8 +326,6 @@ fn every_checked_key_and_value_matches_git_or_falls_back() {
         (a.section, &a.subsection, a.name).cmp(&(b.section, &b.subsection, b.name))
     });
     checked.dedup();
-    // Interleave forms in each worker's chunk. On Windows the shell-backed
-    // submodule command costs more to launch than the other forms.
     let keys: Vec<_> = checked
         .iter()
         .flat_map(|key| {

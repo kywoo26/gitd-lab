@@ -193,6 +193,17 @@ const STATES: &[Case] = &[
         |h| write(h, ".gitmodules", "[submodule incomplete\n"),
         Native,
     ),
+    // git looks HEAD up in the commit graph, and reports one it cannot load.
+    case(
+        "commit graph",
+        |h| git(h, &["commit-graph", "write", "--reachable"]),
+        Native,
+    ),
+    case(
+        "commit graph git cannot load",
+        |h| write(h, ".git/objects/info/commit-graph", "no commit graph\n"),
+        Fallback,
+    ),
     // Inside `.git` there is no work tree to git.
     Case {
         cwd: ".git",

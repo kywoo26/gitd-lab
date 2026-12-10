@@ -137,6 +137,41 @@ pub(crate) fn upstream_in_bytes(lab: &mut Lab, _: &mut Rng) -> String {
     String::new()
 }
 
+/// A commit graph: one git wrote, whole or as a chain, or one it cannot
+/// load.
+pub(crate) fn commit_graph(lab: &mut Lab, rng: &mut Rng) -> String {
+    let what = rng.pick(&[
+        "written",
+        "split",
+        "no graph",
+        "cut short",
+        "chain of nothing",
+    ]);
+    let info = lab.path(".git/objects/info");
+    let graph = info.join("commit-graph");
+    match what {
+        "written" => drop(lab.git(&["commit-graph", "write", "--reachable"])),
+        "split" => drop(lab.git(&["commit-graph", "write", "--reachable", "--split"])),
+        "no graph" => {
+            let _ = fs::remove_file(&graph);
+            let _ = fs::write(&graph, "no commit graph\n");
+        }
+        "cut short" => {
+            drop(lab.git(&["commit-graph", "write", "--reachable"]));
+            if let Ok(bytes) = fs::read(&graph) {
+                let _ = fs::remove_file(&graph);
+                let _ = fs::write(&graph, &bytes[..bytes.len() / 2]);
+            }
+        }
+        _ => {
+            let _ = fs::create_dir_all(info.join("commit-graphs"));
+            let chain = info.join("commit-graphs/commit-graph-chain");
+            let _ = fs::write(chain, format!("{}\n", "0".repeat(40)));
+        }
+    }
+    what.to_owned()
+}
+
 /// The forms are asked inside the repository's own directory from here on.
 pub(crate) fn enter_git(lab: &mut Lab, rng: &mut Rng) -> String {
     lab.cwd = rng.pick(&[".git", ".git/objects", ".git/info"]);

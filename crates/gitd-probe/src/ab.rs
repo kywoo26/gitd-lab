@@ -11,11 +11,11 @@ use serde_json::json;
 use crate::{
     ab_repo,
     ab_report::{self, LOOPS, Sample},
-    ab_transport::{self as transport, Helper, Reply, command},
+    ab_transport::{self as transport, Helper, command},
     process,
 };
 
-fn executable(name: &str, override_path: Option<&Path>) -> io::Result<Option<PathBuf>> {
+pub(crate) fn executable(name: &str, override_path: Option<&Path>) -> io::Result<Option<PathBuf>> {
     let path = match override_path {
         Some(path) => path.to_owned(),
         None => env::current_exe()?.with_file_name(format!("{name}{}", env::consts::EXE_SUFFIX)),
@@ -23,24 +23,8 @@ fn executable(name: &str, override_path: Option<&Path>) -> io::Result<Option<Pat
     path.is_file().then(|| path.canonicalize()).transpose()
 }
 
-fn measure(
-    calls: &[Vec<String>],
-    mut call: impl FnMut(&[String]) -> io::Result<(Reply, &'static str)>,
-) -> io::Result<Vec<Sample>> {
-    calls
-        .iter()
-        .cycle()
-        .take(calls.len() * LOOPS)
-        .map(|args| {
-            let start = Instant::now();
-            let (reply, route) = call(args)?;
-            Ok(Sample {
-                ns: start.elapsed().as_nanos(),
-                route,
-                reply,
-            })
-        })
-        .collect()
+fn required<T>(value: Option<T>) -> io::Result<T> {
+    value.ok_or_else(|| io::Error::other("measurement input unavailable"))
 }
 
 pub fn run(
@@ -74,54 +58,69 @@ pub fn run(
                 })
         })
         .collect();
-    let direct =
-        |exe, args: &[String]| Ok((transport::run(command(exe, &repo).args(args))?, "git"));
-    let path = measure(&calls, |args| direct(&git, args))?;
-    let real = actual
-        .as_deref()
-        .map(|exe| measure(&calls, |args| direct(exe, args)))
-        .transpose()?;
     let daemon = daemon_exe
         .as_deref()
         .filter(|_| client_exe.is_some())
         .map(|exe| transport::daemon(exe, scratch.path()))
         .transpose()?;
-    let client = client_exe
-        .as_deref()
-        .zip(daemon.as_ref())
-        .map(|(exe, (_, pipe))| measure(&calls, |args| transport::gitc(exe, &repo, args, pipe)))
-        .transpose()?;
-    let helper = daemon_exe
-        .as_deref()
-        .map(|exe| {
-            let mut helper = None;
-            measure(&calls, |args| {
-                let request = transport::request(&repo, args.to_vec())
-                    .ok_or_else(|| io::Error::other("cannot encode helper request"))?;
-                if helper.is_none() {
-                    helper = Some(Helper::start(exe, scratch.path())?);
-                }
-                helper
-                    .as_mut()
-                    .ok_or_else(|| io::Error::other("helper unavailable"))?
-                    .call(&request, &git, &repo)
-            })
-        })
-        .transpose()?;
+    let client = client_exe.as_deref().zip(daemon.as_ref());
+    let mut helper = None;
+    let mut measured = [
+        Some(&git),
+        actual.as_ref(),
+        client_exe.as_ref().filter(|_| client.is_some()),
+        daemon_exe.as_ref(),
+    ]
+    .map(|exe| exe.map(|_| Vec::with_capacity(calls.len() * LOOPS)));
+    for round in 0..LOOPS {
+        for offset in 0..measured.len() {
+            let method = (round + offset) % measured.len();
+            let Some(samples) = &mut measured[method] else {
+                continue;
+            };
+            for args in &calls {
+                let start = Instant::now();
+                let (reply, route) = match method {
+                    0 => (transport::run(command(&git, &repo).args(args))?, "git"),
+                    1 => (
+                        transport::run(command(required(actual.as_ref())?, &repo).args(args))?,
+                        "git",
+                    ),
+                    2 => {
+                        let (exe, (_, pipe)) = required(client)?;
+                        transport::gitc(exe, &repo, args, pipe)?
+                    }
+                    _ => {
+                        let request = required(transport::request(&repo, args.clone()))?;
+                        if helper.is_none() {
+                            helper = Some(Helper::start(
+                                required(daemon_exe.as_ref())?,
+                                scratch.path(),
+                            )?);
+                        }
+                        required(helper.as_mut())?.call(&request, &git, &repo)?
+                    }
+                };
+                samples.push(Sample {
+                    ns: start.elapsed().as_nanos(),
+                    route,
+                    reply,
+                });
+            }
+        }
+    }
+    drop(helper);
     drop(daemon);
     scratch.close()?;
 
+    let baseline = required(measured[0].as_deref())?;
     let methods = ab_report::table(
         &mut io::stdout().lock(),
         &metadata,
         &forms,
-        &path,
-        [
-            ("PATH git", Some(path.as_slice())),
-            ("actual git", real.as_deref()),
-            ("gitc", client.as_deref()),
-            ("stdio helper", helper.as_deref()),
-        ],
+        baseline,
+        ["PATH git", "actual git", "gitc", "stdio helper"],
+        measured.each_ref().map(Option::as_deref),
     )?;
     serde_json::to_writer_pretty(
         File::create_new(out)?,
