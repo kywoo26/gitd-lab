@@ -145,7 +145,7 @@ jobs:
           $env:GIT_CONFIG_SYSTEM = (New-Item -ItemType File -Force .scratch/git-matrix-system.gitconfig).FullName
           $tests = 'log_format', 'status_states', 'native', 'native_objects', 'native_status', 'native_status_submodule'
           # Include the standalone M4 engine targets once present in the selected ref.
-          $tests += 'revision_queries', 'object_expressions', 'native_environment' |
+          $tests += 'revision_queries', 'object_expressions', 'native_environment', 'list_entries', 'native_diff', 'pack_index' |
             Where-Object { Test-Path "crates/gitc/tests/$_.rs" }
           $targets = $tests | ForEach-Object { '--test'; $_ }
           cargo test --locked --no-fail-fast -p gitd -p gitc @targets -- --nocapture 2>&1 |
