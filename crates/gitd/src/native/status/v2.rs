@@ -3,10 +3,9 @@
 use std::io::Write as _;
 
 use gix::bstr::BStr;
-use gix::index::entry::Mode;
 
 use super::branch::Branch;
-use super::collect::{Changes, Entry, Side, Worktree};
+use super::collect::{Changes, Entry, Side, Worktree, change};
 use crate::native::quote;
 
 /// How paths and line ends are written.
@@ -79,7 +78,7 @@ fn id(side: Side) -> gix::ObjectId {
 }
 
 /// The index against HEAD.
-fn staged(entry: &Entry) -> u8 {
+pub(super) fn staged(entry: &Entry) -> u8 {
     match (entry.head, entry.index) {
         (None, _) => b'A',
         (_, None) => b'D',
@@ -89,21 +88,12 @@ fn staged(entry: &Entry) -> u8 {
 }
 
 /// The work tree against the index.
-fn unstaged(entry: &Entry) -> u8 {
+pub(super) fn unstaged(entry: &Entry) -> u8 {
     match (entry.worktree, entry.index) {
         (Worktree::Unchanged, _) => b'.',
         (Worktree::Deleted, _) => b'D',
         (Worktree::Changed(now), Some((index, _))) => change(index, now),
         (Worktree::Changed(_), None) => b'M',
-    }
-}
-
-/// `T` when a file became a link or the reverse, `M` otherwise.
-fn change(from: Mode, to: Mode) -> u8 {
-    if (from == Mode::SYMLINK) == (to == Mode::SYMLINK) {
-        b'M'
-    } else {
-        b'T'
     }
 }
 
@@ -118,6 +108,8 @@ fn worktree_mode(entry: &Entry) -> u32 {
 
 #[cfg(test)]
 mod tests {
+    use gix::index::entry::Mode;
+
     use super::*;
     use crate::native::status::branch::Upstream;
 

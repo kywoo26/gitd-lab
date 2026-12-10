@@ -1,5 +1,5 @@
-//! Cases for the `status` tables: a fixture, something done to it, where
-//! the call runs, the form and what the daemon does with it.
+//! Cases for the `status` and `diff` tables: a fixture, something done to
+//! it, where the call runs, the form and what the daemon does with it.
 
 use std::fs;
 
@@ -18,6 +18,8 @@ pub(crate) const DESKTOP: &[&str] = &[
     "-z",
 ];
 pub(crate) const QUIET: &[&str] = &["--no-optional-locks", "status", "--porcelain=v2", "-b"];
+pub(crate) const V1: &[&str] = &["status", "-z", "-uall"];
+pub(crate) const DIFF: &[&str] = &["diff", "--name-status", "-z", "--diff-filter=ADMR", "--"];
 
 pub(crate) struct Case {
     pub(crate) name: &'static str,
@@ -73,7 +75,7 @@ pub(crate) fn run(cases: &[Case]) {
         harness.cwd = harness.repo.path().join(case.cwd);
         harness.assert(case.args, case.expect);
         // Whatever the first form does, the others must agree with git too.
-        for args in [DESKTOP, QUIET] {
+        for args in [DESKTOP, QUIET, V1, DIFF] {
             let git = harness.git(args);
             testkit::assert_git_eq(&harness.name, args, &git, &harness.gitc(args));
         }

@@ -12,6 +12,7 @@
 //! arm in `answer`.
 
 pub(crate) mod config;
+mod diff;
 mod environment;
 mod log;
 mod quote;
@@ -45,6 +46,7 @@ pub(crate) fn answer(request: &Request) -> Answer {
                 Form::RevParseHead => rev_parse::answer(&repo),
                 Form::Log(log) => log::answer(&log, &repo),
                 Form::Status(status) => status::answer(&status, &repo, request),
+                Form::DiffNameStatus => diff::answer(&repo),
             }
         });
     stdout.map_or(Answer::Fallback, Answer::Native)

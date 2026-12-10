@@ -57,11 +57,18 @@ fn forms_match_git_in_every_fixture() {
         &["status", "--porcelain=v2", "-uall"],
         &["status", "--porcelain=v2", "--untracked-files=no"],
         &["status", "--porcelain=v2", "--untracked-files=normal"],
+        // Without a format, `-z` is the first porcelain format.
+        &["status", "-z"],
+        &["status", "-z", "-uall"],
+        &["status", "-uno", "-z"],
+        &["status", "--untracked-files=normal", "-z"],
     ];
     // Not forms. git also accepts these; the daemon hands them back.
     let others: &[&[&str]] = &[
         &["status"],
         &["status", "--porcelain"],
+        &["status", "--porcelain", "-z"],
+        &["status", "-z", "-b"],
         &["status", "--porcelain=v2", "--show-stash"],
         &["status", "--porcelain=v2", "-u"],
         &["status", "--porcelain=v2", "--", "."],

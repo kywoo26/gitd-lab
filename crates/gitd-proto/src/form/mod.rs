@@ -7,12 +7,13 @@
 //! for its answer; adding a command adds an arm to `parse` and to `gitd`'s
 //! `native::answer`.
 
+mod diff;
 mod log;
 mod rev_parse;
 mod status;
 
 pub use log::{Ending, Log};
-pub use status::{Status, Untracked};
+pub use status::{Format, Status, Untracked};
 
 /// A call the daemon may answer in-process.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -21,8 +22,10 @@ pub enum Form {
     RevParseHead,
     /// `git log -n <N> --format=%H` and its spellings.
     Log(Log),
-    /// `git status --porcelain=v2` and its switches.
+    /// `git status --porcelain=v2` and its switches, and `git status -z`.
     Status(Status),
+    /// `git diff --name-status -z --diff-filter=ADMR --`
+    DiffNameStatus,
 }
 
 /// Recognizes `argv`, the arguments after `git`. `None` means the call is
@@ -39,6 +42,7 @@ pub fn parse(argv: &[String]) -> Option<Form> {
         "rev-parse" => rev_parse::parse(rest),
         "log" => log::parse(rest).map(Form::Log),
         "status" => status::parse(rest).map(Form::Status),
+        "diff" => diff::parse(rest),
         _ => None,
     }
 }
@@ -53,17 +57,27 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
         ending: Ending::Terminator,
     };
     let status = Status {
+        format: Format::V2,
         branch: true,
         nul: false,
         untracked: None,
     };
-    [Form::RevParseHead, Form::Log(log), Form::Status(status)]
+    let forms = [
+        Form::RevParseHead,
+        Form::Log(log),
+        Form::Status(status),
+        Form::DiffNameStatus,
+    ];
+    forms
         .into_iter()
         .map(|form| {
             let argv: &'static [&'static str] = match form {
                 Form::RevParseHead => &["rev-parse", "HEAD"],
                 Form::Log(_) => &["log", "-n", "1", "--format=%H"],
                 Form::Status(_) => &["status", "--porcelain=v2", "-b"],
+                Form::DiffNameStatus => {
+                    &["diff", "--name-status", "-z", "--diff-filter=ADMR", "--"]
+                }
             };
             (form, argv)
         })
@@ -110,11 +124,17 @@ mod tests {
             (
                 &["--no-optional-locks", "status", "--porcelain=2", "-z"],
                 Some(Form::Status(Status {
+                    format: Format::V2,
                     branch: false,
                     nul: true,
                     untracked: None,
                 })),
             ),
+            (
+                &["diff", "--name-status", "-z", "--diff-filter=ADMR", "--"],
+                Some(Form::DiffNameStatus),
+            ),
+            (&["diff"], None),
             (&[], None),
             (&["--no-pager"], None),
             (&["--no-optional-locks"], None),

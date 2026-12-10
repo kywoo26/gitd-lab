@@ -130,6 +130,10 @@ fn environment(home: &Path) -> BTreeMap<OsString, OsString> {
     vars
 }
 
+/// The status form `form::examples` has no example of: the first porcelain
+/// format reads the same settings another way.
+const STATUS_V1: &[&str] = &["status", "-z", "-uall"];
+
 struct Worker {
     _dir: tempfile::TempDir,
     repo: PathBuf,
@@ -264,7 +268,8 @@ impl Worker {
         let (mut tried, mut native, mut wrong) = (0, 0, Vec::new());
         for value in corpus(key.value) {
             self.set(key, value.as_deref());
-            for (_, argv) in form::examples() {
+            let examples = form::examples().into_iter().map(|(_, argv)| argv);
+            for argv in examples.chain([STATUS_V1]) {
                 tried += 1;
                 let Some(stdout) = self.ask(argv) else {
                     continue;
