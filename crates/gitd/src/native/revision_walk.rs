@@ -16,13 +16,9 @@ pub(super) struct History<'repo> {
 
 impl<'repo> History<'repo> {
     pub(super) fn new(repo: &'repo Repository) -> Option<Self> {
-        let loose_replacements = repo.common_dir().join("refs/replace");
-        // gix's ref iterator can skip symlinks and invalid loose names
-        // that Git follows or diagnoses.
         if !absent(&repo.shallow_file().ok()?)
             || !absent(&repo.common_dir().join("info/grafts"))
-            || (!absent(&loose_replacements)
-                && loose_replacements.read_dir().ok()?.next().is_some())
+            || !no_loose_replace_refs(repo)?
             || repo
                 .references()
                 .ok()?
@@ -195,6 +191,13 @@ fn resolve(repo: &Repository, name: &str) -> Option<ObjectId> {
             .then(|| ObjectId::from_hex(name.as_bytes()).ok())?;
     }
     found
+}
+
+pub(super) fn no_loose_replace_refs(repo: &Repository) -> Option<bool> {
+    // gix's ref iterator can skip symlinks and invalid loose names
+    // that Git follows or diagnoses.
+    let loose = repo.common_dir().join("refs/replace");
+    Some(absent(&loose) || loose.read_dir().ok()?.next().is_none())
 }
 
 pub(super) fn absent(path: &Path) -> bool {

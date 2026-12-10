@@ -34,7 +34,7 @@ use mailmap::Mailmap;
 use super::mailmap_files;
 
 pub(super) fn answer(log: &Log, repo: &gix::Repository) -> Option<Vec<u8>> {
-    plain_history(repo)?;
+    plain_history(repo, log.range.is_none())?;
     let graph = super::commit_graph::load(repo).ok()?;
     let packs = OnceCell::new();
     let check_packs = || *packs.get_or_init(|| super::pack_index::check(repo));
@@ -125,7 +125,11 @@ pub(super) fn answer(log: &Log, repo: &gix::Repository) -> Option<Vec<u8>> {
     Some(out)
 }
 
-fn plain_history(repo: &gix::Repository) -> Option<()> {
+fn plain_history(repo: &gix::Repository, single_ref: bool) -> Option<()> {
+    // History::new checks the loose directory for range requests.
+    if single_ref && !super::revision_walk::no_loose_replace_refs(repo)? {
+        return None;
+    }
     let replace_refs = repo.references().ok()?;
     let replaced = replace_refs
         .prefixed("refs/replace/")
