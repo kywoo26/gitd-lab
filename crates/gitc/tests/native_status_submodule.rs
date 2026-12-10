@@ -58,7 +58,7 @@ fn untracked(harness: &Harness) {
 /// the child index timestamp, independently of filesystem and clone speed.
 fn racy_link(h: &Harness) {
     git_in(h, "module", &["config", "core.symlinks", "false"]);
-    write(h, "module/link", "tracked.txt");
+    write(h, "module/link", "$Id: abc $");
     let blob = h.git(&["-C", "module", "hash-object", "-w", "link"]);
     assert!(blob.status.success());
     let oid = std::str::from_utf8(&blob.stdout).unwrap().trim();
