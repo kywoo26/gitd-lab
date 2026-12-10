@@ -28,7 +28,7 @@ try {
     const oid = git('hash-object', '-w', '--no-filters', 'blob').trim();
     const request = JSON.stringify({ v: 2, cwd, argv: ['cat-file', 'blob', oid] }) + '\n';
     const times = [[], []];
-    for (let trial = -20; trial < 120; trial++) {
+    for (let trial = -20; trial < 240; trial++) {
       for (const i of trial % 2 === 0 ? [0, 1] : [1, 0]) {
         const { conn, read } = connections[i];
         const start = performance.now();

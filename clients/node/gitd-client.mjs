@@ -42,6 +42,7 @@ export function createClient({ env = process.env, git = 'git', gitd = env.GITD_E
   function close() {
     connection?.close();
     connection = undefined;
+    read = undefined;
   }
   return { close, async run(argv, { cwd = process.cwd(), input } = {}) {
     if (busy) throw new Error('gitd requests on one client must be sequential');

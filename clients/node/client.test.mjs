@@ -4,7 +4,9 @@ import { once } from 'node:events';
 import { chmod, lstat, mkdir, mkdtemp, rename, rm, symlink } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { resolve } from 'node:path';
+import { Readable } from 'node:stream';
 import { test } from 'node:test';
+import { responseReader } from './frames.mjs';
 import { compared, createClient, runGit } from './gitd-client.mjs';
 import { connectSocket } from './socket.mjs';
 
@@ -199,7 +201,9 @@ test('an incomplete or invalid response is discarded before falling back', async
     '{"exit":0,"route":"git","fallback":true}\n', '{"fallback":true,"len":0}\n',
     '{"fallback":true,"space":"' + ' '.repeat(4096) + '"}\n',
   ]) {
-    const client = fake(Buffer.from(wire));
+    const bytes = Buffer.from(wire);
+    await assert.rejects(responseReader(Readable.from([bytes]))());
+    const client = fake(bytes);
     assert.deepEqual(await client.run(['version']), { ...expected, route: 'fallback', daemon: true });
   }
 });

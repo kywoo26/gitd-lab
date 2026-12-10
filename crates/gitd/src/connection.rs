@@ -2,6 +2,11 @@
 
 use std::io::{self, BufReader};
 use std::time::Duration;
+#[cfg(windows)]
+use std::{
+    pin::Pin,
+    task::{Context, Poll, Waker},
+};
 
 #[cfg(unix)]
 use interprocess::local_socket::{Stream, traits::Stream as _};
@@ -22,7 +27,7 @@ pub(crate) fn serve(client: &Stream, activity: &Activity) -> io::Result<()> {
 use interprocess::os::windows::named_pipe::{pipe_mode::Bytes, tokio::DuplexPipeStream};
 #[cfg(windows)]
 use tokio::{
-    io::{AsyncReadExt as _, AsyncWriteExt as _},
+    io::{AsyncReadExt as _, AsyncWrite as _, AsyncWriteExt as _},
     runtime::Handle,
 };
 
@@ -59,8 +64,15 @@ impl io::Read for &PipeIo<'_> {
 #[cfg(windows)]
 impl io::Write for &PipeIo<'_> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let mut client = self.client;
+        // Most frames fit immediately. Start the timer only when the
+        // overlapped pipe reports backpressure and needs a readiness wake-up.
+        let mut context = Context::from_waker(Waker::noop());
+        if let Poll::Ready(result) = Pin::new(&mut client).poll_write(&mut context, bytes) {
+            return result;
+        }
         self.runtime.block_on(async {
-            tokio::time::timeout(WRITE_TIMEOUT, (&*self.client).write(bytes))
+            tokio::time::timeout(WRITE_TIMEOUT, client.write(bytes))
                 .await
                 .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "client stopped reading"))?
         })
