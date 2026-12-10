@@ -11,6 +11,8 @@ mod commit_graph;
 mod common;
 #[path = "common/for_each_ref.rs"]
 mod for_each_ref;
+#[path = "common/revision_walk.rs"]
+mod revision_walk;
 mod submodule_status;
 
 use std::io::{BufReader, Write as _};

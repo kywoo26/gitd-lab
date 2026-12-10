@@ -15,11 +15,13 @@ pub(crate) mod config;
 mod config_files;
 mod environment;
 mod gitdir;
+mod loose_commit;
 mod mailmap_files;
 mod pack_index;
 mod packed_refs;
 mod quote;
 mod revision;
+mod revision_walk;
 mod tree_path;
 
 use std::path::Path;
@@ -87,15 +89,17 @@ pub(crate) fn answer(request: &Request) -> Answer {
     reply.map_or(Answer::Fallback, Answer::Native)
 }
 
-/// The daemon answers with its own environment, so the caller's has to be
-/// the same, and one under which gix reads what git reads.
+/// The daemon answers with its own environment, so all variables that
+/// could affect a local read must match and be ones gix can reproduce.
 fn same_environment(request: &Request) -> bool {
     static OWN: OnceLock<Option<Env>> = OnceLock::new();
     let own = OWN.get_or_init(|| {
         let own = env::compared(std::env::vars_os());
         own.filter(environment::reproducible)
     });
-    own.is_some() && request.env == *own
+    own.as_ref()
+        .zip(request.env.as_ref())
+        .is_some_and(|(daemon, caller)| environment::same_for_local_reads(caller, daemon))
 }
 
 /// The repository `cwd` is in, if it is one whose refs and objects gix reads
@@ -113,8 +117,21 @@ fn open(cwd: &Path, form: &Form) -> Option<gix::Repository> {
         .string("extensions.refStorage")
         .is_none_or(|format| format == "files");
     let alternates = repo.common_dir().join("objects/info/alternates");
+    // extensions.partialClone is checked with the other extensions. Git can
+    // also register a promisor remote from either of these two remote keys.
+    let may_fetch = !matches!(form, Form::ConfigGet(_))
+        && config
+            .plumbing()
+            .sections_by_name("remote")
+            .is_some_and(|mut remotes| {
+                remotes.any(|remote| {
+                    remote.contains_value_name("promisor")
+                        || remote.contains_value_name("partialclonefilter")
+                })
+            });
     let supported = repo.git_dir_trust() == gix::sec::Trust::Full
         && !repo.is_bare()
+        && !may_fetch
         && repo.object_hash() == gix::hash::Kind::Sha1
         && files_refs
         && !alternates.exists()

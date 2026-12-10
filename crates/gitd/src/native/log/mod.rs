@@ -21,7 +21,7 @@ mod start;
 mod walk;
 
 // `status` counts ahead and behind over the same reading of a commit.
-pub(super) use walk::parse;
+pub(super) use walk::{Commit, parse};
 
 use std::{cell::OnceCell, collections::HashMap};
 

@@ -30,6 +30,8 @@ fn forms(h: &Harness, objects: Expect, graph: bool) {
             | Form::SubmoduleStatus => Native,
             Form::Log(log) if log.hash_only() && graph => Native,
             Form::Log(_)
+            | Form::MergeBase(_)
+            | Form::RevList(_)
             | Form::ForEachRef(_)
             | Form::Status(_)
             | Form::CatFile(_)

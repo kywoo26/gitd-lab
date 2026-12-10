@@ -144,7 +144,13 @@ impl Harness {
                 };
                 assert_git_eq(&self.name, args, &git, &native);
             }
-            Expect::Fallback => assert_eq!(outcome, Outcome::Fallback, "{what}"),
+            Expect::Fallback => {
+                assert_eq!(outcome, Outcome::Fallback, "{what}");
+                assert!(
+                    stdout.is_empty() && stderr.is_empty(),
+                    "{what}: output before fallback"
+                );
+            }
         }
     }
 }

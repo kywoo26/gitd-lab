@@ -7,6 +7,7 @@
 //! for its answer. Both dispatchers expand the rows in `commands.rs`.
 
 mod commands;
+mod revision;
 mod tree_path;
 
 macro_rules! declare_forms {
@@ -132,6 +133,8 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
             RevParsePart::AbsoluteGitDir,
         ]),
         Form::SymbolicRef,
+        Form::MergeBase(["HEAD".into(), "HEAD".into()]),
+        Form::RevList(["HEAD".into(), "HEAD".into()]),
         Form::Log(log),
         Form::CatFile(CatFile::Size(size.clone())),
         Form::LsFilesStage(files),
@@ -153,6 +156,8 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
             Form::RevParseHead => &["rev-parse", "HEAD"],
             Form::RevParse(_) => &["rev-parse", "--show-toplevel", "--absolute-git-dir"],
             Form::SymbolicRef => &["symbolic-ref", "--quiet", "--short", "HEAD"],
+            Form::MergeBase(_) => &["merge-base", "--is-ancestor", "HEAD", "HEAD"],
+            Form::RevList(_) => &["rev-list", "--count", "HEAD..HEAD"],
             Form::Log(log) if log.utf8_output => &[
                 "-c",
                 "i18n.logOutputEncoding=UTF-8",

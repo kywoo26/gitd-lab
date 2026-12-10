@@ -84,8 +84,8 @@ fn daemon_request(raw: &[OsString]) -> Option<(Request, Plan)> {
     if plan == Plan::Git {
         return None;
     }
-    // The daemon answers in-process only for a caller whose environment is
-    // the same as its own. Output to a terminal may go through git's pager,
+    // The daemon checks the caller's environment against its own.
+    // Output to a terminal may go through git's pager,
     // which only git starts.
     let env = gitd_proto::env::compared(std::env::vars_os());
     if plan == Plan::Daemon && (env.is_none() || io::stdout().is_terminal()) {
