@@ -258,6 +258,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 
 [[package]]
+name = "lru"
+version = "0.19.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d4e2a1b977b42ee8b53a2a4adbd1183431c493f1d1960b7ccd893e2f0b9407ba"
+
+[[package]]
 name = "memchr"
 version = "2.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -376,6 +382,20 @@ version = "0.0.0"
 dependencies = [
  "libc",
 ]
+
+[[package]]
+name = "spawn-tax-agent"
+version = "0.0.0"
+dependencies = [
+ "lru",
+ "serde",
+ "spawn-tax-wire",
+ "toml",
+]
+
+[[package]]
+name = "spawn-tax-wire"
+version = "0.0.0"
 
 [[package]]
 name = "strsim"
