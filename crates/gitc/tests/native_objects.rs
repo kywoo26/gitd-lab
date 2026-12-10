@@ -1624,6 +1624,7 @@ mod show {
         let included = harness.repo.path().join(".git/more.cfg");
         fs::write(included, "[diff \"x\"]\n\ttextconv = sed s/a/Z/\n").unwrap();
         git(&harness.repo, &["config", "include.path", "more.cfg"]);
+        fs::create_dir_all(harness.repo.path().join(".git/info")).unwrap();
         fs::write(
             harness.repo.path().join(".git/info/attributes"),
             "*.txt diff=x\n",
