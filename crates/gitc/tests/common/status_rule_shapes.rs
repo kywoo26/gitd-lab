@@ -15,14 +15,18 @@ fn racy_crlf(harness: &Harness, name: &str, rule: &str) {
     write(harness, ".gitattributes", "* text eol=crlf\n");
     write(harness, name, "abc\r\n");
     let time = UNIX_EPOCH + Duration::from_secs(1_600_000_000);
-    fs::File::open(harness.repo.path().join(name))
+    fs::File::options()
+        .write(true)
+        .open(harness.repo.path().join(name))
         .unwrap()
         .set_modified(time)
         .unwrap();
     git(harness, &["add", "--", name]);
     git(harness, &["commit", "-q", "--no-gpg-sign", "-m", "crlf"]);
     write(harness, ".gitattributes", rule);
-    fs::File::open(harness.repo.path().join(".git/index"))
+    fs::File::options()
+        .write(true)
+        .open(harness.repo.path().join(".git/index"))
         .unwrap()
         .set_modified(time)
         .unwrap();
