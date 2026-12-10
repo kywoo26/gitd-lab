@@ -8,8 +8,13 @@ pub(super) struct History<'repo>(&'repo Repository);
 
 impl<'repo> History<'repo> {
     pub(super) fn new(repo: &'repo Repository) -> Option<Self> {
+        let loose_replacements = repo.common_dir().join("refs/replace");
+        // gix's ref iterator can skip symlinks and invalid loose names
+        // that Git follows or diagnoses.
         if !absent(&repo.shallow_file().ok()?)
             || !absent(&repo.common_dir().join("info/grafts"))
+            || (!absent(&loose_replacements)
+                && loose_replacements.read_dir().ok()?.next().is_some())
             || repo
                 .references()
                 .ok()?
@@ -28,8 +33,15 @@ impl<'repo> History<'repo> {
     pub(super) fn endpoints(&self, [left, right]: &[String; 2]) -> Option<[ObjectId; 2]> {
         let commit = |name: &str| {
             let id = resolve(self.0, name)?;
-            self.commit(id)?;
-            Some(id)
+            let commit = self.0.find_commit(id).ok()?;
+            // Loading the object in gix does not validate its content hash.
+            let actual = gix::objs::compute_hash(
+                self.0.object_hash(),
+                gix::objs::Kind::Commit,
+                &commit.data,
+            )
+            .ok()?;
+            (actual == id).then_some(id)
         };
         Some([commit(left)?, commit(right)?])
     }

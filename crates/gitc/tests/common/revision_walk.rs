@@ -153,3 +153,58 @@ fn clock_skew_in_excluded_history_forces_fallback() {
     setup(&harness, &["update-ref", "refs/heads/skew", &parent]);
     harness.assert(&["rev-list", "--count", "skew..HEAD"], Fallback);
 }
+
+#[test]
+fn review_worktree_ref_shadows_a_branch() {
+    let harness = Harness::new(Fixture::Merges);
+    let name = "main-worktree/HEAD";
+    setup(&harness, &["branch", name, "HEAD^"]);
+    setup(&harness, &["branch", "base", "HEAD^"]);
+    for warn in ["true", "false"] {
+        setup(&harness, &["config", "core.warnAmbiguousRefs", warn]);
+        pair(&harness, name, "HEAD", Fallback);
+        pair(&harness, name, "base", Fallback);
+    }
+}
+
+#[test]
+fn review_malformed_replace_ref_keeps_git_warning() {
+    let harness = Harness::new(Fixture::Merges);
+    setup(&harness, &["branch", "base", "HEAD^"]);
+    let refs = harness.cwd.join(".git/refs/replace");
+    fs::create_dir(&refs).unwrap();
+    let id = setup(&harness, &["rev-parse", "base"]);
+    fs::write(refs.join("a..b"), format!("{id}\n")).unwrap();
+    pair(&harness, "base", "HEAD", Fallback);
+}
+
+#[cfg(unix)]
+#[test]
+fn review_symlink_replace_ref_changes_history() {
+    let harness = Harness::new(Fixture::Merges);
+    setup(&harness, &["branch", "base", "HEAD^"]);
+    let refs = harness.cwd.join(".git/refs/replace");
+    fs::create_dir(&refs).unwrap();
+    let id = setup(&harness, &["rev-parse", "HEAD"]);
+    std::os::unix::fs::symlink("../heads/base", refs.join(id)).unwrap();
+    pair(&harness, "base", "HEAD", Fallback);
+}
+
+#[test]
+fn review_commit_bytes_under_the_wrong_oid_are_left_to_git() {
+    let harness = Harness::new(Fixture::Merges);
+    setup(&harness, &["branch", "base", "HEAD^"]);
+    let path = |name| {
+        let id = setup(&harness, &["rev-parse", name]);
+        harness
+            .cwd
+            .join(".git/objects")
+            .join(&id[..2])
+            .join(&id[2..])
+    };
+    let tip = path("HEAD");
+    fs::remove_file(&tip).unwrap();
+    fs::copy(path("base"), tip).unwrap();
+    pair(&harness, "base", "HEAD", Fallback);
+    pair(&harness, "HEAD", "base", Fallback);
+}

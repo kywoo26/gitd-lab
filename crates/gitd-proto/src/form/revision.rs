@@ -19,7 +19,11 @@ pub(super) fn pair(left: &str, right: &str) -> Option<[String; 2]> {
             if (4..=40).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_hexdigit()) {
                 return name.len() == 40 && !name.bytes().any(|b| b.is_ascii_uppercase());
             }
-            !name.contains("..")
+            // Git resolves these prefixes in a worktree's ref store before
+            // considering a branch with the same spelling.
+            !name.starts_with("main-worktree/")
+                && !name.starts_with("worktrees/")
+                && !name.contains("..")
                 && name.split('/').all(|part| {
                     part.starts_with(|ch: char| ch.is_ascii_alphanumeric() || ch == '_')
                         && !part.ends_with('.')
