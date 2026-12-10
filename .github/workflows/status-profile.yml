@@ -29,30 +29,31 @@ jobs:
           ref: dbf0ae4b031f87a2770f0f1c1d9c7db24354236f
           path: .scratch/git
           persist-credentials: false
-      - name: Build baseline and request-local shared enumeration
-        shell: bash
+      - uses: actions/checkout@v7
+        if: inputs.baseline != ''
+        with:
+          ref: ${{ inputs.baseline }}
+          path: .scratch/baseline
+          persist-credentials: false
+      - name: Build the baseline profiling binary
+        if: inputs.baseline != ''
         run: |
-          set -eu
+          git -C .scratch/baseline remote set-url --push origin DISABLED_no_push
+          cargo build --manifest-path .scratch/baseline/Cargo.toml --target-dir .scratch/baseline/target --locked --release -p gitd-bench --example status-profile --features status-profile
+          if ($LASTEXITCODE) { throw 'Baseline build failed' }
+          Copy-Item .scratch/baseline/target/release/examples/status-profile.exe .scratch/status-profile-before.exe
+      - name: Build the profiling binary and settle Git
+        run: |
           git -C .scratch/git remote set-url --push origin DISABLED_no_push
           git -C .scratch/cargo switch -c status-profile
           git -C .scratch/git switch -c status-profile
-          cargo metadata --locked --format-version 1 > .scratch/metadata.json
-          python - <<'PYTHON'
-          import os, shutil
-          from pathlib import Path
-          registry = Path(os.environ.get('CARGO_HOME', Path.home()/'.cargo'))/'registry/src'
-          dest = Path('.scratch/gix-status')
-          shutil.copytree(next(registry.glob('*/gix-status-0.38.0')), dest)
-          p = dest/'src/fscache.rs'
-          key = '    for entry in std::fs::read_dir(dir).ok()? {'
-          s = p.read_text()
-          assert s.count(key) == 1
-          p.write_text(s.replace(key, '    gix_trace::info!("tracked directory enumeration");\n'+key))
-          PYTHON
-          cargo build --offline --release -p gitd-bench --example status-profile --features status-profile --config 'patch.crates-io.gix-status.path=".scratch/gix-status"'
+          git --version
+          cargo build --locked --release -p gitd-bench --example status-profile --features status-profile
+          if ($LASTEXITCODE) { throw 'Profile build failed' }
+          if (Test-Path .scratch/status-profile-before.exe) {
+            Get-FileHash .scratch/status-profile-before.exe, target/release/examples/status-profile.exe
+          }
           python bench/prepare-repo.py .scratch/git out/git-preparation.json
-          python bench/status-sharing-fixture.py prepare
-          python bench/prepare-repo.py .scratch/sharing-fixture out/fixture-preparation.json
       - name: Run paired profiles in both protection states
         run: |
           $env:PATH = "$(Split-Path $env:GITD_BENCH_GIT);$env:PATH"
@@ -71,7 +72,7 @@ jobs:
               "Defender real-time protection: $active; path exclusions: $remaining"
               if (!$active -or $remaining) { throw 'Defender did not re-enable without exclusions' }
             }
-            foreach ($repo in 'cargo', 'git', 'sharing-fixture') {
+            foreach ($repo in 'cargo', 'git') {
               if (Test-Path .scratch/status-profile-before.exe) {
                 python bench/status-profile.py ".scratch/$repo" .scratch/status-profile-before.exe "out/before/$condition/$repo"
                 if ($LASTEXITCODE) { throw "Baseline profile failed for $condition/$repo" }
