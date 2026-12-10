@@ -50,11 +50,11 @@
       .filter(Number.isFinite).sort((a, b) => a - b);
     if (!ratios.length) { node.textContent = ''; return; }
     const middle = ratios.length % 2 ? ratios[(ratios.length - 1) / 2] : (ratios[ratios.length / 2 - 1] + ratios[ratios.length / 2]) / 2;
-    const times = value => `${value.toFixed(2)}배`;
+    const share = value => `${value * 100 < 10 ? (value * 100).toFixed(1) : Math.round(value * 100)}%`;
     const faster = ratios.filter(value => value < 1).length;
     const passed = rows.length - direct.length;
     node.textContent = `이 조건에서 직접 처리 형태 ${rows.length}개 가운데 ${direct.length}개를 데몬이 직접 답했다. `
-      + `그 가운데 ${faster}개에서 helper가 git 실행보다 빨랐고, helper의 호출당 시간은 git 실행의 ${times(ratios[0])}에서 ${times(ratios.at(-1))} 사이다(중앙값 ${times(middle)}).`
+      + `그 가운데 ${faster}개에서 helper가 git 실행보다 빨랐고, helper의 호출당 시간은 git 실행의 ${share(ratios[0])}에서 ${share(ratios.at(-1))} 사이다(중앙값 ${share(middle)}).`
       + (passed ? ` 나머지 ${passed}개는 이 저장소의 조건 때문에 넘겼고 아래 차트에 따로 표시했다.` : '');
   }
 
