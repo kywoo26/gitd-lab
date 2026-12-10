@@ -13,11 +13,11 @@ use super::collect::{Entry, Worktree};
 /// HEAD against the index, or `None` where git would look for renames.
 /// A submodule is compared by its commit alone, whatever is configured
 /// (`wt-status.c`, `wt_status_collect_changes_index`).
-pub(super) fn staged(
+pub(in crate::native) fn staged(
     repo: &gix::Repository,
     head_tree: &gix::hash::oid,
     index: &gix::index::State,
-    copies: bool,
+    renames: Option<bool>,
 ) -> Option<BTreeMap<BString, Entry>> {
     let _span = gix::trace::coarse!("gitd.head_index");
     let mut tracked = BTreeMap::new();
@@ -63,6 +63,7 @@ pub(super) fn staged(
                 |side: super::collect::Side| side.is_some_and(|(mode, _)| mode == Mode::COMMIT);
             // Leave type changes and suppressed staged deletions to Git.
             if gitlink(head) || gitlink(index) {
+                refused |= renames.is_none();
                 let plain = repo
                     .workdir()
                     .and_then(|root| super::submodule::plain(repo, root));
@@ -84,6 +85,6 @@ pub(super) fn staged(
         },
     )
     .ok()?;
-    let renames = added && (deleted || (copies && tracked.len() > 1));
+    let renames = renames.is_some_and(|copies| added && (deleted || (copies && tracked.len() > 1)));
     (!refused && !renames).then_some(tracked)
 }

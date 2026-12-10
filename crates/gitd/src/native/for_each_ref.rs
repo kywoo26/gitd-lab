@@ -13,7 +13,6 @@ use gix::{
     refs::TargetRef,
 };
 
-mod history;
 mod names;
 mod objects;
 mod upstream;
@@ -62,7 +61,7 @@ pub(super) fn answer(form: &ForEachRef, repo: &Repository) -> Option<Vec<u8>> {
     };
     let strict = shortens
         && repo.config_snapshot().try_boolean("core.warnAmbiguousRefs").ok()?.unwrap_or(true);
-    let history = history::History::new(repo);
+    let history = super::history::History::new(repo);
     let mut out = Vec::new();
     for (&name, &(id, peeled_hint)) in &direct {
         if !form.patterns.is_empty() && !form.patterns.iter().any(|p| matches(p, name)) {

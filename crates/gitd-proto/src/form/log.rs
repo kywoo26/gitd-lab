@@ -1,5 +1,5 @@
 //! `git log -n <N> --format=<template> [-z]`: the first N commits from
-//! HEAD, or a single commit with an explicit starting ref and trailing `--`.
+//! HEAD, a single commit from an explicit ref, or a two-dot range.
 
 /// How the commits are put together.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,8 +40,12 @@ pub enum Part {
 pub struct Log {
     /// Explicit starting ref for a single commit followed by `--`.
     pub reference: Option<String>,
-    /// At most this many commits. git keeps the count in an `int`.
-    pub max_count: u32,
+    /// Explicit two-dot range followed by `--`.
+    pub range: Option<[String; 2]>,
+    /// Reverse the selected commits after applying the count.
+    pub reverse: bool,
+    /// At most this many commits. `None` is an unlimited range.
+    pub max_count: Option<u32>,
     pub ending: Ending,
     /// `-z`: the line ending is NUL.
     pub nul: bool,
@@ -60,7 +64,8 @@ impl Log {
     }
 }
 
-/// One count, one format and maybe `-z`, in any order. The spellings are
+/// One format and optional `-z` and `--reverse`, in any order. The count is
+/// optional for a two-dot range followed by `--`. The spellings are
 /// the ones the parity tests run against git:
 ///
 /// - count: `-n N`, `-nN`, `-N`, `--max-count=N`, `--max-count N`
@@ -72,24 +77,21 @@ impl Log {
 /// A count is plain decimal digits. git also takes a sign and leading
 /// blanks, and a negative count means no limit; those stay with git.
 pub(super) fn parse(args: &[String], utf8_output: bool) -> Option<Log> {
-    let (options, reference) = match args {
-        [options @ .., name, end] if end == "--" => {
-            let short = name.strip_prefix("refs/heads/").unwrap_or(name);
-            // Plain branch names only. Leave ranges, revision operators,
-            // pathspecs and non-ASCII names to git.
-            if !short.starts_with(|c: char| c.is_ascii_alphabetic())
-                || !short.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_/".contains(&b))
-                || short.ends_with('/') || short.contains("//")
-            {
-                return None;
-            }
-            (options, Some(name.clone()))
-        }
-        _ => (args, None),
+    let (options, explicit) = match args {
+        [options @ .., end] if end == "--" => (options, true),
+        _ => (args, false),
     };
+    let mut range = None;
+    let mut reference = None;
     let (mut max_count, mut format, mut nul) = (None, None, false);
+    let mut reverse = false;
     let mut args = options.iter().map(String::as_str);
     while let Some(arg) = args.next() {
+        if arg == "--reverse" {
+            (!reverse).then_some(())?;
+            reverse = true;
+            continue;
+        }
         if arg == "-z" {
             (!nul).then_some(())?;
             nul = true;
@@ -105,6 +107,24 @@ pub(super) fn parse(args: &[String], utf8_output: bool) -> Option<Log> {
                 .then_some(())?;
             continue;
         }
+        if explicit && !arg.starts_with('-') {
+            if let Some(pair) = super::revision::range(arg) {
+                range.replace(pair).is_none().then_some(())?;
+            } else {
+                // Preserve the single-commit form with a trailing plain branch.
+                let short = arg.strip_prefix("refs/heads/").unwrap_or(arg);
+                if !short.starts_with(|c: char| c.is_ascii_alphabetic())
+                    || !short.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_/".contains(&b))
+                    || short.ends_with('/')
+                    || short.contains("//")
+                    || args.next().is_some()
+                {
+                    return None;
+                }
+                reference = Some(arg.to_owned());
+            }
+            continue;
+        }
         let digits = match arg {
             "-n" | "--max-count" => args.next()?,
             _ => arg
@@ -115,12 +135,16 @@ pub(super) fn parse(args: &[String], utf8_output: bool) -> Option<Log> {
         max_count.replace(count(digits)?).is_none().then_some(())?;
     }
     let (ending, template) = format?;
-    let max_count = max_count?;
-    if reference.is_some() && max_count != 1 {
+    if (explicit && range.is_none() && reference.is_none())
+        || (range.is_none() && max_count.is_none())
+        || (reference.is_some() && (range.is_some() || max_count != Some(1)))
+    {
         return None;
     }
     Some(Log {
         reference,
+        range,
+        reverse,
         max_count,
         ending,
         nul,
@@ -209,7 +233,9 @@ mod tests {
     fn log(max_count: u32, ending: Ending) -> Log {
         Log {
             reference: None,
-            max_count,
+            range: None,
+            reverse: false,
+            max_count: Some(max_count),
             ending,
             nul: false,
             template: vec![Part::Hash],
@@ -294,12 +320,20 @@ mod tests {
         assert_eq!(parsed(&args).unwrap().reference.as_deref(), Some("topic"));
         for args in [
             ["-2", "--format=%s", "topic", "--"],
-            ["-1", "--format=%s", "main..topic", "--"],
+            ["-1", "--format=%s", "main...topic", "--"],
             ["-1", "--format=%H%x00%h", "topic", "--"],
             ["-1", "--format=%s", "--", "topic"],
         ] {
             assert_eq!(parsed(&args), None);
         }
+    }
+
+    #[test]
+    fn range_count_and_reverse_are_independent() {
+        let parsed = parsed(&["-z", "a..b", "--reverse", "--format=%P", "--"]).unwrap();
+        assert_eq!(parsed.range, Some(["a".into(), "b".into()]));
+        assert_eq!(parsed.max_count, None);
+        assert!(parsed.reverse && parsed.nul);
     }
 
     #[test]
@@ -342,6 +376,8 @@ mod tests {
             &["-n", "1", "--format=%H", "HEAD"],
             &["-n", "1", "--format=%H", "--"],
             &["-n", "1", "--format=%H", "--", "file"],
+            &["--reverse", "--reverse", "-1", "--format=%H"],
+            &["--reverse", "--format=%H", "a..b"],
             &["-n", "1", "--format=%H", "--all"],
             &["-n", "1", "--format=%H", "--first-parent"],
             &["-", "--format=%H"],

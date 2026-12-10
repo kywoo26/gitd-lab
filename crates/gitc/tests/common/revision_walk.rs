@@ -169,6 +169,11 @@ fn clock_skew_in_excluded_history_forces_fallback() {
     }
     setup(&harness, &["update-ref", "refs/heads/skew", &parent]);
     harness.assert(&["rev-list", "--count", "skew..HEAD"], Fallback);
+    harness.assert(&["rev-list", "--parents", "skew..HEAD"], Fallback);
+    harness.assert(
+        &["log", "HEAD..skew", "--reverse", "--format=%P", "--"],
+        Fallback,
+    );
 }
 
 #[test]
@@ -237,4 +242,173 @@ fn review_loose_commit_must_end_at_the_end_of_its_zlib_stream() {
         fs::write(path, original).unwrap();
     }
     pair(&harness, "base", "HEAD", Native);
+}
+
+#[test]
+fn generated_ordered_ranges_match_git() {
+    let harness = Harness::new(Fixture::Clean);
+    let mut seed = 0x125_b93c_u32;
+    let mut pick = |len| {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (seed >> 16) as usize % len
+    };
+    let mut ids = vec![setup(&harness, &["rev-parse", "HEAD"])];
+    let mut names = vec!["HEAD".to_owned()];
+    for i in 1..=20 {
+        let first = pick(ids.len());
+        let second = pick(ids.len());
+        let mut command = harness.command("git");
+        command
+            .env(
+                "GIT_COMMITTER_DATE",
+                format!("{} +0000", 1_700_000_000 + i / 4),
+            )
+            .args(["commit-tree", "HEAD^{tree}", "-p", &ids[first]]);
+        if first != second {
+            command.args(["-p", &ids[second]]);
+        }
+        let message = format!("generated commit {i}");
+        let commit = command.args(["-m", &message]).output().unwrap();
+        assert!(commit.status.success(), "{commit:?}");
+        ids.push(String::from_utf8(commit.stdout).unwrap().trim().into());
+        names.push(format!("node-{i}"));
+        setup(&harness, &["branch", &names[i], &ids[i]]);
+    }
+
+    for packed in [false, true] {
+        if packed {
+            setup(&harness, &["repack", "-ad"]);
+            setup(&harness, &["commit-graph", "write", "--reachable"]);
+        }
+        for _ in 0..32 {
+            let left = pick(names.len());
+            let right = pick(names.len());
+            for [a, b] in [[left, right], [right, left]] {
+                let range = format!("{}..{}", names[a], ids[b]);
+                let mut parents = vec!["rev-list", "--parents", &range];
+                if pick(2) == 0 {
+                    parents.swap(1, 2);
+                    parents.push("--");
+                }
+                harness.assert(&parents, Native);
+
+                let format = [
+                    "--format=%H%x00%s",
+                    "--pretty=format:%P%n%H",
+                    "--format=tformat:%at:%ct%x00%B%D",
+                ][pick(3)];
+                let mut log = vec!["log", format];
+                if pick(2) == 0 {
+                    log.push("--reverse");
+                }
+                if pick(2) == 0 {
+                    log.push("-z");
+                }
+                let counts = ["-0", "-n1", "--max-count=3"];
+                if pick(2) == 0 {
+                    log.insert(1 + pick(log.len()), counts[pick(counts.len())]);
+                }
+                log.insert(1 + pick(log.len()), &range);
+                log.push("--");
+                harness.assert(&log, Native);
+                log.insert(
+                    1,
+                    ["--ancestry-path", "--topo-order", "--first-parent"][pick(3)],
+                );
+                harness.assert(&log, Fallback);
+            }
+        }
+    }
+}
+
+#[test]
+fn ordered_ranges_leave_unsafe_shapes_to_git() {
+    let harness = Harness::new(Fixture::Merges);
+    let log = |range| ["log", "--reverse", "--format=%H%x00%s", range, "--"];
+    for range in ["..HEAD", "HEAD...main", "main..HEAD^", "missing..HEAD"] {
+        harness.assert(&["rev-list", "--parents", range], Fallback);
+        harness.assert(&log(range), Fallback);
+    }
+    fs::write(harness.cwd.join("main..HEAD"), "").unwrap();
+    harness.assert(&["rev-list", "--parents", "main..HEAD"], Fallback);
+    harness.assert(&["rev-list", "--parents", "main..HEAD", "--"], Native);
+    harness.assert(&log("main..HEAD"), Native);
+    let mut pathspec = log("main..HEAD").to_vec();
+    pathspec.push("tracked.txt");
+    harness.assert(&pathspec, Fallback);
+
+    let boundary = setup(&harness, &["rev-parse", "HEAD^"]);
+    fs::write(harness.cwd.join(".git/shallow"), format!("{boundary}\n")).unwrap();
+    harness.assert(&["rev-list", "--parents", "main..HEAD", "--"], Fallback);
+    harness.assert(&log("main..HEAD"), Fallback);
+}
+
+#[test]
+fn ordered_ranges_fall_back_on_conflicting_commit_graph_records() {
+    use sha1::{Digest as _, Sha1};
+
+    let harness = Harness::new(Fixture::Clean);
+    setup(&harness, &["branch", "base", "HEAD"]);
+    for name in ["middle", "tip"] {
+        setup(&harness, &["commit", "--allow-empty", "-m", name]);
+    }
+    setup(&harness, &["repack", "-ad"]);
+    setup(&harness, &["commit-graph", "write", "--reachable"]);
+    let calls: [&[&str]; 2] = [
+        &["rev-list", "--parents", "base..HEAD", "--"],
+        &[
+            "log",
+            "--reverse",
+            "-n2",
+            "--pretty=format:%s:%P",
+            "base..HEAD",
+            "--",
+        ],
+    ];
+    for args in calls {
+        harness.assert(args, Native);
+    }
+
+    let path = harness.cwd.join(".git/objects/info/commit-graph");
+    let original = fs::read(&path).unwrap();
+    fs::rename(&path, path.with_extension("original")).unwrap();
+    let offset = |chunk: &[u8; 4]| {
+        let table = &original[8..8 + 12 * usize::from(original[6])];
+        let record = table
+            .as_chunks::<12>()
+            .0
+            .iter()
+            .find(|record| &record[..4] == chunk)
+            .unwrap();
+        usize::try_from(u64::from_be_bytes(record[4..].try_into().unwrap())).unwrap()
+    };
+    let middle = setup(&harness, &["rev-parse", "HEAD^"]);
+    let middle: Vec<_> = middle
+        .as_bytes()
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|hex| u8::from_str_radix(std::str::from_utf8(hex).unwrap(), 16).unwrap())
+        .collect();
+    let pos = original[offset(b"OIDL")..offset(b"CDAT")]
+        .as_chunks::<20>()
+        .0
+        .iter()
+        .position(|oid| oid.as_slice() == middle)
+        .unwrap();
+    let entry = offset(b"CDAT") + 36 * pos;
+    for (offset, bytes) in [
+        (20, 0x7000_0000_u32.to_be_bytes()),
+        (32, 0_u32.to_be_bytes()),
+    ] {
+        let mut graph = original.clone();
+        graph[entry + offset..entry + offset + 4].copy_from_slice(&bytes);
+        let trailer = graph.len() - 20;
+        let sum = Sha1::digest(&graph[..trailer]);
+        graph[trailer..].copy_from_slice(&sum);
+        fs::write(&path, graph).unwrap();
+        for args in calls {
+            harness.assert(args, Fallback);
+        }
+    }
 }

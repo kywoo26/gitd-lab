@@ -160,7 +160,9 @@ mod tests {
     fn log() -> Form {
         Form::Log(gitd_proto::form::Log {
             reference: None,
-            max_count: 1,
+            range: None,
+            reverse: false,
+            max_count: Some(1),
             ending: gitd_proto::form::Ending::Terminator,
             nul: false,
             template: vec![gitd_proto::form::Part::Hash],
@@ -266,6 +268,7 @@ mod tests {
                 Form::SubmoduleStatus
                     | Form::Status(_)
                     | Form::DiffNameStatus
+                    | Form::DiffNames(_)
                     | Form::LsFilesStage(_)
                     | Form::LsFilesOthers
             );
