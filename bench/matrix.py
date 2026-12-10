@@ -194,12 +194,11 @@ elif kind.startswith("read-loop") or kind == "dev-loop":
     if kind == "dev-loop":
         name = "gitd-matrix-add.txt"
         stash = "gitd-matrix-stash.txt"
-        (repo / stash).write_bytes(b"matrix stash fixture\n")
-        # Materialize the untracked input with the same Git filters as stash pop.
-        git_output("add", "--", stash)
-        git_output("checkout-index", "--force", "--", stash)
-        git_output("reset", "--", stash)
         rows = write_forms()
+        (repo / stash).write_bytes(b"matrix stash fixture\n")
+        # Leave the stash input in the form that every measured pop restores.
+        git_output("stash", "push", "--include-untracked", "-m", "matrix fixture", "--", stash)
+        git_output("stash", "pop")
         prepare = [["switch", "matrix-main"], ["reset", "--hard", rev], ["stash", "clear"], *rows[0]["prepare"]]
         options.update(calls=[["status", "--porcelain=v2", "-b"], rows[0]["args"], rows[1]["args"],
                               ["log", "-1", "--format=%H"], rows[2]["args"], ["switch", "matrix-main"],
