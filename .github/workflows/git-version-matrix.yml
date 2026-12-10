@@ -127,16 +127,27 @@ jobs:
 
       - name: Run generated engine parity and route tests
         if: ${{ !cancelled() && steps.git-version.outcome == 'success' }}
-        shell: bash
+        shell: pwsh
         run: |
-          targets=(--test log_format --test status_states --test native --test native_objects
-                   --test native_status --test native_status_submodule)
+          $gitBin = Split-Path -Parent $env:MATRIX_GIT_EXE
+          $env:PATH = "$gitBin$([IO.Path]::PathSeparator)$env:PATH"
+          $git = (Get-Command git -CommandType Application | Select-Object -First 1).Source
+          $version = node -p "require('node:child_process').execFileSync('git', ['--version'], { encoding: 'utf8' }).trim()"
+          $log = '.scratch/git-matrix-results/engines.log'
+          @("path=$git", "$version") | Tee-Object -FilePath $log
+          $expected = "git version $env:MATRIX_GIT"
+          if ($IsWindows) { $expected += '.windows.1' }
+          if ($version -cne $expected -or $git -ne (Resolve-Path $env:MATRIX_GIT_EXE).Path) {
+            throw "Expected $expected from $env:MATRIX_GIT_EXE"
+          }
+          $tests = 'log_format', 'status_states', 'native', 'native_objects', 'native_status', 'native_status_submodule'
           # Include the standalone M4 engine targets once present in the selected ref.
-          for target in revision_queries object_expressions native_environment; do
-            if [[ -f "crates/gitc/tests/$target.rs" ]]; then targets+=(--test "$target"); fi
-          done
-          cargo test --locked --no-fail-fast -p gitd -p gitc "${targets[@]}" -- --nocapture 2>&1 |
-            tee .scratch/git-matrix-results/engines.log
+          $tests += 'revision_queries', 'object_expressions', 'native_environment' |
+            Where-Object { Test-Path "crates/gitc/tests/$_.rs" }
+          $targets = $tests | ForEach-Object { '--test'; $_ }
+          cargo test --locked --no-fail-fast -p gitd -p gitc @targets -- --nocapture 2>&1 |
+            Tee-Object -FilePath $log -Append
+          exit $LASTEXITCODE
 
       - uses: actions/upload-artifact@v7.0.2
         if: ${{ !cancelled() }}
