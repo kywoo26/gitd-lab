@@ -9,7 +9,7 @@
 //!    the path. What git reads to find a driver (the attribute files on the
 //!    way) must not make it write to stderr (`attributes`). `show` loads
 //!    the default notes ref too, so there is none, and the mailmap, so no file
-//!    of it may be one git cannot open (`mailmap_files`). `show` reads its argument as a
+//!    of it may be one git cannot open (`mailmap_files`), and the commit-graph (`commit_graph`) loads. `show` reads its argument as a
 //!    revision first, so no file may have the name of the argument (git
 //!    would refuse the call as ambiguous). The path names a blob
 //!    (`tree_path`) of a size that is held in memory.
@@ -56,6 +56,9 @@ pub(super) fn answer(target: &TreePath, repo: &gix::Repository, cwd: &Path) -> O
     if super::mailmap_files::on(repo) {
         super::mailmap_files::opens(repo)?;
     }
+    // `show` resolves `HEAD` as a commit, which opens the commit-graph and
+    // tells on stderr of one it cannot read.
+    super::commit_graph::load(repo).ok()?;
     let drivers = textconv_drivers(config.plumbing());
     // git dies on an argument that is also the name of a file. On Windows a
     // name with a colon is not one (a path with a slash after it is not even
