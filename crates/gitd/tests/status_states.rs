@@ -280,7 +280,12 @@ fn settled_windows_links_are_answered_in_process() {
             assert!(wrong.is_empty(), "{}", wrong.join("\n"));
             assert_eq!(native, FORMS.len());
         }
-        index.set_modified(modified).unwrap();
+        File::options()
+            .write(true)
+            .open(lab.path(".git/index"))
+            .unwrap()
+            .set_modified(modified)
+            .unwrap();
         assert!(lab.ask(DIFF).is_none(), "racy link");
 
         fs::remove_file(link).unwrap();

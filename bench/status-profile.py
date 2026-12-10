@@ -77,6 +77,28 @@ def native(name, args, expected, **env):
     return {"fallback_decision_ms": statistics.median(ms for _, ms in samples)}
 
 
+
+def missing_link_diff():
+    # Remove the last actual link after the clean runs. This exercises a
+    # failed precheck after the other links have already been validated.
+    entries = run(git, ["ls-files", "--stage", "-z"]).stdout.split(b"\0")
+    links = [repo / item.split(b"\t", 1)[1].decode() for item in entries if item.startswith(b"120000 ")]
+    path = next((path for path in reversed(links) if path.is_symlink()), None)
+    if path is None:
+        return None
+    with tempfile.TemporaryDirectory(prefix="profile-link-", dir=repo.parent) as parked:
+        saved = Path(parked) / path.name
+        path.rename(saved)
+        try:
+            expected = run(git, diff)
+            relative = path.relative_to(repo).as_posix().encode()
+            assert expected.returncode == 0 and not expected.stderr, expected
+            assert expected.stdout == b"D\0" + relative + b"\0", expected
+            return native("missing-link-diff", diff, expected)
+        finally:
+            saved.rename(path)
+
+
 files = run(git, ["ls-files", "-z"]).stdout.count(b"\0")
 config = {key: run(git, ["config", "--get", f"core.{key}"]).stdout.decode().strip()
           for key in ("fscache", "autocrlf", "safecrlf", "preloadindex", "symlinks")}
@@ -101,6 +123,8 @@ if local_cache:
     command("config", "core.fscache", local_cache.decode())
 else:
     command("config", "--local", "--unset", "core.fscache")
+if os.name == "nt":
+    report["missing-link-diff"] = missing_link_diff()
 
 # Exercise both metadata sources with a touched entry, modified entries,
 # and a same-size rewrite whose mtime still equals the index timestamp.
