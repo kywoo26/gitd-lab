@@ -68,7 +68,7 @@ pub(super) fn compared(
     compare: Compare,
     look: Look,
 ) -> Option<Compared> {
-    let workdir = repo.workdir()?;
+    let workdir = stat_compatible_workdir(repo)?;
     #[cfg(windows)]
     let checked = super::windows_links::checked(repo, index)?;
     #[cfg(windows)]
@@ -177,6 +177,16 @@ pub(super) fn compared(
         changed: seen.changed,
         untracked: seen.untracked,
         blob_read,
+    })
+}
+
+/// Git's racy-index check depends on its build. Git ignores this setting,
+/// while gix can skip a content check based on it.
+fn stat_compatible_workdir(repo: &gix::Repository) -> Option<&std::path::Path> {
+    repo.workdir().filter(|_| {
+        repo.config_snapshot()
+            .string_implicit("gitoxide.core.useNsec")
+            .is_none()
     })
 }
 
