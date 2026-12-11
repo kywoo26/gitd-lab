@@ -16,6 +16,8 @@ mod rule_shapes;
 mod rules;
 #[path = "common/status_stat.rs"]
 mod stat;
+#[path = "common/status_zero_size.rs"]
+mod zero_size;
 
 use std::fs;
 
