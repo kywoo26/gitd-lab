@@ -3,6 +3,19 @@ use std::path::Path;
 
 use super::{Fallback, Fixture, Harness, Native, SUB_STATUS, assert_stdio};
 
+#[test]
+fn submodule_status_requires_work_tree_even_without_gitlinks() {
+    for fixture in [Fixture::Clean, Fixture::Unborn, Fixture::SubmoduleClean] {
+        let mut harness = Harness::new(fixture);
+        harness.assert(SUB_STATUS, Native);
+        harness.cwd = harness.repo.path().join(".git");
+        let git = harness.git(SUB_STATUS);
+        assert_eq!(git.status.code(), Some(1), "{fixture:?}: {git:?}");
+        assert!(git.stdout.is_empty() && !git.stderr.is_empty());
+        harness.assert_route(SUB_STATUS, Fallback, Some(git));
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 enum Damage {
     Content(&'static str, &'static str),
