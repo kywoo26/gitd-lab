@@ -1,11 +1,15 @@
 //! The index against the work tree, as gix sees it and as far as git is
 //! known to see the same.
 
+use std::io::ErrorKind;
+use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
 use gitd_proto::form::Untracked;
 use gix::bstr::{BStr, BString, ByteSlice as _};
+use gix::dir::walk::EmissionMode::Matching;
 use gix::index::entry::Mode;
+use gix::status::plumbing::SymlinkCheck;
 use gix::status::plumbing::index_as_worktree::traits::{CompareBlobs, FastEq, HashEq, ReadData};
 use gix::status::plumbing::index_as_worktree::{Change, EntryStatus};
 use gix::status::plumbing::index_as_worktree_with_renames as worktree;
@@ -69,6 +73,7 @@ pub(super) fn compared(
     look: Look,
 ) -> Option<Compared> {
     let workdir = repo.workdir()?;
+    check_zero_stat_sizes(workdir, index)?;
     #[cfg(windows)]
     let checked = super::windows_links::checked(repo, index)?;
     #[cfg(windows)]
@@ -84,7 +89,6 @@ pub(super) fn compared(
     };
     // Whatever converts a file does so without a filter driver.
     let inert = super::rules::without_drivers(repo)?;
-    let every_file = gix::dir::walk::EmissionMode::Matching;
     // Ignored names and empty directories are asked for to learn of
     // ignore files among them.
     let dirwalk = if untracked == Untracked::No {
@@ -93,8 +97,8 @@ pub(super) fn compared(
         let options = inert.dirwalk_options().ok()?;
         Some(
             options
-                .emit_untracked(every_file)
-                .emit_ignored(Some(every_file))
+                .emit_untracked(Matching)
+                .emit_ignored(Some(Matching))
                 .emit_empty_directories(true),
         )
     };
@@ -178,6 +182,33 @@ pub(super) fn compared(
         untracked: seen.untracked,
         blob_read,
     })
+}
+
+/// Git treats a zero stat size on a nonempty blob as smudged
+/// (`ce_match_stat_basic`). gix can accept matching stat data without
+/// reading the file, bypassing our conversion checks. Fall back if its
+/// size check could match. A nonzero size still takes gix's comparison
+/// path, including after `read-tree` leaves stat data unset.
+fn check_zero_stat_sizes(workdir: &Path, index: &gix::index::State) -> Option<()> {
+    let mut paths = SymlinkCheck::new(workdir.to_owned());
+    for entry in index.entries() {
+        if entry.stat.size != 0 || entry.mode == Mode::COMMIT || entry.id.is_empty_blob() {
+            continue;
+        }
+        let metadata = paths
+            .verified_path(gix::path::from_bstr(entry.path(index)).ok()?.as_ref())
+            .and_then(Path::symlink_metadata);
+        match metadata {
+            // gix compares the low 32 bits of the worktree size.
+            Ok(stat) if !stat.is_dir() && stat.len().is_multiple_of(1_u64 << u32::BITS) => {
+                return None;
+            }
+            Ok(_) => {}
+            Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {}
+            Err(_) => return None,
+        }
+    }
+    Some(())
 }
 
 /// `git diff` converts the changed files it reads and, unless
