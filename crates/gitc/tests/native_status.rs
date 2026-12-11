@@ -14,6 +14,8 @@ mod common;
 mod rule_shapes;
 #[path = "common/status_rules.rs"]
 mod rules;
+#[path = "common/status_stat.rs"]
+mod stat;
 #[path = "common/status_zero_size.rs"]
 mod zero_size;
 

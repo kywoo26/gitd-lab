@@ -72,8 +72,7 @@ pub(super) fn compared(
     compare: Compare,
     look: Look,
 ) -> Option<Compared> {
-    let workdir = repo.workdir()?;
-    check_zero_stat_sizes(workdir, index)?;
+    let workdir = stat_compatible_workdir(repo, index)?;
     #[cfg(windows)]
     let checked = super::windows_links::checked(repo, index)?;
     #[cfg(windows)]
@@ -182,6 +181,21 @@ pub(super) fn compared(
         untracked: seen.untracked,
         blob_read,
     })
+}
+
+/// Git's racy-index check depends on its build. Git ignores this setting,
+/// while gix can skip a content check based on it.
+fn stat_compatible_workdir<'repo>(
+    repo: &'repo gix::Repository,
+    index: &gix::index::State,
+) -> Option<&'repo Path> {
+    let workdir = repo.workdir().filter(|_| {
+        repo.config_snapshot()
+            .string_implicit("gitoxide.core.useNsec")
+            .is_none()
+    })?;
+    check_zero_stat_sizes(workdir, index)?;
+    Some(workdir)
 }
 
 /// Git treats a zero stat size on a nonempty blob as smudged
