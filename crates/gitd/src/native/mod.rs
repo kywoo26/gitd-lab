@@ -152,11 +152,11 @@ fn open(cwd: &Path, form: &Form) -> Option<gix::Repository> {
 }
 
 /// Whether git runs the command only in a work tree (`NEED_WORK_TREE` in
-/// `git.c`, or the command's own `setup_work_tree`).
+/// `git.c` or the command's own work-tree check).
 const fn needs_work_tree(form: &Form) -> bool {
     matches!(
         form,
-        Form::Status(_) | Form::DiffNameStatus | Form::DiffNames(_)
+        Form::Status(_) | Form::DiffNameStatus | Form::DiffNames(_) | Form::SubmoduleStatus
     )
 }
 
