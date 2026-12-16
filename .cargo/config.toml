@@ -1,2 +1,6 @@
+[build]
+# warning은 모두 error다. 로컬, agent, hook, CI에 똑같이 걸린다.
+warnings = "deny"
+
 [alias]
-xtask = "run --quiet --package xtask --"
+xtask = "run --quiet --locked --package xtask --"

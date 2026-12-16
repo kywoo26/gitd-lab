@@ -1,117 +1,158 @@
-//! Repository checks. `cargo xtask check` runs the full suite; `cargo xtask quick`
-//! skips integration tests for feedback while editing. Windows CI runs the
-//! client and daemon tests in parallel with the rest of the workspace.
+//! 이 저장소의 검사 명령이다. git hook, CI, agent가 모두 이 subcommand를 부른다.
+//! 사용법: `cargo xtask <subcommand>`. 인자 없이 실행하면 단계별 검사와 subcommand 목록이 나온다.
 
-use std::ffi::OsString;
-use std::io::{self, Write as _};
-use std::process::{Command, ExitCode};
+#![expect(
+    clippy::print_stdout,
+    clippy::print_stderr,
+    reason = "검사 결과를 터미널에 보이는 것이 xtask의 일이다"
+)]
 
-const USAGE: &str = "usage: cargo xtask <check [--windows-workspace]|quick>";
+mod checks;
+mod git;
+mod hooks;
+mod setup;
 
-type Step = (&'static str, &'static [&'static str]);
+use std::env;
+use std::path::Path;
+use std::process::ExitCode;
 
-const FMT: Step = ("fmt", &["fmt", "--all", "--check"]);
-const CLIPPY: Step = (
-    "clippy",
-    &[
-        "clippy",
-        "--workspace",
-        "--all-targets",
-        "--locked",
-        "--",
-        "-D",
-        "warnings",
-    ],
-);
+use checks::Outcome;
 
-/// Everything, including integration tests that run real git.
-const CHECK_STEPS: &[Step] = &[FMT, CLIPPY, ("test", &["test", "--workspace", "--locked"])];
+/// commit hook이 돌리는 검사. 파일과 stage 상태를 바꾸지 않는다.
+const PRE_COMMIT: &[&str] = &["fmt-check", "lint"];
+/// commit에 의존성 설정(`hooks::MANIFEST_PATHS`)이 있을 때만 commit hook이 더 돌리는 검사.
+const PRE_COMMIT_IF_MANIFEST: &[&str] = &[];
+/// push hook이 돌리는 검사. 전체 시험은 3분이 넘고 부하에 흔들리는 시험이 있어 `check`에만 둔다.
+const PRE_PUSH: &[&str] = &["unit", "doc"];
+/// 작업을 마칠 때와 CI가 돌리는 검사. 커밋하지 않은 작업도 이것으로 검사한다.
+const CHECK: &[&str] = &["fmt-check", "lint", "test", "doc"];
+/// Windows CI. gitc와 gitd의 시험은 따로 둔 job이 돌린다.
+const CHECK_WINDOWS: &[&str] = &["fmt-check", "lint", "test-windows"];
+/// 편집 중에 돌리는 빠른 검사.
+const QUICK: &[&str] = &["fmt-check", "lint", "unit"];
 
-/// CI runs the excluded packages in their own Windows jobs.
-const WINDOWS_WORKSPACE_STEPS: &[Step] = &[
-    FMT,
-    CLIPPY,
-    (
-        "test",
-        &[
-            "test",
-            "--workspace",
-            "--locked",
-            "--exclude",
-            "gitc",
-            "--exclude",
-            "gitd",
-        ],
-    ),
-];
-
-/// Unit tests only: no temp repositories, no child processes.
-const QUICK_STEPS: &[Step] = &[
-    FMT,
-    CLIPPY,
-    (
-        "unit-test",
-        &["test", "--workspace", "--locked", "--lib", "--bins"],
-    ),
-];
-
-fn cargo() -> OsString {
-    std::env::var_os("CARGO").unwrap_or_else(|| OsString::from("cargo"))
-}
-
-fn run_steps(label: &str, steps: &[Step]) -> io::Result<ExitCode> {
-    let mut err = io::stderr().lock();
-    for (name, args) in steps {
-        writeln!(err, "xtask: {name}")?;
-        let status = Command::new(cargo()).args(*args).status()?;
-        if !status.success() {
-            writeln!(err, "xtask: {name} failed ({status})")?;
-            return Ok(ExitCode::FAILURE);
-        }
-    }
-    writeln!(err, "xtask: {label} ok")?;
-    Ok(ExitCode::SUCCESS)
-}
-
-fn run() -> io::Result<ExitCode> {
-    let args: Vec<_> = std::env::args_os().skip(1).collect();
-    match args.as_slice() {
-        [command] if command == "check" => run_steps("check", CHECK_STEPS),
-        [command, group] if command == "check" && group == "--windows-workspace" => {
-            run_steps("check --windows-workspace", WINDOWS_WORKSPACE_STEPS)
-        }
-        [command] if command == "quick" => run_steps("quick", QUICK_STEPS),
-        _ => Err(io::Error::other(USAGE)),
-    }
-}
+const USAGE: &str = "\
+usage: cargo xtask <subcommand>
+  setup        once per clone: turn on the git hooks and check tool versions
+  quick        while editing: format check, clippy and unit tests
+  check        before reporting work and in CI. Also checks uncommitted work
+  check --windows-workspace
+               Windows CI: gitc and gitd tests run in their own jobs
+  pre-commit   commit hook: run checks without editing or staging files
+  pre-push     push hook, or check HEAD by hand when no build input is uncommitted
+  fmt          rewrite formatting across the workspace without staging
+  one check:   fmt-check, lint, unit, test, test-windows, doc
+cargo xtask runs with --locked. If Cargo.lock does not match Cargo.toml, every subcommand fails first.";
 
 fn main() -> ExitCode {
-    match run() {
-        Ok(code) => code,
-        Err(error) => {
-            let _ = writeln!(io::stderr().lock(), "xtask: {error}");
-            ExitCode::FAILURE
+    // 어느 폴더에서 부르든 workspace 루트에서 돈다. git pathspec과 출력하는 경로가 그 기준이다.
+    // 실행할 때 cargo run이 주는 값을 읽는다. compile할 때의 값(env!)은 target dir을 함께 쓰는
+    // 다른 clone에서 그 binary를 다시 쓰면 처음 build한 clone을 가리킨다.
+    if let Some(dir) = env::var_os("CARGO_MANIFEST_DIR") {
+        let root = Path::new(&dir).parent().unwrap_or(Path::new("."));
+        if let Err(err) = env::set_current_dir(root) {
+            eprintln!("failed: could not change to the workspace root: {err}");
+            return ExitCode::FAILURE;
         }
+    }
+    let args: Vec<String> = env::args().skip(1).collect();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    if args.is_empty() {
+        print_stages();
+        return ExitCode::SUCCESS;
+    }
+    if args != ["setup"] {
+        setup::warn_if_hooks_off();
+    }
+    let outcome = match args.as_slice() {
+        ["setup"] => setup::setup(),
+        ["pre-commit"] => finish("pre-commit", hooks::pre_commit()),
+        // git은 원격 이름과 URL을 주고, 손으로 부를 때는 인자가 없다.
+        ["pre-push", hook_args @ ..] if matches!(hook_args.len(), 0 | 2) => {
+            finish("pre-push", hooks::pre_push(hook_args))
+        }
+        ["check"] => finish("check", checks::run_all(CHECK)),
+        ["check", "--windows-workspace"] => {
+            finish("check --windows-workspace", checks::run_all(CHECK_WINDOWS))
+        }
+        ["quick"] => finish("quick", checks::run_all(QUICK)),
+        [name] => checks::check(name),
+        _ => {
+            eprintln!("unexpected arguments\n{USAGE}");
+            Err(())
+        }
+    };
+    if outcome.is_ok() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+/// 여러 검사를 묶은 명령은 마지막 줄로 결과를 알린다. 지침이 이 줄을 정상 출력으로 적어 둔다.
+fn finish(label: &str, outcome: Outcome) -> Outcome {
+    if outcome.is_ok() {
+        eprintln!("xtask: {label} ok");
+    }
+    outcome
+}
+
+fn print_stages() {
+    println!("{USAGE}");
+    for (stage, list) in [
+        ("commit hook", PRE_COMMIT),
+        (
+            "commit hook (manifest changes only)",
+            PRE_COMMIT_IF_MANIFEST,
+        ),
+        ("push hook", PRE_PUSH),
+        ("check (CI, before reporting)", CHECK),
+        ("check --windows-workspace", CHECK_WINDOWS),
+        ("quick", QUICK),
+    ] {
+        let list = if list.is_empty() {
+            "(none)".to_owned()
+        } else {
+            list.join(" ")
+        };
+        println!("{stage}: {list}");
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{CHECK_STEPS, QUICK_STEPS};
+    use super::{CHECK, CHECK_WINDOWS, PRE_COMMIT, PRE_COMMIT_IF_MANIFEST, PRE_PUSH, QUICK};
+    use crate::checks;
 
-    fn names(steps: &[super::Step]) -> Vec<&'static str> {
-        steps.iter().map(|(name, _)| *name).collect()
+    #[test]
+    fn every_stage_names_a_known_check() {
+        for stage in [
+            PRE_COMMIT,
+            PRE_COMMIT_IF_MANIFEST,
+            PRE_PUSH,
+            CHECK,
+            CHECK_WINDOWS,
+            QUICK,
+        ] {
+            for name in stage {
+                assert!(checks::command_of(name).is_some(), "unknown check {name}");
+            }
+        }
     }
 
     #[test]
-    fn check_runs_fmt_then_clippy_then_all_tests() {
-        assert_eq!(names(CHECK_STEPS), ["fmt", "clippy", "test"]);
+    fn hooks_only_check_and_leave_full_tests_to_check() {
+        assert!(
+            !PRE_COMMIT.contains(&"fmt"),
+            "commit hook must not rewrite files"
+        );
+        assert!(!PRE_PUSH.contains(&"test"));
+        assert!(CHECK.contains(&"test"));
     }
 
     #[test]
-    fn quick_skips_integration_tests() {
-        assert_eq!(names(QUICK_STEPS), ["fmt", "clippy", "unit-test"]);
-        let (_, args) = QUICK_STEPS[2];
-        assert!(args.contains(&"--lib") && args.contains(&"--bins"));
+    fn unit_skips_integration_tests() {
+        let args = checks::command_of("unit").unwrap_or_default();
+        assert!(args.contains(&"--lib") && !args.contains(&"--bins"));
     }
 }

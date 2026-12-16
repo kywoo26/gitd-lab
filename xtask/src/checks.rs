@@ -1,0 +1,140 @@
+//! 검사 하나하나의 명령. hook, `check`, `quick`이 이 이름으로 부른다.
+
+use std::env;
+use std::ffi::OsString;
+use std::io::{self, Write as _};
+use std::process::Command;
+use std::time::Instant;
+
+use crate::setup;
+
+pub(crate) type Outcome = Result<(), ()>;
+
+/// 검사 이름과 명령. 첫 칸이 `cargo`이면 이 xtask를 부른 cargo로 실행한다.
+const CHECKS: &[(&str, &[&str])] = &[
+    ("fmt", &["cargo", "fmt", "--all"]),
+    ("fmt-check", &["cargo", "fmt", "--all", "--check"]),
+    (
+        "lint",
+        &[
+            "cargo",
+            "clippy",
+            "--workspace",
+            "--all-targets",
+            "--all-features",
+            "--keep-going",
+        ],
+    ),
+    // library의 단위 시험만 돈다. `tests/`의 통합 시험은 빠진다. `--bins`를 더하면 Cargo가
+    // bin만 있는 crate(gitc)의 `tests/` 전용 dev-dependency를 쓰지 않는 의존성으로 보고
+    // `build.warnings = "deny"` 때문에 실패한다. bin의 단위 시험은 xtask 것뿐이라 `test`에서 돈다.
+    // `-q`는 통과한 시험마다 찍는 줄을 줄이고, `--no-fail-fast`는 처음 실패한 시험 실행 파일에서
+    // 멈추지 않고 실패를 모두 보인다.
+    (
+        "unit",
+        &[
+            "cargo",
+            "test",
+            "--workspace",
+            "--lib",
+            "--no-fail-fast",
+            "-q",
+        ],
+    ),
+    (
+        "test",
+        &["cargo", "test", "--workspace", "--no-fail-fast", "-q"],
+    ),
+    (
+        "test-windows",
+        &[
+            "cargo",
+            "test",
+            "--workspace",
+            "--exclude",
+            "gitc",
+            "--exclude",
+            "gitd",
+            "--no-fail-fast",
+            "-q",
+        ],
+    ),
+    ("doc", &["cargo", "doc", "--workspace", "--no-deps"]),
+];
+
+/// 검사 이름의 명령. 없는 이름이면 None.
+pub(crate) fn command_of(name: &str) -> Option<&'static [&'static str]> {
+    CHECKS
+        .iter()
+        .find(|(known, _)| *known == name)
+        .map(|(_, cmd)| *cmd)
+}
+
+/// 검사 하나. 성공하면 한 줄, 실패하면 그 명령의 출력을 그대로 보인다.
+pub(crate) fn check(name: &str) -> Outcome {
+    let Some(cmd) = command_of(name) else {
+        eprintln!("unknown subcommand: {name}\n{}", crate::USAGE);
+        return Err(());
+    };
+    run(name, cmd).inspect_err(|()| {
+        if name == "fmt-check" {
+            eprintln!(
+                "To fix formatting differences, run cargo xtask fmt from the workspace root.\n\
+                 Check for other people's changes first. This can rewrite unstaged edits but does not stage files.\n\
+                 Review the diff, stage only what belongs in this commit and commit unrelated formatting separately."
+            );
+        }
+    })
+}
+
+/// 차례로 돌리고 처음 실패한 검사에서 멈춘다.
+pub(crate) fn run_all(names: &[&str]) -> Outcome {
+    names.iter().try_for_each(|name| check(name))
+}
+
+/// git이 hook을 실행할 때 넘기는, 저장소 위치를 정하는 변수.
+const HOOK_GIT_VARS: &[&str] = &["GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE"];
+
+fn run(name: &str, cmd: &[&str]) -> Outcome {
+    let Some((program, args)) = cmd.split_first() else {
+        return Err(());
+    };
+    // 고정한 도구가 없으면 "no such command" 대신 고정한 version의 설치 명령을 보인다.
+    if let Some(hint) = setup::missing_tool(cmd) {
+        eprintln!("failed {name}: {hint}");
+        return Err(());
+    }
+    let mut check = command(program);
+    check.args(args);
+    // git이 hook에 넘긴 변수는 검사에 물려주지 않는다. 시험이 띄운 git이 이 저장소의 index와 worktree를 쓰게 된다.
+    for var in HOOK_GIT_VARS {
+        check.env_remove(var);
+    }
+    let started = Instant::now();
+    match check.output() {
+        Ok(out) if out.status.success() => {
+            println!("ok {name} ({:.1}s)", started.elapsed().as_secs_f64());
+            Ok(())
+        }
+        Ok(out) => {
+            // 출력 실패는 무시한다. 검사 결과는 아래 줄과 exit code가 말한다.
+            let _ = io::stdout().write_all(&out.stdout);
+            let _ = io::stderr().write_all(&out.stderr);
+            eprintln!("failed {name}: {}", cmd.join(" "));
+            Err(())
+        }
+        Err(err) => {
+            eprintln!("failed {name}: could not run {program}: {err}");
+            Err(())
+        }
+    }
+}
+
+/// `cargo`는 이 xtask를 부른 cargo로 실행한다. 그래야 `rust-toolchain.toml`의 toolchain을 쓴다.
+pub(crate) fn command(program: &str) -> Command {
+    if program == "cargo" {
+        Command::new(env::var_os("CARGO").unwrap_or_else(|| OsString::from("cargo")))
+    } else {
+        Command::new(program)
+    }
+}
