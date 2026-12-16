@@ -25,6 +25,7 @@ const BUILD_PATHS: &[&str] = &[
     "rust-toolchain.toml",
     "rust-toolchain",
     "deny.toml",
+    "mise.toml",
     "bench/*.toml",
     "bench/node/calls-agent-loop.json",
     "crates/spawn-tax-agent/profiles/*",

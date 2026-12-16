@@ -9,7 +9,7 @@ use crate::git::git_lines;
 /// `setup`이 켜는 hook 폴더(git 저장소 루트 기준). worktree는 저장소의 git 설정을 함께 쓴다.
 const HOOKS_PATH: &str = ".githooks";
 /// 고정한 도구: (그 도구를 부르는 명령의 앞부분, 설치할 crate, 고정한 version).
-const TOOLS: &[(&[&str], &str, &str)] = &[];
+const TOOLS: &[(&[&str], &str, &str)] = &[(&["cargo", "deny"], "cargo-deny", "0.22.3")];
 /// 도구를 저장소 `mise.toml`의 `[tools]`로 고정했다. 설치 안내가 `mise install`이 된다.
 const MISE: bool = true;
 

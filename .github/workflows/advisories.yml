@@ -1,0 +1,29 @@
+name: advisories
+
+# RustSec 보안 공지는 코드가 그대로여도 새로 나온다. 의존성 파일을 바꾼 push와 PR에서는
+# 실패해도 run을 깨지 않고, 정기 실행에서는 실패를 그대로 드러내 알림이 가게 한다.
+on:
+  schedule:
+    - cron: "0 0 * * 1" # 매주 월요일
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [Cargo.lock, deny.toml]
+  pull_request:
+    paths: [Cargo.lock, deny.toml]
+
+permissions:
+  contents: read
+
+jobs:
+  advisories:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    continue-on-error: ${{ github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: cargo-deny@0.22.3
+      - run: cargo xtask advisories

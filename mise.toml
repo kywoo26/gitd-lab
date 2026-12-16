@@ -1,0 +1,4 @@
+# 이 저장소가 고정한 검사 도구. version만 적은 [tools]는 mise trust 없이 읽힌다.
+# 설치: mise install. Rust toolchain은 rust-toolchain.toml이 정한다.
+[tools]
+"aqua:EmbarkStudios/cargo-deny" = "0.22.3"

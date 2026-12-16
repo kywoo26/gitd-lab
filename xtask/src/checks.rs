@@ -60,6 +60,13 @@ const CHECKS: &[(&str, &[&str])] = &[
         ],
     ),
     ("doc", &["cargo", "doc", "--workspace", "--no-deps"]),
+    // 의존성의 license, 금지 목록, 출처. 설정은 `deny.toml`.
+    (
+        "deny",
+        &["cargo", "deny", "check", "licenses", "bans", "sources"],
+    ),
+    // RustSec 보안 공지. 공지 DB를 내려받으므로 network가 필요하다.
+    ("advisories", &["cargo", "deny", "check", "advisories"]),
 ];
 
 /// 검사 이름의 명령. 없는 이름이면 None.
