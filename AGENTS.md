@@ -50,10 +50,10 @@
 
 ## Verifying your work
 
-- 검사: `cargo xtask check` (fmt 검사, clippy, 진짜 git을 돌리는 통합 시험까지 전체 시험, 문서 build, 의존성 license·출처 검사. 정상이면 마지막 줄이 `xtask: check ok`, 실패하면 0이 아닌 값으로 끝난다). 커밋하지 않은 작업도 이것으로 검사하고, 의존성 설정(`Cargo.toml`, `Cargo.lock`, `deny.toml`)이나 `mise.toml`을 바꿨으면 `cargo xtask advisories`도 돌린다. CI는 ubuntu에서 이 검사를 돌리고, windows에서는 fmt 검사, clippy, 시험을 돌린다.
+- 검사: `cargo xtask check` (fmt 검사, clippy, 진짜 git을 돌리는 통합 시험까지 전체 시험, 문서 build, 의존성 license·금지 항목·출처 검사. 정상이면 마지막 줄이 `xtask: check ok`, 실패하면 0이 아닌 값으로 끝난다). 커밋하지 않은 작업도 이것으로 검사하고, 의존성 설정(`Cargo.toml`, `Cargo.lock`, `deny.toml`)이나 `mise.toml`을 바꿨으면 `cargo xtask advisories`도 돌린다. CI는 ubuntu에서 이 검사를 돌리고, windows에서는 fmt 검사, clippy, 시험을 돌린다.
 - 커밋한 작업은 commit hook과 push hook을 통과해야 끝난다. push 전에 손으로 확인하려면 `cargo xtask pre-push`를 돌린다. 커밋하지 않은 빌드 입력이 있으면 멈춘다.
 - hook을 건너뛰지 않는다(`--no-verify` 금지). hook이 이 저장소의 gate라, 건너뛰면 검사하지 않은 코드가 commit되고 push된다. 실패하면 출력에서 원인을 확인한다. 기존 문제로 단정해 넘기면 이번 변경의 오류를 놓칠 수 있다. advisories만은 코드가 그대로여도 새 보안 공지가 나오면 실패하므로, 그때는 그 공지를 사용자에게 알린다.
-- 검사를 통과시키려고 lint 설정(`Cargo.toml`의 lint 표, `.cargo/config.toml`, `clippy.toml`)을 낮추지 않는다. 그 설정은 저장소 전체에 걸려, 낮추면 다른 곳의 위반도 함께 통과한다. 예외는 그 자리에 `#[expect(<lint>, reason = "<이유>")]`로 둔다.
+- 검사를 통과시키려고 lint와 의존성 검사 설정(`Cargo.toml`의 lint 표, `.cargo/config.toml`, `clippy.toml`, `deny.toml`)을 낮추지 않는다. 그 설정은 저장소 전체에 걸려, 낮추면 다른 곳의 위반도 함께 통과한다. lint 예외는 그 자리에 `#[expect(<lint>, reason = "<이유>")]`로 두고, `deny.toml`의 예외(advisory 무시, 허용 목록 추가 등)는 먼저 사용자에게 묻는다.
 - Node 클라이언트나 재생 벤치를 바꿨으면: `node --test clients/node bench/node/replay.test.mjs` (정상이면 `ℹ fail 0`)
 - 저장소 파일을 바꿨으면 커밋하지 않았어도 완료 보고 전에 해당 검사를 모두 돌린다. 파일을 바꾸지 않은 조사에는 완료용 검사를 요구하지 않는다.
 - 검사한 commit, 명령별 성공·실패(`cargo xtask check`의 끝 출력)와 미실행 사유는 PR 본문에 적는다. 두 OS의 결과는 PR의 CI가 보인다. 필수 검사가 실패했거나 미실행이면 완료로 보고하지 않는다.
