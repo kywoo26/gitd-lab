@@ -3,6 +3,10 @@
 
 pub const MAGIC: u16 = 0x5354;
 pub const VERSION: u8 = 1;
+#[expect(
+    clippy::as_conversions,
+    reason = "u16 fits usize and From is not const"
+)]
 pub const MAX_PACKET: usize = 12 + 4 + 32 + 2 + u16::MAX as usize;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,6 +65,16 @@ pub enum Status {
     Error = 2,
 }
 
+impl Status {
+    #[expect(
+        clippy::as_conversions,
+        reason = "The wire byte is the repr(u8) discriminant"
+    )]
+    pub const fn byte(self) -> u8 {
+        self as u8
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(u8)]
 pub enum WriteScan {
@@ -68,6 +82,16 @@ pub enum WriteScan {
     OnClose = 0,
     OnNextOpen = 1,
     Off = 2,
+}
+
+impl WriteScan {
+    #[expect(
+        clippy::as_conversions,
+        reason = "The wire byte is the repr(u8) discriminant"
+    )]
+    pub const fn byte(self) -> u8 {
+        self as u8
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -245,11 +269,11 @@ pub const MAX_RESPONSE: usize = RESPONSE_LEN + 17;
 pub fn encode_response(response: Response, dst: &mut [u8]) -> Result<usize, WireError> {
     let mut dst = Writer { dst, len: 0 };
     dst.put(&response.seq.to_le_bytes())?;
-    dst.put(&[response.status as u8, u8::from(response.hit)])?;
+    dst.put(&[response.status.byte(), u8::from(response.hit)])?;
     dst.put(&response.queue_wait_us.to_le_bytes())?;
     dst.put(&response.service_us.to_le_bytes())?;
     if let Some(config) = response.proc_config {
-        dst.put(&[config.write_scan as u8])?;
+        dst.put(&[config.write_scan.byte()])?;
         dst.put(&config.stat_us.to_le_bytes())?;
         dst.put(&config.rename_us.to_le_bytes())?;
     }

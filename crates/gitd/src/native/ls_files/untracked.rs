@@ -51,7 +51,7 @@ pub(super) fn check(data: &[u8]) -> Option<()> {
     let stats = valid.ones(directories)?;
     let ids = hashed.ones(directories)?;
     let used = stats
-        .checked_mul(STAT as u64)?
+        .checked_mul(u64::try_from(STAT).ok()?)?
         .checked_add(ids.checked_mul(20)?)?;
     let after = skipped + hashed.len;
     (u64::try_from(rest.len() - after).ok()? == used).then_some(())

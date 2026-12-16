@@ -17,6 +17,10 @@ const DETACHED_PROCESS: u32 = 0x0000_0008;
 
 pub(crate) fn command() -> Command {
     // Same executable lookup as gitc's fallback.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "The daemon only launches git here"
+    )]
     let mut command = Command::new("git");
     #[cfg(windows)]
     {
@@ -89,7 +93,7 @@ fn version_output(child: &mut Child) -> Option<Vec<u8>> {
         .recv_timeout(deadline.saturating_duration_since(Instant::now()))
         .ok()?
         .ok()?;
-    if bytes.len() as u64 > MAX_VERSION_OUTPUT {
+    if u64::try_from(bytes.len()).ok()? > MAX_VERSION_OUTPUT {
         return None;
     }
     loop {

@@ -27,6 +27,16 @@ todo = "deny"
 print_stdout = "deny"
 print_stderr = "deny"
 allow_attributes_without_reason = "deny"
+allow_attributes = "deny"
+disallowed_methods = "deny"
+string_slice = "deny"
+as_conversions = "deny"
+
+# Tests run the daemon over generated corpora and blobs of up to 16 MiB;
+# unoptimized gix, zlib-rs and sha1 made that the larger part of their time.
+# The workspace's own crates stay unoptimized.
+[profile.dev.package."*"]
+opt-level = 2
 
 [profile.release]
 lto = "thin"

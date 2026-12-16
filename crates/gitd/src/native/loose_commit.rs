@@ -10,11 +10,8 @@ use gix::{ObjectId, Repository};
 /// entries, including symlinks, are left to Git.
 pub(super) fn open(repo: &Repository, id: ObjectId) -> std::io::Result<Option<File>> {
     let hex = id.to_hex().to_string();
-    let path = repo
-        .common_dir()
-        .join("objects")
-        .join(&hex[..2])
-        .join(&hex[2..]);
+    let (dir, name) = hex.split_at_checked(2).ok_or(ErrorKind::InvalidData)?;
+    let path = repo.common_dir().join("objects").join(dir).join(name);
     match path.symlink_metadata() {
         Ok(meta) if meta.is_file() => File::open(path).map(Some),
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),

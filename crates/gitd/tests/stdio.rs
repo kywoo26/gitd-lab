@@ -1,5 +1,9 @@
 //! Integration tests for `gitd --stdio` helper mode.
 
+#![expect(
+    clippy::disallowed_methods,
+    reason = "Integration tests launch gitd and git for comparison"
+)]
 #![expect(clippy::unwrap_used, reason = "test helpers fail by panicking")]
 
 use std::io::{BufRead, BufReader, Read as _, Write as _};

@@ -1,4 +1,8 @@
 //! Cross object selectors, path kinds and command modes against Git.
+#![expect(
+    clippy::as_conversions,
+    reason = "Seeded generators use low bits for fixture indices"
+)]
 #![expect(clippy::unwrap_used, reason = "fixture setup must succeed")]
 
 mod common;

@@ -51,19 +51,18 @@ pub(super) fn parse(args: &[String]) -> Option<ForEachRef> {
     let (mut atoms, mut patterns) = (None, Vec::new());
     let mut args = args.iter();
     while let Some(arg) = args.next() {
-        match arg.as_str() {
-            "--format" => atoms
-                .replace(format(args.next()?)?)
-                .is_none()
-                .then_some(())?,
-            arg if arg.starts_with("--format=") => {
-                atoms.replace(format(&arg[9..])?).is_none().then_some(())?;
-            }
-            arg if arg.is_empty() || arg.starts_with('-') || arg.matches('*').count() > 8 => {
+        let value = if arg == "--format" {
+            args.next()?.as_str()
+        } else if let Some(value) = arg.strip_prefix("--format=") {
+            value
+        } else {
+            if arg.is_empty() || arg.starts_with('-') || arg.matches('*').count() > 8 {
                 return None;
             }
-            _ => patterns.push(arg.clone()),
-        }
+            patterns.push(arg.clone());
+            continue;
+        };
+        atoms.replace(format(value)?).is_none().then_some(())?;
     }
     Some(ForEachRef {
         atoms: atoms?,
@@ -74,7 +73,7 @@ pub(super) fn parse(args: &[String]) -> Option<ForEachRef> {
 fn format(mut input: &str) -> Option<Vec<Atom>> {
     let mut atoms = Vec::new();
     while !input.is_empty() {
-        let (spelling, atom) = [
+        let (rest, atom) = [
             ("%(refname)", RefName),
             ("%(refname:short)", Atom::RefShort),
             ("%(symref)", Atom::SymRef),
@@ -89,9 +88,9 @@ fn format(mut input: &str) -> Option<Vec<Atom>> {
             ("%(upstream:remoteref)", RemoteRef),
         ]
         .into_iter()
-        .find(|(spelling, _)| input.starts_with(spelling))?;
+        .find_map(|(spelling, atom)| input.strip_prefix(spelling).map(|rest| (rest, atom)))?;
         atoms.push(atom);
-        input = &input[spelling.len()..];
+        input = rest;
     }
     Some(atoms)
 }

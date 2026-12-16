@@ -88,7 +88,7 @@ impl Log {
             seq: response.seq,
             path: obs.path.as_ref().map(|path| path.to_string_lossy()),
             id: obs.id.map(|id| (id.dev, id.ino, id.size, id.mtime_ns)),
-            status: response.status as u8,
+            status: response.status.byte(),
             hit: response.hit,
             queue_wait_us: response.queue_wait_us,
             service_us: response.service_us,
@@ -106,7 +106,11 @@ impl Log {
         };
         let hits: u64 = self.kinds.values().map(|counts| counts.hits).sum();
         let misses: u64 = self.kinds.values().map(|counts| counts.misses).sum();
-        #[expect(clippy::cast_precision_loss, reason = "summary rates are approximate")]
+        #[expect(
+            clippy::as_conversions,
+            clippy::cast_precision_loss,
+            reason = "summary rates are approximate"
+        )]
         let (hit_rate, utilization) = (
             hits as f64 / (hits + misses).max(1) as f64,
             (self.service_us as f64

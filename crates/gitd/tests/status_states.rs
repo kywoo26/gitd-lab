@@ -11,6 +11,14 @@
 //! must not have run the filter a step may have configured. A case that
 //! differs is reported with its seed and steps.
 
+#![expect(
+    clippy::as_conversions,
+    reason = "Worker counts and fixture indices fit in usize and u64"
+)]
+#![expect(
+    clippy::disallowed_methods,
+    reason = "Compare gitd with git and build Unix fixtures with mkfifo"
+)]
 #![expect(clippy::unwrap_used, reason = "test helpers fail by panicking")]
 
 #[path = "status_states/corpus.rs"]

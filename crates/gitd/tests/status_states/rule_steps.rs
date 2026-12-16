@@ -181,7 +181,7 @@ pub(crate) fn loud_attributes(lab: &mut Lab, rng: &mut Rng) -> String {
     let mut content = fs::read(lab.path(file)).unwrap_or_default();
     content.extend_from_slice(format!("{line}\n").as_bytes());
     lab.write(file, &content);
-    format!("{file}:{}", &line[..line.len().min(40)])
+    format!("{file}:{line:.40}")
 }
 
 /// What `.gitmodules` may say about the path the `gitlink` step uses.

@@ -307,7 +307,7 @@ fn rejects_recursion_environment_even_with_empty_values() {
     for var in ["LD_PRELOAD", "LD_AUDIT"] {
         let result = command().env(var, "").output().unwrap();
         assert!(!result.status.success());
-        assert_eq!(result.stdout, [] as [u8; 0]);
+        assert_eq!(result.stdout, b"");
         assert!(String::from_utf8_lossy(&result.stderr).contains(var));
     }
 }

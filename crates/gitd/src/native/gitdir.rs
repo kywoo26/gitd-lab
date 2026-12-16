@@ -131,7 +131,7 @@ pub(super) fn read_regular(path: &Path, max: u64) -> Option<String> {
         .take(max + 1)
         .read_to_string(&mut data)
         .ok()?;
-    (len as u64 == metadata.len()).then_some(data)
+    (u64::try_from(len).ok()? == metadata.len()).then_some(data)
 }
 
 pub(super) fn trim_eol(text: &str) -> &str {

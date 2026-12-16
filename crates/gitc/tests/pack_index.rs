@@ -1,5 +1,6 @@
 //! Parity for Git's pack-index loading, through the client and daemon.
 
+#![expect(clippy::string_slice, reason = "Fixture object IDs are ASCII hex")]
 #![expect(clippy::unwrap_used, reason = "test helpers fail by panicking")]
 
 mod common;

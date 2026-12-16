@@ -25,22 +25,23 @@ pub(super) struct Layout<'a> {
 
 /// The branch lines of `-b`, for a HEAD at `head`.
 pub(super) fn header(head: gix::ObjectId, branch: &Branch, layout: Layout<'_>, out: &mut Vec<u8>) {
-    let end = if layout.nul { '\0' } else { '\n' };
+    let end = if layout.nul { b'\0' } else { b'\n' };
+    let separator = char::from(end);
     // Writing to a `Vec` does not fail.
-    let _ = write!(out, "# branch.oid {head}{end}# branch.head ");
+    let _ = write!(out, "# branch.oid {head}{separator}# branch.head ");
     match &branch.name {
         Some(name) => out.extend_from_slice(name),
         None => out.extend_from_slice(b"(detached)"),
     }
-    out.push(end as u8);
+    out.push(end);
     let Some(upstream) = &branch.upstream else {
         return;
     };
     out.extend_from_slice(b"# branch.upstream ");
     out.extend_from_slice(&upstream.name);
-    out.push(end as u8);
+    out.push(end);
     if let Some((ahead, behind)) = upstream.ahead_behind {
-        let _ = write!(out, "# branch.ab +{ahead} -{behind}{end}");
+        let _ = write!(out, "# branch.ab +{ahead} -{behind}{separator}");
     }
 }
 
@@ -50,8 +51,8 @@ pub(super) fn body(changes: &Changes, layout: Layout<'_>, out: &mut Vec<u8>) {
         let _ = write!(
             out,
             "1 {}{} {} {:06o} {:06o} {:06o} {} {} ",
-            staged(entry) as char,
-            unstaged(entry) as char,
+            char::from(staged(entry)),
+            char::from(unstaged(entry)),
             submodule(entry).as_bstr(),
             mode(entry.head),
             mode(entry.index),

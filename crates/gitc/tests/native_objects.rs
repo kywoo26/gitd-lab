@@ -8,6 +8,7 @@
 //! bytes are git's, with nothing on stderr and exit code 0; where it does
 //! not, it hands the call back before it writes a byte.
 
+#![expect(clippy::string_slice, reason = "Fixture object IDs are ASCII hex")]
 #![expect(clippy::unwrap_used, reason = "test helpers fail by panicking")]
 
 mod common;

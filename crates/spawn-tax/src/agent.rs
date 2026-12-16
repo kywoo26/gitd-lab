@@ -8,6 +8,7 @@ pub(crate) fn pack_conn(pid: i32, fd: i32) -> *mut c_void {
     let fd_bits = u64::from(fd.cast_unsigned().wrapping_add(1));
     let packed = (pid_bits << 32) | fd_bits;
     #[expect(
+        clippy::as_conversions,
         clippy::cast_possible_truncation,
         reason = "assert!(usize::BITS >= 64) above guarantees packed fits without truncation"
     )]
@@ -18,18 +19,15 @@ pub(crate) fn unpack_conn(ptr: *mut c_void) -> Option<(i32, i32)> {
     if ptr.is_null() {
         return None;
     }
-    let packed = packed_pid_fd(ptr);
+    let packed = u64::try_from(ptr.addr()).ok()?;
     let pid = u32::try_from(packed >> 32).unwrap_or(0).cast_signed();
     #[expect(
+        clippy::as_conversions,
         clippy::cast_possible_truncation,
         reason = "lower 32 bits intentionally hold packed fd+1"
     )]
     let fd = (packed as u32).wrapping_sub(1).cast_signed();
     (fd >= 0).then_some((pid, fd))
-}
-
-fn packed_pid_fd(ptr: *mut c_void) -> u64 {
-    ptr.addr() as u64
 }
 
 pub(crate) fn build_sockaddr_path(
@@ -180,6 +178,7 @@ mod imp {
         // SAFETY: SOCKET_ADDR is only written here before SOCKET_ADDR_LEN is published.
         let addr = unsafe { &mut *SOCKET_ADDR.0.get() };
         #[expect(
+            clippy::as_conversions,
             clippy::cast_possible_truncation,
             reason = "AF_UNIX always fits in sa_family_t (u16)"
         )]
@@ -245,9 +244,8 @@ mod imp {
         }
         // SOCKET_ADDR_LEN > 0 was published with Release after SOCKET_ADDR initialization.
         let addr_ptr = SOCKET_ADDR.0.get().cast::<libc::sockaddr>();
-        let socklen = addr_len as libc::socklen_t;
         loop {
-            let rc = sys::raw_connect(fd, addr_ptr, socklen);
+            let rc = sys::raw_connect(fd, addr_ptr, addr_len);
             if rc == 0 {
                 break;
             }
