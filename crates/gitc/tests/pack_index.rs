@@ -47,6 +47,7 @@ fn all_forms(h: &Harness, objects: Expect) {
         };
         h.assert(args, route);
     }
+    h.assert(BODY_LOG, objects);
     h.assert(GRAPH_LOG, Native);
 }
 
