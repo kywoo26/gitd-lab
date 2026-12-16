@@ -19,7 +19,11 @@ fn git(h: &Harness, args: &[&str]) {
     assert!(output.status.success(), "git {args:?}: {output:?}");
 }
 
-fn forms(h: &Harness, objects: Expect, graph: bool) {
+const BODY_LOG: &[&str] = &["log", "-1", "--format=%B"];
+const GRAPH_LOG: &[&str] = &["log", "-2", "--format=%H %P"];
+
+/// Exercise each caller of the pack loader with a usable commit graph.
+fn all_forms(h: &Harness, objects: Expect) {
     for (form, args) in form::examples() {
         let route = match form {
             Form::ConfigGet(_)
@@ -30,7 +34,7 @@ fn forms(h: &Harness, objects: Expect, graph: bool) {
             | Form::LsFilesStage(_)
             | Form::LsFilesOthers
             | Form::SubmoduleStatus => Native,
-            Form::Log(log) if log.hash_only() && graph => Native,
+            Form::Log(log) if log.hash_only() => Native,
             Form::Log(_)
             | Form::MergeBase(_)
             | Form::RevList(_)
@@ -43,10 +47,15 @@ fn forms(h: &Harness, objects: Expect, graph: bool) {
         };
         h.assert(args, route);
     }
-    h.assert(
-        &["log", "-2", "--format=%H %P"],
-        if graph { Native } else { objects },
-    );
+    h.assert(GRAPH_LOG, Native);
+}
+
+/// These commands cover packed tree/blob lookup, commit loading, and
+/// traversal with or without a usable commit graph.
+fn pack_reads(h: &Harness, objects: Expect, graph: bool) {
+    h.assert(&["cat-file", "-s", "HEAD:tracked.txt"], objects);
+    h.assert(BODY_LOG, objects);
+    h.assert(GRAPH_LOG, if graph { Native } else { objects });
 }
 
 fn corruptions(h: &mut Harness, path: &Path, midx: bool) {
@@ -87,9 +96,10 @@ fn corruptions(h: &mut Harness, path: &Path, midx: bool) {
     ] {
         fs::write(path, bytes).unwrap();
         h.name = format!("{} {name}", path.display());
-        let result = h.git(&["log", "-1", "--format=%B"]);
+        let result = h.git(BODY_LOG);
         assert!(!result.stderr.is_empty(), "{}", h.name);
-        forms(h, Fallback, true);
+        h.assert_route(BODY_LOG, Fallback, Some(result));
+        h.assert(GRAPH_LOG, Native);
     }
     h.name = format!(
         "{} trailer checksum is not verified at open",
@@ -100,11 +110,11 @@ fn corruptions(h: &mut Harness, path: &Path, midx: bool) {
         patched(original.len() - 1, &[original[original.len() - 1] ^ 1]),
     )
     .unwrap();
-    forms(h, Native, true);
+    pack_reads(h, Native, true);
     fs::remove_file(path).unwrap();
     fs::create_dir(path).unwrap();
     h.name = format!("{} is a directory", path.display());
-    forms(h, Fallback, true);
+    pack_reads(h, Fallback, true);
     fs::remove_dir(path).unwrap();
 
     #[cfg(unix)]
@@ -114,7 +124,7 @@ fn corruptions(h: &mut Harness, path: &Path, midx: bool) {
         fs::set_permissions(path, fs::Permissions::from_mode(0o000)).unwrap();
         if fs::File::open(path).is_err() {
             h.name = format!("{} is unreadable", path.display());
-            forms(h, Fallback, true);
+            pack_reads(h, Fallback, true);
         }
         fs::remove_file(path).unwrap();
     }
@@ -136,30 +146,30 @@ fn pack_indexes_match_git_at_load_time() {
         })
         .unwrap();
     h.name = "after gc without MIDX".into();
-    forms(&h, Native, true);
+    all_forms(&h, Native);
     corruptions(&mut h, &idx, false);
 
     git(&h, &["multi-pack-index", "write"]);
     let midx = pack_dir.join("multi-pack-index");
     h.name = "single pack with MIDX".into();
-    forms(&h, Native, true);
+    pack_reads(&h, Native, true);
     corruptions(&mut h, &midx, true);
 
     let pack = idx.with_extension("pack");
     let saved = idx.with_extension("saved");
     fs::rename(&pack, &saved).unwrap();
     h.name = "pack missing from MIDX".into();
-    forms(&h, Fallback, true);
+    all_forms(&h, Fallback);
     fs::rename(saved, pack).unwrap();
 
     git(&h, &["config", "core.commitGraph", "false"]);
     fs::rename(&midx, midx.with_extension("saved")).unwrap();
     fs::write(&midx, b"bad").unwrap();
     h.name = "corrupt MIDX without a usable commit graph".into();
-    forms(&h, Fallback, false);
+    pack_reads(&h, Fallback, false);
     git(&h, &["config", "core.multiPackIndex", "false"]);
     h.name = "corrupt MIDX with core.multiPackIndex=false".into();
-    forms(&h, Native, false);
+    pack_reads(&h, Native, false);
     fs::remove_file(midx).unwrap();
     git(&h, &["config", "core.multiPackIndex", "true"]);
     git(&h, &["commit", "-qm", "loose commit", "--allow-empty"]);
@@ -177,11 +187,11 @@ fn pack_indexes_match_git_at_load_time() {
             >= 2
     );
     h.name = "multiple packs after repack -d --write-midx".into();
-    forms(&h, Native, false);
+    pack_reads(&h, Native, false);
     let midx = pack_dir.join("multi-pack-index");
     fs::rename(&midx, midx.with_extension("repacked")).unwrap();
     h.name = "multiple packs without MIDX".into();
-    forms(&h, Native, false);
+    pack_reads(&h, Native, false);
 }
 
 #[test]

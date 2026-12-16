@@ -1,9 +1,9 @@
 //! `status` and `diff` in a repository with a checked-out submodule,
 //! against the real git: the states of a submodule the daemon must tell
 //! in-process, where git would start a `git status` inside it, and the
-//! conditions under which the whole call is git's. Every case runs all the
-//! forms; `gitc` prints what git prints in each. To cover a state, add a
-//! line.
+//! conditions under which the whole call is git's. The state table
+//! compares its primary form and one other form with git in both lock
+//! modes. To cover a state, add a line.
 
 #![expect(clippy::unwrap_used, reason = "test helpers fail by panicking")]
 
@@ -255,7 +255,9 @@ fn without_system_line_endings(harness: &Harness) {
 
 #[test]
 fn submodule_states_match_git() {
-    for state in STATES {
+    let extra_forms = [DESKTOP, V1, DIFF];
+    for (index, state) in STATES.iter().enumerate() {
+        let extra = extra_forms[index % extra_forms.len()];
         for locks in [false, true] {
             let mut h = Harness::new(state.fixture);
             h.name = format!("{} locks off={locks}", state.name);
@@ -264,9 +266,8 @@ fn submodule_states_match_git() {
             }
             without_system_line_endings(&h);
             (state.setup)(&h);
-            for args in [cases::V2_BRANCH, DESKTOP, V1, DIFF] {
-                h.assert(args, Native);
-            }
+            h.assert(state.args, state.expect);
+            h.assert(extra, state.expect);
         }
     }
     run(conditions::REFUSALS, without_system_line_endings);

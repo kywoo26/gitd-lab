@@ -8,7 +8,8 @@
 
 - 검사는 `cargo xtask <subcommand>`로 돌린다. hook과 같은 명령을 쓰므로 검사 기준이 일치한다. 인자 없이 `cargo xtask`를 실행하면 단계별 검사와 subcommand가 나온다. 새 clone에서는 `cargo xtask setup`으로 hook을 한 번 켠다(worktree는 같은 설정을 쓴다).
 - 편집 중 검사: `cargo xtask quick` (fmt 검사, clippy, library 단위 시험. 수 초 안에 `xtask: quick ok`로 끝난다). compile 확인도 이것으로 한다. hook과 같은 build cache를 쓰기 때문이다. 완료 검사는 Verifying your work에 있다.
-- 시험 하나만: `cargo test -p <crate> <시험_이름>`. 작업 중에는 고치거나 새로 쓴 시험만 이렇게 돌리고, 전체 시험은 작업을 마칠 때 돌린다. 전체 시험은 진짜 git을 돌려 3분 넘게 걸린다.
+- 시험 하나만: `cargo test -p <crate> <시험_이름>`. 작업 중에는 고치거나 새로 쓴 시험만 이렇게 돌리고, 전체 시험은 작업을 마칠 때 돌린다.
+- `config_values`는 기본 실행에서 키와 값마다 form 하나를 순번으로 대조한다. 전체 조합은 별도 Ubuntu CI job이나 `GITD_CONFIG_VALUES_FULL=1 cargo test --locked -p gitd --test config_values`로 돌린다.
 - 측정이 아니면 `--release`로 build하거나 시험하지 않는다. release build는 따로 처음부터 compile해 오래 걸리고 hook과 같은 build cache를 쓰지 않는다.
 - 서식: hook은 서식을 검사만 한다. 고칠 때는 사용자 변경과 stage 상태를 먼저 보고 `cargo xtask fmt`를 돌린 뒤, diff를 읽어 이번 변경에 필요한 부분만 stage한다. stage하지 않은 편집까지 고칠 수 있기 때문이다. 무관한 기존 서식 수정은 별도 커밋으로 둔다.
 
