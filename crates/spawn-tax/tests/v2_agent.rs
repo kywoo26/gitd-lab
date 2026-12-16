@@ -824,7 +824,7 @@ fn t12_parallel_threads_overlap_in_agent() {
         let _ = writeln!(
             io::stdout().lock(),
             "RESULT {}",
-            start.elapsed().as_millis()
+            start.elapsed().as_micros()
         );
         return;
     }
@@ -846,11 +846,10 @@ fn t12_parallel_threads_overlap_in_agent() {
         agent.sock(),
         &[("SPAWN_TAX_T12_DIR", work.path())],
     );
-    let wall_ms: u128 = parse_result_line(&out.stdout)
+    let wall_us: u64 = parse_result_line(&out.stdout)
         .trim()
         .parse()
-        .expect("wall_ms");
-    assert!(wall_ms < 350, "expected parallel < 350ms, got {wall_ms}ms");
+        .expect("wall_us");
 
     let log = agent.finish();
     let opens: Vec<&Value> = log
@@ -887,6 +886,14 @@ fn t12_parallel_threads_overlap_in_agent() {
     assert!(
         max_overlap >= 3,
         "expected >= 3 concurrent OPEN intervals, got {max_overlap} in {intervals:?}"
+    );
+    // Every service interval lies inside the child's window, so served one
+    // after another they would take at least their sum. Load stretches the
+    // window and the services alike, unlike a fixed bound.
+    let serial_us: u64 = intervals.iter().map(|&(s, e)| e - s).sum();
+    assert!(
+        wall_us < serial_us,
+        "expected the opens to overlap: child took {wall_us}us, services sum to {serial_us}us"
     );
 }
 
