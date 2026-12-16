@@ -94,8 +94,7 @@ jobs:
       - run: cargo build --locked -p gitd
       - name: Audit gitd request-time children (event 4688)
         run: ./bench/windows/request-children.ps1
-      - *install_nextest
-      - run: cargo nextest run --locked -p gitc --status-level fail --final-status-level fail --show-progress none
+      - run: cargo test --locked -p gitc
 
   windows_gitd:
     name: Windows / gitd
