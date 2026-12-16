@@ -10,11 +10,18 @@ use crate::git::git_lines;
 const HOOKS_PATH: &str = ".githooks";
 /// 고정한 도구: (그 도구를 부르는 명령의 앞부분, 설치 이름, 고정한 version).
 /// `MISE`면 설치 이름은 `mise.toml`의 도구 이름이고, 아니면 crate 이름이다.
-const TOOLS: &[(&[&str], &str, &str)] = &[(
-    &["cargo", "deny"],
-    "aqua:EmbarkStudios/cargo-deny",
-    "0.22.3",
-)];
+const TOOLS: &[(&[&str], &str, &str)] = &[
+    (
+        &["cargo", "deny"],
+        "aqua:EmbarkStudios/cargo-deny",
+        "0.22.3",
+    ),
+    (
+        &["cargo", "nextest"],
+        "aqua:nextest-rs/nextest/cargo-nextest",
+        "0.9.154",
+    ),
+];
 /// 도구를 저장소 `mise.toml`의 `[tools]`로 고정했다. 설치 안내가 그 도구만 설치하는 `mise install`이 된다.
 const MISE: bool = true;
 

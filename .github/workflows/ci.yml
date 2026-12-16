@@ -31,6 +31,10 @@ jobs:
         if: runner.os == 'Linux'
         with:
           tool: cargo-deny@0.22.3
+      - &install_nextest
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: cargo-nextest@0.9.154
       - run: cargo xtask check
         if: runner.os == 'Linux'
       - run: cargo xtask check --windows-workspace
@@ -90,7 +94,8 @@ jobs:
       - run: cargo build --locked -p gitd
       - name: Audit gitd request-time children (event 4688)
         run: ./bench/windows/request-children.ps1
-      - run: cargo test --locked -p gitc
+      - *install_nextest
+      - run: cargo nextest run --locked -p gitc --status-level fail --final-status-level fail --show-progress none
 
   windows_gitd:
     name: Windows / gitd
@@ -100,7 +105,9 @@ jobs:
       - *checkout
       - *install_rust
       - *restore_rust_cache
-      - run: cargo test --locked -p gitd
+      - *install_nextest
+      - run: cargo nextest run --locked -p gitd --status-level fail --final-status-level fail --show-progress none
+      - run: cargo test --locked --doc -p gitd
 
   windows_check:
     name: check (windows-latest)

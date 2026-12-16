@@ -22,7 +22,7 @@ use checks::Outcome;
 const PRE_COMMIT: &[&str] = &["fmt-check", "lint"];
 /// commit에 의존성 설정(`hooks::MANIFEST_PATHS`)이 있을 때만 commit hook이 더 돌리는 검사.
 const PRE_COMMIT_IF_MANIFEST: &[&str] = &["advisories"];
-/// push hook이 돌리는 검사. 전체 시험은 3분이 넘고 부하에 흔들리는 시험이 있어 `check`에만 둔다.
+/// push hook이 돌리는 검사. 전체 시험은 `check`에서 돈다.
 const PRE_PUSH: &[&str] = &["unit", "doc", "deny"];
 /// 작업을 마칠 때와 CI가 돌리는 검사. 커밋하지 않은 작업도 이것으로 검사한다. advisories는
 /// 코드가 그대로여도 새 공지로 실패하므로 CI의 따로 둔 workflow가 돌린다.
@@ -42,7 +42,9 @@ usage: cargo xtask <subcommand>
   pre-commit   commit hook: run checks without editing or staging files
   pre-push     push hook, or check HEAD by hand when no build input is uncommitted
   fmt          rewrite formatting across the workspace without staging
-  one check:   fmt-check, lint, unit, test, test-windows, doc, deny, advisories
+  test         workspace tests with nextest, then doctests with cargo
+  test-windows same as test, excluding gitc and gitd
+  one check:   fmt-check, lint, unit, doc, deny, advisories
 cargo xtask runs with --locked. If Cargo.lock does not match Cargo.toml, every subcommand fails first.";
 
 fn main() -> ExitCode {
@@ -136,7 +138,7 @@ mod tests {
             QUICK,
         ] {
             for name in stage {
-                assert!(checks::command_of(name).is_some(), "unknown check {name}");
+                assert!(checks::commands_of(name).is_some(), "unknown check {name}");
             }
         }
     }
@@ -149,11 +151,40 @@ mod tests {
         );
         assert!(!PRE_PUSH.contains(&"test"));
         assert!(CHECK.contains(&"test"));
+        assert!(CHECK_WINDOWS.contains(&"test-windows"));
+
+        for (name, excluded) in [
+            ("test", &[][..]),
+            (
+                "test-windows",
+                &["--exclude", "gitc", "--exclude", "gitd"][..],
+            ),
+        ] {
+            let Some([nextest, doctests]) = checks::commands_of(name) else {
+                unreachable!("{name} must run two commands");
+            };
+            assert!(nextest.starts_with(&["cargo", "nextest", "run", "--workspace"]));
+            assert_eq!(
+                nextest
+                    .iter()
+                    .skip_while(|arg| **arg != "--exclude")
+                    .copied()
+                    .collect::<Vec<_>>(),
+                excluded
+            );
+            assert_eq!(
+                doctests.strip_prefix(&["cargo", "test", "--doc", "--workspace"]),
+                Some(excluded)
+            );
+        }
     }
 
     #[test]
     fn unit_skips_integration_tests() {
-        let args = checks::command_of("unit").unwrap_or_default();
+        let args = checks::commands_of("unit")
+            .and_then(|commands| commands.first())
+            .copied()
+            .unwrap_or_default();
         assert!(args.contains(&"--lib") && !args.contains(&"--bins"));
     }
 }

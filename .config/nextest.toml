@@ -1,0 +1,5 @@
+nextest-version = "0.9.154"
+
+[profile.default]
+# The full config_values matrix has taken about 5 minutes on CI.
+slow-timeout = { period = "2m", terminate-after = 5 }
