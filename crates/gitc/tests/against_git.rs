@@ -114,14 +114,18 @@ fn gitc_receives_the_signal_exit_code_of_daemon_git() {
     use gitd_proto::frame::Route;
     use gitd_proto::request::Request;
 
+    const SIGKILL: i32 = 9;
+    const EXIT_CODE: i32 = 128 + SIGKILL;
+
     let harness = Harness::new("signalled");
+    // SIGKILL makes the exit independent of Git's shell-alias cleanup handler.
     let args = [
         "-c",
-        "alias.terminate=!printf stdout; printf stderr >&2; kill -TERM \"$PPID\"",
+        "alias.terminate=!printf stdout; printf stderr >&2; kill -KILL \"$PPID\"",
         "terminate",
     ];
     let git = harness.repo.git(&args).unwrap();
-    assert_eq!(git.status.signal(), Some(15), "{git:?}");
+    assert_eq!(git.status.signal(), Some(SIGKILL), "{git:?}");
     assert_eq!(git.status.code(), None, "{git:?}");
     assert_eq!(git.stdout, b"stdout");
     assert_eq!(git.stderr, b"stderr");
@@ -136,7 +140,7 @@ fn gitc_receives_the_signal_exit_code_of_daemon_git() {
     assert_eq!(local.stderr, git.stderr);
 
     let gitc = harness.gitc(&args).output().unwrap();
-    assert_eq!(gitc.status.code(), Some(143), "{gitc:?}");
+    assert_eq!(gitc.status.code(), Some(EXIT_CODE), "{gitc:?}");
     assert_eq!(gitc.status.signal(), None, "{gitc:?}");
     assert_eq!(gitc.stdout, git.stdout);
     assert_eq!(gitc.stderr, git.stderr);
@@ -162,7 +166,7 @@ fn gitc_receives_the_signal_exit_code_of_daemon_git() {
     assert_eq!(
         outcome,
         Outcome::Exit {
-            code: 143,
+            code: EXIT_CODE,
             route: Route::Git
         }
     );
