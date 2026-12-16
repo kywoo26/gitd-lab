@@ -92,6 +92,9 @@ pub(crate) fn run_all(names: &[&str]) -> Outcome {
     names.iter().try_for_each(|name| check(name))
 }
 
+/// git이 hook을 실행할 때 넘기는, 저장소 위치를 정하는 변수.
+const HOOK_GIT_VARS: &[&str] = &["GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE"];
+
 fn run(name: &str, cmd: &[&str]) -> Outcome {
     let Some((program, args)) = cmd.split_first() else {
         return Err(());
@@ -101,8 +104,14 @@ fn run(name: &str, cmd: &[&str]) -> Outcome {
         eprintln!("failed {name}: {hint}");
         return Err(());
     }
+    let mut check = command(program);
+    check.args(args);
+    // git이 hook에 넘긴 변수는 검사에 물려주지 않는다. 시험이 띄운 git이 이 저장소의 index와 worktree를 쓰게 된다.
+    for var in HOOK_GIT_VARS {
+        check.env_remove(var);
+    }
     let started = Instant::now();
-    match command(program).args(args).output() {
+    match check.output() {
         Ok(out) if out.status.success() => {
             println!("ok {name} ({:.1}s)", started.elapsed().as_secs_f64());
             Ok(())
