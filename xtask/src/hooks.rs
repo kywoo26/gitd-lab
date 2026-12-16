@@ -25,12 +25,14 @@ const BUILD_PATHS: &[&str] = &[
     "rust-toolchain.toml",
     "rust-toolchain",
     "deny.toml",
+    "mise.toml",
     "bench/*.toml",
     "bench/node/calls-agent-loop.json",
     "crates/spawn-tax-agent/profiles/*",
 ];
 /// 의존성 설정. 이것이 바뀐 commit에서만 `PRE_COMMIT_IF_MANIFEST`가 돈다.
-const MANIFEST_PATHS: &[&str] = &["*Cargo.toml", "*Cargo.lock", "deny.toml"];
+/// 바뀌면 commit hook이 advisories를 돌리는 파일. `mise.toml`은 cargo-deny version을 정한다.
+const MANIFEST_PATHS: &[&str] = &["*Cargo.toml", "*Cargo.lock", "deny.toml", "mise.toml"];
 
 pub(crate) fn pre_commit() -> Outcome {
     if changed(&["--cached"], BUILD_PATHS)?.is_empty() {

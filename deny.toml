@@ -1,0 +1,32 @@
+# cargo-deny 설정. `cargo xtask deny`가 licenses·bans·sources를, `cargo xtask advisories`가
+# advisories를 따로 검사한다. 인자 없는 `cargo deny check`는 advisories까지 돌아, 코드가
+# 그대로여도 새 advisory가 나오면 실패할 수 있다.
+
+[graph]
+# release.yml이 binary를 내는 세 대상: 묶음의 Linux(musl), Windows, 모사 환경용 Linux(gnu).
+# 다른 대상에서만 쓰는 의존성은 보지 않는다.
+targets = [
+    "x86_64-unknown-linux-musl",
+    "x86_64-pc-windows-msvc",
+    "x86_64-unknown-linux-gnu",
+]
+# lint와 같이 모든 feature를 켠 의존성 그래프를 본다.
+all-features = true
+
+[licenses]
+# 공개 배포하는 binary에 의존성이 정적으로 묶이므로 허용형 license만 둔다.
+# 새 license를 더할 때는 AGENTS.md의 의존성 규칙을 따른다.
+allow = ["MIT", "Apache-2.0", "Zlib", "0BSD", "Unicode-3.0"]
+confidence-threshold = 0.8
+# 대상이나 의존성이 바뀌어 목록의 license를 아무도 안 써도 실패하지 않게 한다.
+unused-allowed-license = "allow"
+
+[bans]
+multiple-versions = "warn"
+# version을 적지 않은 의존성을 막는다. workspace 안의 path 의존성은 예외다.
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

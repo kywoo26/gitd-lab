@@ -21,11 +21,12 @@ use checks::Outcome;
 /// commit hook이 돌리는 검사. 파일과 stage 상태를 바꾸지 않는다.
 const PRE_COMMIT: &[&str] = &["fmt-check", "lint"];
 /// commit에 의존성 설정(`hooks::MANIFEST_PATHS`)이 있을 때만 commit hook이 더 돌리는 검사.
-const PRE_COMMIT_IF_MANIFEST: &[&str] = &[];
+const PRE_COMMIT_IF_MANIFEST: &[&str] = &["advisories"];
 /// push hook이 돌리는 검사. 전체 시험은 3분이 넘고 부하에 흔들리는 시험이 있어 `check`에만 둔다.
-const PRE_PUSH: &[&str] = &["unit", "doc"];
-/// 작업을 마칠 때와 CI가 돌리는 검사. 커밋하지 않은 작업도 이것으로 검사한다.
-const CHECK: &[&str] = &["fmt-check", "lint", "test", "doc"];
+const PRE_PUSH: &[&str] = &["unit", "doc", "deny"];
+/// 작업을 마칠 때와 CI가 돌리는 검사. 커밋하지 않은 작업도 이것으로 검사한다. advisories는
+/// 코드가 그대로여도 새 공지로 실패하므로 CI의 따로 둔 workflow가 돌린다.
+const CHECK: &[&str] = &["fmt-check", "lint", "test", "doc", "deny"];
 /// Windows CI. gitc와 gitd의 시험은 따로 둔 job이 돌린다.
 const CHECK_WINDOWS: &[&str] = &["fmt-check", "lint", "test-windows"];
 /// 편집 중에 돌리는 빠른 검사.
@@ -41,7 +42,7 @@ usage: cargo xtask <subcommand>
   pre-commit   commit hook: run checks without editing or staging files
   pre-push     push hook, or check HEAD by hand when no build input is uncommitted
   fmt          rewrite formatting across the workspace without staging
-  one check:   fmt-check, lint, unit, test, test-windows, doc
+  one check:   fmt-check, lint, unit, test, test-windows, doc, deny, advisories
 cargo xtask runs with --locked. If Cargo.lock does not match Cargo.toml, every subcommand fails first.";
 
 fn main() -> ExitCode {

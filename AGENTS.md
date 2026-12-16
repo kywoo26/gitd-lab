@@ -17,7 +17,8 @@
 - 이슈 1개 = 세션 1개 = PR 1개. 이슈의 완료 조건만 구현한다. PR이 400줄 안팎을 넘을 것 같으면 멈추고 이슈에 쪼갤 안을 댓글로 남긴다.
 - 범위와 완료 조건은 구현 전에 이슈 본문에 적는다. 이슈 본문이 그 변경의 합의 기록이다. 이슈 없이 하는 작은 수정(오탈자, 정할 정책이 없는 한 줄 고침)은 PR 본문에 목표와 합격 조건을 적는다.
 - 계획(바꿀 파일, 순서)은 커밋하지 않는다. 무엇을 했는지는 PR 본문이 말한다. 이슈가 정하지 않은 설계 선택이 나오면 이슈에 적고, 되돌리기 어려운 선택(규약 형식, 호환성)은 사용자에게 올린다. 바뀐 지금의 사실은 현행 문서(`docs/DESIGN.md`, `docs/PROTOCOL.md`, 이 파일)를 같은 PR에서 고친다.
-- 과설계하지 않는다. 이슈가 요구하지 않은 추상화, 설정 옵션, 미래 대비 코드는 넣지 않는다. 의존성을 더할 때는 PR 본문에 이유를 한 줄 적는다.
+- 과설계하지 않는다. 이슈가 요구하지 않은 추상화, 설정 옵션, 미래 대비 코드는 넣지 않는다.
+- 새 의존성은 계속 관리할 코드와 license를 늘린다. `cargo add`로 더하고 PR 본문에 더한 항목, 이유, 검토한 대안을 적는다. 그 license가 `deny.toml`의 허용 목록에 없으면 목록에 더하기 전에 사용자에게 묻는다. binary를 공개 배포하므로 copyleft license는 배포 조건을 바꾼다.
 - toolchain을 올릴 때는 별도 변경으로 `rust-toolchain.toml`과 `Cargo.toml`의 `rust-version`에 새 version을 적고, 그 때문에 생긴 lint 오류와 서식 차이도 그 변경에서 고친다. 다른 변경과 섞이면 어느 쪽이 error를 냈는지 가리기 어렵다.
 - 의존성, 도구, GitHub Action은 최신 안정판을 쓴다. 더하기 전에 `cargo search <crate> --limit 1`이나 릴리스 페이지에서 최신 버전을 확인하고, 기억에 있는 버전을 그대로 적지 않는다. API는 그 버전의 문서로 확인한다.
 - 브랜치는 `<이슈번호>-<짧은-이름>`, PR 본문에는 `Closes #N`, 한 일, 검사 결과를 적는다.
@@ -30,7 +31,7 @@
 - 기능·수정 PR은 version(`Cargo.toml`의 `workspace.package.version`)을 올리지 않는다. 릴리스는 version과 `Cargo.lock`만 바꾸는 PR 하나로 하고, 그 본문에 이번 version의 변경 요약을 쓴다. 사용자가 ok하면 merge하고 그 commit에 `v<version>` tag를 push한다.
 - 이미 낸 version과 tag는 다시 쓰거나 옮기지 않는다. 같은 version이 다른 내용을 가리키면 이미 받아 측정한 묶음과 기록이 어긋난다. 되돌릴 때는 문제가 된 변경을 revert하고 새 version으로 낸다.
 - 원격에 쓰는 대상은 이 저장소(`kywoo26/gitd-lab`)뿐이다. 다른 저장소에는 push, 이슈, PR, 댓글, fork 생성 등 어떤 쓰기도 하지 않는다. 받아 온 upstream clone은 `git remote set-url --push origin DISABLED_no_push`로 push를 막아 두고, fetch·pull·push 실험은 `.scratch/` 안의 로컬 bare 미러로만 한다.
-- 받은 소스와 임시 파일은 `.scratch/` 아래에만 둔다. 전역 도구 설치, 사용자 전역 설정 변경, 저장소 밖 파일 수정은 하지 않는다.
+- 받은 소스와 임시 파일은 `.scratch/` 아래에만 둔다. 전역 도구 설치, 사용자 전역 설정 변경, 저장소 밖 파일 수정은 하지 않는다. 다만 `mise.toml`이 고정한 도구가 없거나 version이 다르면 `cargo xtask setup`이 보이는 `mise install <도구>@<version>`으로 그 도구만 설치하고 보고한다. 인자 없는 `mise install`은 전역 설정의 도구까지 설치하므로 쓰지 않는다.
 - 벤치 수치는 진짜 git 출력과 결과가 일치할 때만 유효하다. 출력이 다르면 그 수치는 버린다.
 
 ## Structure
@@ -49,10 +50,10 @@
 
 ## Verifying your work
 
-- 검사: `cargo xtask check` (fmt 검사, clippy, 진짜 git을 돌리는 통합 시험까지 전체 시험, 문서 build. 정상이면 마지막 줄이 `xtask: check ok`, 실패하면 0이 아닌 값으로 끝난다). 커밋하지 않은 작업도 이것으로 검사한다. CI는 ubuntu에서 이 검사를 돌리고, windows에서는 fmt 검사, clippy, 시험을 돌린다.
+- 검사: `cargo xtask check` (fmt 검사, clippy, 진짜 git을 돌리는 통합 시험까지 전체 시험, 문서 build, 의존성 license·금지 항목·출처 검사. 정상이면 마지막 줄이 `xtask: check ok`, 실패하면 0이 아닌 값으로 끝난다). 커밋하지 않은 작업도 이것으로 검사하고, 의존성 설정(`Cargo.toml`, `Cargo.lock`, `deny.toml`)이나 `mise.toml`을 바꿨으면 `cargo xtask advisories`도 돌린다. CI는 ubuntu에서 이 검사를 돌리고, windows에서는 fmt 검사, clippy, 시험을 돌린다.
 - 커밋한 작업은 commit hook과 push hook을 통과해야 끝난다. push 전에 손으로 확인하려면 `cargo xtask pre-push`를 돌린다. 커밋하지 않은 빌드 입력이 있으면 멈춘다.
-- hook을 건너뛰지 않는다(`--no-verify` 금지). hook이 이 저장소의 gate라, 건너뛰면 검사하지 않은 코드가 commit되고 push된다. 실패하면 출력에서 원인을 확인한다. 기존 문제로 단정해 넘기면 이번 변경의 오류를 놓칠 수 있다.
-- 검사를 통과시키려고 lint 설정(`Cargo.toml`의 lint 표, `.cargo/config.toml`, `clippy.toml`)을 낮추지 않는다. 그 설정은 저장소 전체에 걸려, 낮추면 다른 곳의 위반도 함께 통과한다. 예외는 그 자리에 `#[expect(<lint>, reason = "<이유>")]`로 둔다.
+- hook을 건너뛰지 않는다(`--no-verify` 금지). hook이 이 저장소의 gate라, 건너뛰면 검사하지 않은 코드가 commit되고 push된다. 실패하면 출력에서 원인을 확인한다. 기존 문제로 단정해 넘기면 이번 변경의 오류를 놓칠 수 있다. advisories만은 코드가 그대로여도 새 보안 공지가 나오면 실패하므로, 그때는 그 공지를 사용자에게 알린다.
+- 검사를 통과시키려고 lint와 의존성 검사 설정(`Cargo.toml`의 lint 표, `.cargo/config.toml`, `clippy.toml`, `deny.toml`)을 낮추지 않는다. 그 설정은 저장소 전체에 걸려, 낮추면 다른 곳의 위반도 함께 통과한다. lint 예외는 그 자리에 `#[expect(<lint>, reason = "<이유>")]`로 두고, `deny.toml`의 예외(advisory 무시, 허용 목록 추가 등)는 먼저 사용자에게 묻는다.
 - Node 클라이언트나 재생 벤치를 바꿨으면: `node --test clients/node bench/node/replay.test.mjs` (정상이면 `ℹ fail 0`)
 - 저장소 파일을 바꿨으면 커밋하지 않았어도 완료 보고 전에 해당 검사를 모두 돌린다. 파일을 바꾸지 않은 조사에는 완료용 검사를 요구하지 않는다.
 - 검사한 commit, 명령별 성공·실패(`cargo xtask check`의 끝 출력)와 미실행 사유는 PR 본문에 적는다. 두 OS의 결과는 PR의 CI가 보인다. 필수 검사가 실패했거나 미실행이면 완료로 보고하지 않는다.

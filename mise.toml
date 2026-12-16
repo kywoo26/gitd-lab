@@ -1,0 +1,5 @@
+# 이 저장소가 고정한 검사 도구. version만 적은 [tools]는 mise trust 없이 읽힌다.
+# 설치: `cargo xtask setup`이 보이는 `mise install <도구>@<version>`. 인자 없는 `mise install`은
+# 전역 설정의 도구까지 설치한다. Rust toolchain은 rust-toolchain.toml이 정한다.
+[tools]
+"aqua:EmbarkStudios/cargo-deny" = "0.22.3"

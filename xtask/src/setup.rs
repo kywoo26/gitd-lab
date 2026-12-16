@@ -8,26 +8,31 @@ use crate::git::git_lines;
 
 /// `setup`이 켜는 hook 폴더(git 저장소 루트 기준). worktree는 저장소의 git 설정을 함께 쓴다.
 const HOOKS_PATH: &str = ".githooks";
-/// 고정한 도구: (그 도구를 부르는 명령의 앞부분, 설치할 crate, 고정한 version).
-const TOOLS: &[(&[&str], &str, &str)] = &[];
-/// 도구를 저장소 `mise.toml`의 `[tools]`로 고정했다. 설치 안내가 `mise install`이 된다.
+/// 고정한 도구: (그 도구를 부르는 명령의 앞부분, 설치 이름, 고정한 version).
+/// `MISE`면 설치 이름은 `mise.toml`의 도구 이름이고, 아니면 crate 이름이다.
+const TOOLS: &[(&[&str], &str, &str)] = &[(
+    &["cargo", "deny"],
+    "aqua:EmbarkStudios/cargo-deny",
+    "0.22.3",
+)];
+/// 도구를 저장소 `mise.toml`의 `[tools]`로 고정했다. 설치 안내가 그 도구만 설치하는 `mise install`이 된다.
 const MISE: bool = true;
 
 pub(crate) fn setup() -> Outcome {
     git_lines(&["config", "core.hooksPath", HOOKS_PATH], &[])?;
     println!("ok git hook: core.hooksPath = {HOOKS_PATH}");
     let mut missing = false;
-    for (prefix, krate, version) in TOOLS {
+    for (prefix, name, version) in TOOLS {
         // version은 낱말 단위로 견준다. "0.2"가 "0.22.3"에 맞았다고 보지 않는다.
         let have =
             tool_version(prefix).is_some_and(|out| out.split_whitespace().any(|w| w == *version));
         if have {
-            println!("ok {krate} {version}");
+            println!("ok {name} {version}");
         } else {
             missing = true;
             println!(
-                "{krate} {version} is not installed (or another version is). {}",
-                install_hint(krate, version)
+                "{name} {version} is not installed (or another version is). {}",
+                install_hint(name, version)
             );
         }
     }
@@ -37,11 +42,11 @@ pub(crate) fn setup() -> Outcome {
 
 /// 고정한 도구가 없으면 설치 안내. 고정한 도구가 아니거나 있으면 None.
 pub(crate) fn missing_tool(cmd: &[&str]) -> Option<String> {
-    let (prefix, krate, version) = TOOLS.iter().find(|(prefix, ..)| cmd.starts_with(prefix))?;
+    let (prefix, name, version) = TOOLS.iter().find(|(prefix, ..)| cmd.starts_with(prefix))?;
     tool_version(prefix).is_none().then(|| {
         format!(
-            "tool not installed ({krate}). {}",
-            install_hint(krate, version)
+            "tool not installed ({name}). {}",
+            install_hint(name, version)
         )
     })
 }
@@ -78,11 +83,12 @@ fn tool_version(prefix: &[&str]) -> Option<String> {
         .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-fn install_hint(krate: &str, version: &str) -> String {
+fn install_hint(name: &str, version: &str) -> String {
     if MISE {
-        "install: mise install".to_owned()
+        // 인자 없는 `mise install`은 전역 설정의 도구까지 설치하므로 그 도구만 적는다.
+        format!("install: mise install {name}@{version}")
     } else {
-        format!("install: cargo install --locked {krate}@{version}")
+        format!("install: cargo install --locked {name}@{version}")
     }
 }
 
