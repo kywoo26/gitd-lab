@@ -23,8 +23,8 @@
 - 소통은 이슈·PR 댓글로 한다. 모든 에이전트가 같은 계정을 쓰므로 댓글 끝에 `— <트랙> (<모델>)`로 서명한다. `@이름`은 쓰지 않는다.
 - 묻지 않고 하고 보고하는 일: 이 저장소의 branch·커밋·검사·push·PR 열기, 이슈 작성·닫기와 이슈 #1 갱신, 측정 workflow 실행(`gh workflow run`), 아래 조건을 채운 PR의 merge.
 - 먼저 사용자에게 묻는 일: 릴리스 tag push(`git push origin v<version>`. release.yml이 binary를 공개 발행한다), 이미 낸 tag·Release의 삭제와 이동(`git push --delete origin v*`, `gh release delete`. 현장 측정이 받아 쓴 version이 사라진다).
-- merge: 이 저장소는 merge를 맡긴다. 조율 세션이 필수 CI(`check (ubuntu-latest)`, `check (windows-latest)`)와 Review의 분리된 검토를 통과한 PR을 merge하고 보고한다. `docs/report/`를 바꾼 PR(merge하면 Pages에 바로 공개된다)과 릴리스 PR은 사용자 ok 뒤에 merge한다.
-- 기능·수정 PR은 version(`Cargo.toml`의 `workspace.package.version`)을 올리지 않는다. 릴리스는 version만 올리는 PR 하나로 하고, 그 본문이 release notes다. 사용자가 ok하면 merge하고 그 commit에 `v<version>` tag를 push한다.
+- merge: 이 저장소는 merge를 맡긴다. 필수 CI(`check (ubuntu-latest)`, `check (windows-latest)`)와 Review의 분리된 검토를 통과한 PR은 agent가 ok 없이 merge하고 보고한다. 사유를 적고 검토를 생략한 오탈자·서식 수정은 CI만 본다. `docs/report/`를 바꾼 PR(merge하면 Pages에 바로 공개된다)과 릴리스 PR은 사용자 ok 뒤에 merge한다.
+- 기능·수정 PR은 version(`Cargo.toml`의 `workspace.package.version`)을 올리지 않는다. 릴리스는 version과 `Cargo.lock`만 바꾸는 PR 하나로 하고, 그 본문에 이번 version의 변경 요약을 쓴다. 사용자가 ok하면 merge하고 그 commit에 `v<version>` tag를 push한다.
 - 이미 낸 version과 tag는 다시 쓰거나 옮기지 않는다. 같은 version이 다른 내용을 가리키면 이미 받아 측정한 묶음과 기록이 어긋난다. 되돌릴 때는 문제가 된 변경을 revert하고 새 version으로 낸다.
 - 원격에 쓰는 대상은 이 저장소(`kywoo26/gitd-lab`)뿐이다. 다른 저장소에는 push, 이슈, PR, 댓글, fork 생성 등 어떤 쓰기도 하지 않는다. 받아 온 upstream clone은 `git remote set-url --push origin DISABLED_no_push`로 push를 막아 두고, fetch·pull·push 실험은 `.scratch/` 안의 로컬 bare 미러로만 한다.
 - 받은 소스와 임시 파일은 `.scratch/` 아래에만 둔다. 전역 도구 설치, 사용자 전역 설정 변경, 저장소 밖 파일 수정은 하지 않는다.
@@ -59,7 +59,7 @@
 
 - 작성 세션은 자기 PR을 승인하지 않는다. 모든 PR은 작성 대화와 분리된 검토자가 최종 diff를 이슈의 완료 조건(이슈가 없으면 PR 본문의 목표와 합격 조건)과 대조하고 판정을 PR 댓글로 남긴다. 규칙·계약·명령 문장이 바뀌지 않은 오탈자·서식 수정만 사유를 적고 생략할 수 있다.
 - `core` 라벨 PR은 작성자와 다른 모델이, 할 수 있으면 다른 벤더가 검토한다. 코드를 읽는 데서 그치지 않고 저장소와 설정을 일부러 망가뜨려 진짜 git과 답이 갈리는 입력을 찾는다. 측정 수치를 바꾸는 PR은 측정한 세션과 다른 세션이 원자료를 다시 변환해 대조한다.
-- 검토자에게는 diff와 이슈를 주고 작성자의 결론은 전달하지 않는다. 검토자는 읽기만 하고 지적마다 근거와 영향을 남긴다. 변경 때문에 이 파일이 낡았으면 그것도 지적한다.
+- 검토자에게는 diff와 이슈를 주고 작성자의 결론은 전달하지 않는다. 검토자는 코드와 브랜치를 바꾸지 않고 지적마다 근거와 영향을 남긴다. 변경 때문에 이 파일이 낡았으면 그것도 지적한다.
 - 작성자는 지적마다 직접 확인해 고치거나 고치지 않는 이유를 PR에 남긴다. 병합 전 필수가 아닌 지적은 이슈로 뗀다. 다시 검토는 고친 부분만 보고, 이미 처리한 지적은 다시 올리지 않는다.
 
 ## Growing this file

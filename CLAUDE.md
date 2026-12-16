@@ -4,7 +4,7 @@
 
 - Review 절의 분리된 검토자는 작성 대화를 보지 않은 검토자다. 새 subagent, `/code-review`, 다른 세션이 해당하고, 작성 대화를 물려받는 fork는 해당하지 않는다. 무엇으로 검토할지는 변경을 보고 고른다.
 - `/code-review`의 max와 ultra는 사용자가 요청한 검토에만 쓴다. level을 적지 않으면 지난번에 적은 level을 다시 쓴다.
-- PR 검토 기록에 검토 수단과 실제로 돈 level을 한 줄 적는다.
+- subagent나 `/code-review`의 판정은 작성 세션이 고치지 않고 PR 댓글로 옮기고, 검토 수단과 실제로 돈 level을 한 줄 적는다.
 - 지침 파일(`AGENTS.md`, `CLAUDE.md`, skill, `.claude/rules/`)을 바꾸는 PR은 검토와 별개로 `/claude-api prompt-audit`으로 바꾼 파일을 점검하고, 찾은 것과 처리를 PR에 남긴다.
 
 ## Claude Code에서 지침 키우기
