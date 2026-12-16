@@ -27,7 +27,7 @@ pub(in crate::native) fn listed(
             let path = entry.path(index).to_str_lossy().to_lowercase();
             let dirs = path
                 .match_indices('/')
-                .map(|(slash, _)| path[..=slash].to_owned());
+                .filter_map(|(slash, _)| path.get(..=slash).map(str::to_owned));
             names.extend(dirs);
             names.insert(path);
         }

@@ -39,7 +39,7 @@ pub fn run(
             process::batch(&this, width, &mut samples)?;
         }
         for sample in &mut samples {
-            *sample /= width as u128;
+            *sample /= u128::try_from(width)?;
         }
         rows.push(Row::new(label, samples));
     }

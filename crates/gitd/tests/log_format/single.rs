@@ -1,3 +1,7 @@
+#![expect(
+    clippy::as_conversions,
+    reason = "The remainder modulo four is a valid atom index"
+)]
 use super::{AUTHOR, Worker};
 
 fn call(format: &str, name: &str) -> Vec<String> {

@@ -5,6 +5,10 @@
 //! git's stdout, stderr and exit code. Plain values must be answered
 //! in-process wherever they are, or the form is of no use.
 
+#![expect(
+    clippy::disallowed_methods,
+    reason = "Integration tests launch gitd and git for comparison"
+)]
 #![expect(clippy::unwrap_used, reason = "test helpers fail by panicking")]
 
 use std::collections::BTreeMap;

@@ -11,6 +11,14 @@
 //! stdout and exit code, with nothing on stderr.
 //! A key added to the rules is tried here without a change to this file.
 
+#![expect(
+    clippy::string_slice,
+    reason = "Generated keys start with an ASCII letter"
+)]
+#![expect(
+    clippy::disallowed_methods,
+    reason = "Integration tests launch gitd and git for comparison"
+)]
 #![expect(clippy::unwrap_used, reason = "test helpers fail by panicking")]
 
 use std::collections::BTreeMap;

@@ -56,7 +56,12 @@ mod imp {
     fn install_sigusr1() {
         // SAFETY: All-zero bit pattern is valid initialization for libc::sigaction before setting fields.
         let mut sa: libc::sigaction = unsafe { core::mem::zeroed() };
-        sa.sa_sigaction = (handle_sigusr1 as extern "C" fn(c_int) as *const ()).addr();
+        #[expect(
+            clippy::as_conversions,
+            reason = "sigaction stores the C handler address"
+        )]
+        let handler = handle_sigusr1 as extern "C" fn(c_int) as *const ();
+        sa.sa_sigaction = handler.addr();
         sa.sa_flags = libc::SA_RESTART;
         // SAFETY: sa.sa_mask points to a valid stack sigset_t.
         unsafe { libc::sigemptyset(&raw mut sa.sa_mask) };
@@ -93,7 +98,12 @@ mod imp {
             }
         }
         if agent::is_alive() {
-            images::send_initial_images((init_shim as *const ()).cast::<c_void>());
+            #[expect(
+                clippy::as_conversions,
+                reason = "Identify the shim by its initializer address"
+            )]
+            let address = init_shim as *const ();
+            images::send_initial_images(address.cast::<c_void>());
         }
         crate::SHIM_STATE.store(crate::STATE_V2, Ordering::Release);
     }

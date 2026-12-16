@@ -54,7 +54,7 @@ pub(super) fn checked<'a>(
                 crate::native::pack_index::check(repo)?;
                 checked_packs = true;
             }
-            if repo.find_header(entry.id).ok()?.size() != bytes.len() as u64
+            if repo.find_header(entry.id).ok()?.size() != u64::try_from(bytes.len()).ok()?
                 || repo.find_blob(entry.id).ok()?.data.as_slice() != bytes.as_slice()
             {
                 return None;
@@ -88,7 +88,7 @@ fn plain_target(
         .take(260)
         .read_to_end(&mut bytes)
         .ok()?;
-    (bytes.len() == size as usize && !bytes.iter().any(|b| matches!(b, b'\r' | b'\n')))
+    (bytes.len() == usize::try_from(size).ok()? && !bytes.iter().any(|b| matches!(b, b'\r' | b'\n')))
         .then(|| bytes.into())
 }
 

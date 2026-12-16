@@ -34,7 +34,7 @@ static STAT_DELAY_US: AtomicU64 = AtomicU64::new(0);
 #[cfg(not(test))]
 static JITTER_PCT: AtomicU64 = AtomicU64::new(DEFAULT_JITTER_PCT);
 #[cfg(not(test))]
-static WRITE_SCAN: AtomicU8 = AtomicU8::new(WriteScan::OnClose as u8);
+static WRITE_SCAN: AtomicU8 = AtomicU8::new(WriteScan::OnClose.byte());
 #[cfg(not(test))]
 static STAT_US: AtomicU64 = AtomicU64::new(0);
 #[cfg(not(test))]
@@ -42,7 +42,7 @@ static RENAME_US: AtomicU64 = AtomicU64::new(0);
 
 #[cfg(not(test))]
 pub(crate) fn set_proc_config(cfg: ProcConfig) {
-    WRITE_SCAN.store(cfg.write_scan as u8, Ordering::Release);
+    WRITE_SCAN.store(cfg.write_scan.byte(), Ordering::Release);
     STAT_US.store(cfg.stat_us, Ordering::Release);
     RENAME_US.store(cfg.rename_us, Ordering::Release);
 }

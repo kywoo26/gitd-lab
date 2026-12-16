@@ -56,6 +56,7 @@ fn mix(rounds: u64) {
 
 // Decimal MB/s makes bytes / MB/s equal the target time in microseconds.
 #[expect(
+    clippy::as_conversions,
     clippy::cast_precision_loss,
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
@@ -112,12 +113,12 @@ fn read_and_hash(
     let mut hash = Sha256::new();
     let start = Instant::now();
     while *bytes < limit {
-        let count = usize::try_from((limit - *bytes).min(CHUNK as u64)).unwrap_or(CHUNK);
+        let count = usize::try_from(limit - *bytes).unwrap_or(CHUNK).min(CHUNK);
         match file.read_at(&mut buf[..count], *bytes) {
             Ok(0) => return Ok(false),
             Ok(n) => {
                 hash.update(&buf[..n]);
-                *bytes += n as u64;
+                *bytes += u64::try_from(n).map_err(io::Error::other)?;
             }
             Err(err) if err.kind() == io::ErrorKind::Interrupted => {}
             Err(err) => return Err(err),

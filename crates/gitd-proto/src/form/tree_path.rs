@@ -107,7 +107,7 @@ mod tests {
     fn what_git_reads_otherwise_is_not_taken() {
         let upper = ID.to_uppercase();
         let upper = format!("{upper}:a");
-        let short = format!("{}:a", &ID[..39]);
+        let short = format!("{ID:.39}:a");
         for arg in [
             "HEAD",
             "HEAD:",
