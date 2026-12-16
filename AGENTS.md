@@ -39,7 +39,7 @@
 
 ## Things agents get wrong
 
-- `gh api`에 `-f`나 `-F`를 붙이면 기본이 POST가 된다. 조회할 때는 반드시 `-X GET`을 쓴다. 다른 저장소에 대고 `-X GET` 없이 `-f`를 쓰면 이슈 생성 같은 쓰기 요청이 나간다(2026-12-10에 실제로 나갔고 GitHub이 거부했다).
+- `gh api`에 `-f`나 `-F`를 붙이면 기본이 POST가 된다. 조회할 때는 반드시 `-X GET`을 쓴다. 다른 저장소에 대고 `-X GET` 없이 `-f`를 쓰면 이슈 생성 같은 쓰기 요청이 나간다.
 - `CARGO_HOME`·`RUSTUP_HOME`을 바꾸지 않는다. 바꾸면 mise shim이 Rust 초기화를 다시 돌린다.
 - `Cargo.lock`이 main과 충돌하면 main을 병합한 뒤 `cargo check --workspace`로 다시 만든다.
 - PR을 다른 PR 위에 쌓았으면, 아래 PR을 병합하기 **전에** 위 PR의 base를 main으로 바꾼다(`gh pr edit N --base main`). base 브랜치가 지워지면 GitHub이 위 PR을 닫고, 닫힌 PR은 base를 바꿀 수 없다. 아래 PR이 squash로 들어간 뒤에는 위 브랜치에 main을 병합해 맞춘다.
