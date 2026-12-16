@@ -1,0 +1,7 @@
+# Clippy reads only the nearest config. Keep these settings in sync with ../../clippy.toml.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+
+disallowed-methods = [
+    { path = "std::process::Command::new", reason = "Only git.rs may launch git in the daemon" },
+]

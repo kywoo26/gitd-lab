@@ -1,5 +1,9 @@
 //! Talks to a `gitd` process directly, the way a client without `gitc` would.
 
+#![expect(
+    clippy::disallowed_methods,
+    reason = "Transport tests run gitd, git and Windows process checks"
+)]
 #![expect(clippy::unwrap_used, reason = "test helpers fail by panicking")]
 
 use std::io::{BufReader, Read as _, Write as _};

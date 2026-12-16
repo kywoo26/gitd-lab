@@ -115,7 +115,7 @@ fn check_idx(path: &Path) -> Option<()> {
         }
         count = next;
     }
-    let base = FANOUT_BYTES as u64 + 2 * SHA1_BYTES;
+    let base = u64::try_from(FANOUT_BYTES).ok()? + 2 * SHA1_BYTES;
     let len = metadata.len();
     if version_two {
         let min = base + 8 + count * (SHA1_BYTES + 8);

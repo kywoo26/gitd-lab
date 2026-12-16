@@ -1,5 +1,9 @@
 //! Git treats a zero index stat size on a nonempty blob as a smudged entry.
 
+#![expect(
+    clippy::as_conversions,
+    reason = "Coerce fixture closures to a common function pointer type"
+)]
 use std::fs;
 use std::time::Duration;
 

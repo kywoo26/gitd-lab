@@ -1,5 +1,8 @@
 #![cfg(target_os = "linux")]
-
+#![expect(
+    clippy::as_conversions,
+    reason = "Small fixture counts fit the u64 counters"
+)]
 use std::ffi::OsString;
 use std::fs::{self, OpenOptions};
 use std::io::{self, BufRead as _, BufReader, ErrorKind, Write as _};

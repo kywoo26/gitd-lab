@@ -197,22 +197,22 @@ fn template_parts(template: &str) -> Option<Vec<Part>> {
     let mut parts = Vec::new();
     let mut text = String::new();
     let mut rest = template;
-    while let Some(at) = rest.find('%') {
-        text.push_str(&rest[..at]);
-        rest = &rest[at + 1..];
-        if let Some(&(name, c)) = TEXT.iter().find(|(name, _)| rest.starts_with(name)) {
+    while let Some((literal, tail)) = rest.split_once('%') {
+        text.push_str(literal);
+        if let Some((suffix, c)) = TEXT.into_iter()
+            .find_map(|(name, c)| tail.strip_prefix(name).map(|suffix| (suffix, c))) {
             text.push(c);
-            rest = &rest[name.len()..];
+            rest = suffix;
             continue;
         }
-        let (name, part) = PLACEHOLDERS
+        let (suffix, part) = PLACEHOLDERS
             .iter()
-            .find(|(name, _)| rest.starts_with(name))?;
+            .find_map(|(name, part)| tail.strip_prefix(name).map(|suffix| (suffix, part)))?;
         if !text.is_empty() {
             parts.push(Part::Literal(std::mem::take(&mut text)));
         }
         parts.push(part.clone());
-        rest = &rest[name.len()..];
+        rest = suffix;
     }
     text.push_str(rest);
     if !text.is_empty() {
@@ -257,7 +257,7 @@ mod tests {
             (&["-n", "0", "--format=%H"], log(0, Terminator)),
             (
                 &["-n", "2147483647", "--format=%H"],
-                log(i32::MAX as u32, Terminator),
+                log(i32::MAX.cast_unsigned(), Terminator),
             ),
             (&["-1", "--format=tformat:%H"], log(1, Terminator)),
             (&["-1", "--pretty=%H"], log(1, Terminator)),

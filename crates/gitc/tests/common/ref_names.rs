@@ -1,3 +1,7 @@
+#![expect(
+    clippy::as_conversions,
+    reason = "Seeded generators use low bits for fixture indices"
+)]
 use super::{Fallback, Fixture, Harness, Native, compare_stdio, git_ok};
 
 #[test]

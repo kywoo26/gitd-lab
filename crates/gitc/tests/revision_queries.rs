@@ -1,5 +1,9 @@
 //! Fixed pairs and seeded combinations of revision and path arguments.
 
+#![expect(
+    clippy::as_conversions,
+    reason = "Seeded generators use low bits for fixture indices"
+)]
 mod common;
 
 use std::fs;

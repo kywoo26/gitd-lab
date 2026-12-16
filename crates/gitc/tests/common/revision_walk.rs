@@ -1,5 +1,10 @@
 //! Compare combinations of commits and argument fragments through gitc and gitd.
 
+#![expect(clippy::string_slice, reason = "Fixture object IDs are ASCII hex")]
+#![expect(
+    clippy::as_conversions,
+    reason = "Seeded generators use low bits for fixture indices"
+)]
 use std::fs;
 
 use testkit::Fixture;

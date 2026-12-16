@@ -76,10 +76,11 @@ fn boolean(value: &str) -> bool {
 /// `0` or `-?[1-9][0-9]*`, then maybe `k`, `m` or `g`. git reads numbers
 /// with `strtoimax(_, _, 0)`, so `010` is eight and `08` an error.
 fn integer(value: &str) -> Option<i64> {
-    let (digits, unit) = match value.as_bytes().last()? {
-        b'k' => (&value[..value.len() - 1], 1 << 10),
-        b'm' => (&value[..value.len() - 1], 1 << 20),
-        b'g' => (&value[..value.len() - 1], 1 << 30),
+    let mut chars = value.chars();
+    let (digits, unit) = match chars.next_back()? {
+        'k' => (chars.as_str(), 1 << 10),
+        'm' => (chars.as_str(), 1 << 20),
+        'g' => (chars.as_str(), 1 << 30),
         _ => (value, 1),
     };
     let magnitude = digits.strip_prefix('-').unwrap_or(digits);

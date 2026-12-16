@@ -142,7 +142,7 @@ fn offsets(data: &[u8], layout: &Layout) -> Option<()> {
         let drops_part = layout
             .strips
             .get(entry)
-            .is_some_and(|&strip| strip != before as u64);
+            .is_some_and(|&strip| usize::try_from(strip) != Ok(before));
         if count == 0 || !starts_there || drops_part {
             return None;
         }
