@@ -65,7 +65,6 @@ jobs:
           mkdir -p "stage/$NAME/bench/node"
           cp bench/node/{field-replay,app-fixture,modes,profile,run,unverified-pipe}.mjs \
             bench/node/calls-app-{best,typical-extra}.json "stage/$NAME/bench/node/"
-          cp LICENSE-MIT LICENSE-APACHE "stage/$NAME/"
           cp docs/FIELD-GUIDE.md "stage/$NAME/"
           cargo tree --locked --target "${{ matrix.target }}" -p gitd -p gitc -p gitd-probe > "stage/$NAME/DEPENDENCIES.txt"
           if [ "$RUNNER_OS" = Linux ]; then
