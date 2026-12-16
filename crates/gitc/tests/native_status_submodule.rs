@@ -1,9 +1,7 @@
 //! `status` and `diff` in a repository with a checked-out submodule,
 //! against the real git: the states of a submodule the daemon must tell
 //! in-process, where git would start a `git status` inside it, and the
-//! conditions under which the whole call is git's. The state table
-//! compares its primary form and one other form with git in both lock
-//! modes. To cover a state, add a line.
+//! conditions under which the whole call is git's. Try each state in both lock modes.
 
 #![expect(clippy::unwrap_used, reason = "test helpers fail by panicking")]
 
@@ -218,7 +216,14 @@ const STATES: &[Case] = &[
         |h| fs::remove_dir_all(h.repo.path().join("module")).unwrap(),
         Native,
     ),
-    // HEAD against the index: the commit alone.
+    Case {
+        fixture: Fixture::SubmoduleModified,
+        ..case("the fixture with a modified file", |_| {}, Native)
+    },
+];
+
+// Only these states exercise the staged column of a gitlink in porcelain v1.
+const STAGED: &[Case] = &[
     dirty(
         "new commit, staged",
         |h| {
@@ -242,10 +247,6 @@ const STATES: &[Case] = &[
         |h| git(h, &["rm", "-q", "--cached", "module"]),
         Native,
     ),
-    Case {
-        fixture: Fixture::SubmoduleModified,
-        ..case("the fixture with a modified file", |_| {}, Native)
-    },
 ];
 
 /// The system's line endings are not what these cases are about.
@@ -253,22 +254,30 @@ fn without_system_line_endings(harness: &Harness) {
     config(harness, "core.autocrlf", "false");
 }
 
+fn check_state(state: &Case, extra_forms: &[&[&str]]) {
+    for locks in [false, true] {
+        let mut h = Harness::new(state.fixture);
+        h.name = format!("{} locks off={locks}", state.name);
+        if locks {
+            h.env.push(("GIT_OPTIONAL_LOCKS".into(), "0".into()));
+        }
+        without_system_line_endings(&h);
+        (state.setup)(&h);
+        h.assert(state.args, state.expect);
+        for args in extra_forms {
+            h.assert(args, state.expect);
+        }
+    }
+}
+
 #[test]
 fn submodule_states_match_git() {
     let extra_forms = [DESKTOP, V1, DIFF];
-    for (index, state) in STATES.iter().enumerate() {
-        let extra = extra_forms[index % extra_forms.len()];
-        for locks in [false, true] {
-            let mut h = Harness::new(state.fixture);
-            h.name = format!("{} locks off={locks}", state.name);
-            if locks {
-                h.env.push(("GIT_OPTIONAL_LOCKS".into(), "0".into()));
-            }
-            without_system_line_endings(&h);
-            (state.setup)(&h);
-            h.assert(state.args, state.expect);
-            h.assert(extra, state.expect);
-        }
+    for (state, extra) in STATES.iter().zip(extra_forms.into_iter().cycle()) {
+        check_state(state, &[extra]);
+    }
+    for state in STAGED {
+        check_state(state, &extra_forms);
     }
     run(conditions::REFUSALS, without_system_line_endings);
 }

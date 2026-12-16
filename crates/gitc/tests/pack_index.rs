@@ -50,10 +50,14 @@ fn all_forms(h: &Harness, objects: Expect) {
     h.assert(GRAPH_LOG, Native);
 }
 
-/// These commands cover packed tree/blob lookup, commit loading, and
-/// traversal with or without a usable commit graph.
+/// Cover both a single path lookup and tree enumeration with and without
+/// MIDX, plus commit loading and traversal with or without a commit graph.
 fn pack_reads(h: &Harness, objects: Expect, graph: bool) {
     h.assert(&["cat-file", "-s", "HEAD:tracked.txt"], objects);
+    h.assert(
+        &["ls-tree", "-r", "--name-only", "-z", "HEAD", "--"],
+        objects,
+    );
     h.assert(BODY_LOG, objects);
     h.assert(GRAPH_LOG, if graph { Native } else { objects });
 }
@@ -152,7 +156,8 @@ fn pack_indexes_match_git_at_load_time() {
     git(&h, &["multi-pack-index", "write"]);
     let midx = pack_dir.join("multi-pack-index");
     h.name = "single pack with MIDX".into();
-    pack_reads(&h, Native, true);
+    // Check each command's output with a working MIDX as well as without one.
+    all_forms(&h, Native);
     corruptions(&mut h, &midx, true);
 
     let pack = idx.with_extension("pack");
