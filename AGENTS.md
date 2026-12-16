@@ -1,53 +1,70 @@
 # gitd-lab
 
-프로세스 생성과 파일 열기에 건당 비용이 붙는 환경(보안 프로그램이 개입하는 Windows)에서 git 작업 비용을 줄이는 구조를 Rust 시제품으로 만들고 A/B 벤치로 평가한다. 주 수요처는 git 호출이 많은 Electron(Node) 앱이다. 실증이 잘 되면 사내 제품으로 발전시킬 것이므로, 범위는 좁게 잡되 정확성과 시험은 제품 수준으로 한다.
+프로세스 생성과 파일 열기에 건당 비용이 붙는 환경(보안 프로그램이 개입하는 Windows)에서 git 작업 비용을 줄이는 구조를 Rust 시제품으로 만들고 A/B 벤치로 평가한다. 주 수요처는 git 호출이 많은 Electron(Node) 앱이다. 실증이 잘 되면 사내 제품으로 발전시킬 것이므로, 범위는 좁게 잡되 정확성과 시험은 제품 수준으로 한다. 하지 않기로 한 것은 `docs/DESIGN.md`의 "하지 않는 것" 절에 있다.
 
-- 설계: `docs/DESIGN.md` · 조사: `docs/research/` · 진행 기록: 이슈 #1 · 최종 보고: `docs/report/` (GitHub Pages)
+- 설계: `docs/DESIGN.md` · 조사: `docs/research/` · 과제 순서와 진행 기록: 이슈 #1 · 최종 보고: `docs/report/` (GitHub Pages) · 현장 측정: `docs/FIELD-GUIDE.md`
 
 ## Commands
 
-- 편집 중 검사: `cargo xtask quick` (fmt 검사, `clippy -D warnings`, 단위 시험만. 수 초 안에 끝난다)
-- 전체 검사: `cargo xtask check` (위에 더해 진짜 git을 돌리는 통합 시험까지. 정상이면 `xtask: check ok`로 끝난다)
+- 편집 중 검사: `cargo xtask quick` (fmt 검사, clippy, 단위 시험만. 수 초 안에 `xtask: quick ok`로 끝난다). 완료 검사는 Verifying your work에 있다.
 - 서식 수정: `cargo fmt --all`
 - 시험 하나만: `cargo test -p <crate> <시험_이름>`
 
 ## Conventions
 
 - 이슈 1개 = 세션 1개 = PR 1개. 이슈의 완료 조건만 구현한다. PR이 400줄 안팎을 넘을 것 같으면 멈추고 이슈에 쪼갤 안을 댓글로 남긴다.
+- 범위와 완료 조건은 구현 전에 이슈 본문에 적는다. 이슈 본문이 그 변경의 합의 기록이다. 이슈 없이 하는 작은 수정(오탈자, 정할 정책이 없는 한 줄 고침)은 PR 본문에 목표와 합격 조건을 적는다.
+- 계획(바꿀 파일, 순서)은 커밋하지 않는다. 무엇을 했는지는 PR 본문이 말한다. 이슈가 정하지 않은 설계 선택이 나오면 이슈에 적고, 되돌리기 어려운 선택(규약 형식, 호환성)은 사용자에게 올린다. 바뀐 지금의 사실은 현행 문서(`docs/DESIGN.md`, `docs/PROTOCOL.md`, 이 파일)를 같은 PR에서 고친다.
 - 과설계하지 않는다. 이슈가 요구하지 않은 추상화, 설정 옵션, 미래 대비 코드는 넣지 않는다. 의존성을 더할 때는 PR 본문에 이유를 한 줄 적는다.
 - 의존성, 도구, GitHub Action은 최신 안정판을 쓴다. 더하기 전에 `cargo search <crate> --limit 1`이나 릴리스 페이지에서 최신 버전을 확인하고, 기억에 있는 버전을 그대로 적지 않는다. API는 그 버전의 문서로 확인한다.
-- 브랜치는 `<이슈번호>-<짧은-이름>`, PR 본문에는 `Closes #N`, 한 일, `cargo xtask check`의 끝 출력을 적는다.
+- 브랜치는 `<이슈번호>-<짧은-이름>`, PR 본문에는 `Closes #N`, 한 일, 검사 결과를 적는다.
+- 이슈는 적힌 완료 조건을 모두 채웠을 때만 닫는다. 일부만 해결했으면 `Closes` 대신 `Refs #N`으로 이어 두고 이슈에 남은 조건을 적는다. 병합 전에 `Closes`로 자동 종료될 이슈를 확인한다.
+- 다음 작업의 선택이나 순서가 바뀌면 이슈 #1의 목록을 고친다. 끝난 일은 체크만 하고 이력은 지우지 않으며, 보류한 일에는 다시 볼 조건을 적는다. 작업 계획, 재현 방법, 검증 근거는 옮기지 않는다. 그것들은 각 이슈와 PR에 있다.
 - 소통은 이슈·PR 댓글로 한다. 모든 에이전트가 같은 계정을 쓰므로 댓글 끝에 `— <트랙> (<모델>)`로 서명한다. `@이름`은 쓰지 않는다.
-- 병합은 조율 세션이 한다. 조건은 CI 통과이고, `core` 라벨 PR은 작성자와 다른 세션·모델의 검토 댓글이 더 필요하다. 검토자는 할 수 있으면 다른 벤더로 한다. 검토는 코드를 읽는 데서 그치지 않고, 저장소를 일부러 망가뜨려 진짜 git과 답이 갈리는 입력을 찾는다.
+- 묻지 않고 하고 보고하는 일: 이 저장소의 branch·커밋·검사·push·PR 열기, 이슈 작성·닫기와 이슈 #1 갱신, 측정 workflow 실행(`gh workflow run`), 아래 조건을 채운 PR의 merge.
+- 먼저 사용자에게 묻는 일: 릴리스 tag push(`git push origin v<version>`. release.yml이 binary를 공개 발행한다), 이미 낸 tag·Release의 삭제와 이동(`git push --delete origin v*`, `gh release delete`. 현장 측정이 받아 쓴 version이 사라진다).
+- merge: 이 저장소는 merge를 맡긴다. 조율 세션이 필수 CI(`check (ubuntu-latest)`, `check (windows-latest)`)와 Review의 분리된 검토를 통과한 PR을 merge하고 보고한다. `docs/report/`를 바꾼 PR(merge하면 Pages에 바로 공개된다)과 릴리스 PR은 사용자 ok 뒤에 merge한다.
+- 기능·수정 PR은 version(`Cargo.toml`의 `workspace.package.version`)을 올리지 않는다. 릴리스는 version만 올리는 PR 하나로 하고, 그 본문이 release notes다. 사용자가 ok하면 merge하고 그 commit에 `v<version>` tag를 push한다.
+- 이미 낸 version과 tag는 다시 쓰거나 옮기지 않는다. 같은 version이 다른 내용을 가리키면 이미 받아 측정한 묶음과 기록이 어긋난다. 되돌릴 때는 문제가 된 변경을 revert하고 새 version으로 낸다.
 - 원격에 쓰는 대상은 이 저장소(`kywoo26/gitd-lab`)뿐이다. 다른 저장소에는 push, 이슈, PR, 댓글, fork 생성 등 어떤 쓰기도 하지 않는다. 받아 온 upstream clone은 `git remote set-url --push origin DISABLED_no_push`로 push를 막아 두고, fetch·pull·push 실험은 `.scratch/` 안의 로컬 bare 미러로만 한다.
 - 받은 소스와 임시 파일은 `.scratch/` 아래에만 둔다. 전역 도구 설치, 사용자 전역 설정 변경, 저장소 밖 파일 수정은 하지 않는다.
 - 벤치 수치는 진짜 git 출력과 결과가 일치할 때만 유효하다. 출력이 다르면 그 수치는 버린다.
-- commit·push처럼 hook이 걸리는 쓰기는 진짜 git으로 넘긴다. 라이브러리로 직접 쓰면 hook이 돌지 않는다.
 
 ## Structure
 
-- crate 경계가 계약이다. 무엇이 어디에 속하는지는 `docs/DESIGN.md`의 "crate" 절을 따른다. 전송 규약의 원본은 `docs/PROTOCOL.md` 하나이고, Rust·Node·셸 구현이 모두 이 문서를 따른다. 규약을 바꾸면 같은 PR에서 문서와 버전을 고친다.
+- 직접 처리할 명령이나 옵션을 더하거나 crate 경계를 건드리기 전에 `docs/DESIGN.md`의 "구조", "읽기 엔진과 명령 등록", "crate" 절을 읽는다. 출력 전 fallback, 데몬은 프로그램을 실행하지 않고 쓰기는 진짜 git에 넘긴다는 계약이 거기 있다. 전송 규약의 원본은 `docs/PROTOCOL.md` 하나이고, 바꾸면 같은 PR에서 문서와 버전을 고친다.
 - 파일 하나는 한 가지 책임만 진다. `main.rs`는 인자 해석과 연결만 하고 로직은 lib의 모듈에 둔다. 300줄을 넘기 시작하면 모듈로 나눈다.
-- 직접 처리하는 git 명령은 명령마다 모듈 하나(`native/status.rs` 식)로 두고, 모듈은 "인자 판정 → 저장소 조건 확인 → 출력 생성"의 같은 모양을 따른다. 새 명령을 더할 때 기존 모듈을 고치지 않아도 되게 한다.
 - 순수 로직(프레임 읽기·쓰기, 인자 판정, 출력 포맷)은 파일 옆 단위 시험으로 덮는다. 진짜 git과의 대조는 `crates/testkit`의 fixture와 대조 함수를 써서 `tests/`에 표 형태로 둔다. 경우를 더할 때는 표에 한 줄을 더한다.
 - 남의 코드를 고치는 정리는 그 PR의 목적일 때만 한다. 구조가 걸림돌이면 이슈에 적고 refactor PR을 따로 낸다.
 
-## Lints
-
-- `unsafe`는 workspace에서 금지다. 지연 주입 shim crate만 자기 `[lints]` 표를 따로 두고 쓴다.
-- 시험 밖에서는 `unwrap`·`expect`·`panic!`·`println!`·`eprintln!`을 쓰지 않는다. 출력은 잠근 stdout·stderr에 `writeln!`으로 쓴다.
-- `#[allow]`는 쓰지 않는다. 꼭 필요하면 `#[expect(lint, reason = "...")]`로 쓴다.
-
 ## Things agents get wrong
-
-같은 실수를 두 번 하거나 검토가 같은 실수를 두 번 짚으면, 그 고침을 여기에 한 줄로 더한다.
 
 - `gh api`에 `-f`나 `-F`를 붙이면 기본이 POST가 된다. 조회할 때는 반드시 `-X GET`을 쓴다. 다른 저장소에 대고 `-X GET` 없이 `-f`를 쓰면 이슈 생성 같은 쓰기 요청이 나간다(2026-12-10에 실제로 나갔고 GitHub이 거부했다).
 - `CARGO_HOME`·`RUSTUP_HOME`을 바꾸지 않는다. 바꾸면 mise shim이 Rust 초기화를 다시 돌린다.
-- 새 crate는 `crates/<이름>/`에 만든다. 루트 `Cargo.toml`의 `members`는 glob이라 고칠 필요가 없다.
 - `Cargo.lock`이 main과 충돌하면 main을 병합한 뒤 `cargo check --workspace`로 다시 만든다.
 - PR을 다른 PR 위에 쌓았으면, 아래 PR을 병합하기 **전에** 위 PR의 base를 main으로 바꾼다(`gh pr edit N --base main`). base 브랜치가 지워지면 GitHub이 위 PR을 닫고, 닫힌 PR은 base를 바꿀 수 없다. 아래 PR이 squash로 들어간 뒤에는 위 브랜치에 main을 병합해 맞춘다.
 
 ## Verifying your work
 
-끝났다고 보고하기 전에 `cargo xtask check`를 돌리고 출력 끝부분을 PR에 붙인다. CI는 같은 명령을 ubuntu와 windows에서 돌린다.
+- 검사: `cargo xtask check` (fmt, clippy, 진짜 git을 돌리는 통합 시험까지. 정상이면 마지막 줄이 `xtask: check ok`, 실패하면 0이 아닌 값으로 끝난다). CI는 같은 검사를 ubuntu와 windows에서 돌린다.
+- Node 클라이언트나 재생 벤치를 바꿨으면: `node --test clients/node bench/node/replay.test.mjs` (정상이면 `ℹ fail 0`)
+- 저장소 파일을 바꿨으면 커밋하지 않았어도 완료 보고 전에 해당 검사를 모두 돌린다. 파일을 바꾸지 않은 조사에는 완료용 검사를 요구하지 않는다.
+- 검사한 commit, 명령별 성공·실패(`cargo xtask check`의 끝 출력)와 미실행 사유는 PR 본문에 적는다. 두 OS의 결과는 PR의 CI가 보인다. 필수 검사가 실패했거나 미실행이면 완료로 보고하지 않는다.
+- 기능 검사와 효과를 구분한다. 완료 조건에 든 효과(측정 수치 등)가 미확인이면 미완료로 알리고 남은 확인을 적는다. 완료 조건은 사용자 동의 없이 바꾸지 않는다.
+- 다른 세션에 넘길 때는 확인한 결과와 근거, 사용자 결정과 구현자 판단, 미확인 가정, 남은 판단과 다음에 확인할 일을 구분해 짧게 적는다.
+- 같은 검사가 되풀이해 실패하면 같은 시도를 반복하지 않고 다시 계획하거나 사용자에게 올린다.
+- 버그를 고치면 같은 입력이 고치기 전에는 실패하고 고친 뒤에는 통과함을 보인다. test를 통과시키려고 기대를 약화하거나 지우지 않는다. 동작을 일부러 바꾸면 새 기대와 이유를 PR에 적는다.
+
+## Review
+
+- 작성 세션은 자기 PR을 승인하지 않는다. 모든 PR은 작성 대화와 분리된 검토자가 최종 diff를 이슈의 완료 조건(이슈가 없으면 PR 본문의 목표와 합격 조건)과 대조하고 판정을 PR 댓글로 남긴다. 규칙·계약·명령 문장이 바뀌지 않은 오탈자·서식 수정만 사유를 적고 생략할 수 있다.
+- `core` 라벨 PR은 작성자와 다른 모델이, 할 수 있으면 다른 벤더가 검토한다. 코드를 읽는 데서 그치지 않고 저장소와 설정을 일부러 망가뜨려 진짜 git과 답이 갈리는 입력을 찾는다. 측정 수치를 바꾸는 PR은 측정한 세션과 다른 세션이 원자료를 다시 변환해 대조한다.
+- 검토자에게는 diff와 이슈를 주고 작성자의 결론은 전달하지 않는다. 검토자는 읽기만 하고 지적마다 근거와 영향을 남긴다. 변경 때문에 이 파일이 낡았으면 그것도 지적한다.
+- 작성자는 지적마다 직접 확인해 고치거나 고치지 않는 이유를 PR에 남긴다. 병합 전 필수가 아닌 지적은 이슈로 뗀다. 다시 검토는 고친 부분만 보고, 이미 처리한 지적은 다시 올리지 않는다.
+
+## Growing this file
+
+- 같은 실수를 두 번 하거나 검토가 같은 실수를 두 번 짚으면 Things agents get wrong에 한 줄 더한다. 확인할 수 있게 구체적으로 이유와 함께 쓰고, 판단이 필요한 일은 방법 대신 지킬 결과와 경계만 쓴다.
+- 같은 절차를 세 번째 설명하게 되면 skill로 옮긴다. 예외 없이 매번 일어나야 하는 일은 문장 대신 guardrail(git hook, CI 필수 검사)로 옮기고, 선호일 뿐인 guardrail은 지운다.
+- 릴리스 절차를 skill로 옮길 때 그 skill은 사람만 부르게 두고 릴리스 PR을 여는 데서 멈춘다. 언제 릴리스할지는 사용자가 정한다.
+- 코드에서 읽을 수 있게 된 줄, 낡은 줄, 서로 어긋난 줄은 고치거나 지운다. 폴더 구조와 파일 목록은 적지 않는다. 금방 낡고 agent는 저장소를 직접 읽는다.
