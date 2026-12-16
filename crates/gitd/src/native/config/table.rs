@@ -17,9 +17,18 @@ use super::Value::{self, Abbrev, Bool, BoolOr, Color, ColorBool, Date, Int, OneO
 use super::{Check, Names, Rule};
 
 // Git 2.44 bounds signed parsing by the magnitude of INT_MAX.
-const INT: Value = Int(-(i32::MAX as i64), i32::MAX as i64);
-const COUNT: Value = Int(0, i32::MAX as i64);
+#[expect(
+    clippy::as_conversions,
+    reason = "Lossless widening in a const where From is unavailable"
+)]
+const INT_MAX: i64 = i32::MAX as i64;
+const INT: Value = Int(-INT_MAX, INT_MAX);
+const COUNT: Value = Int(0, INT_MAX);
 /// `unsigned long`, which is 32 bits on Windows.
+#[expect(
+    clippy::as_conversions,
+    reason = "Lossless widening in a const where From is unavailable"
+)]
 const SIZE: Value = Int(0, u32::MAX as i64);
 
 const CORE: &[(&str, Value)] = &[
@@ -514,7 +523,7 @@ const INDEX_RULES: &[Rule] = &[rule(
         ("skiphash", Bool),
         ("version", Int(2, 4)),
         ("maxpathlen", COUNT),
-        ("threads", Value::BoolOrInt(0, i32::MAX as i64)),
+        ("threads", Value::BoolOrInt(0, INT_MAX)),
     ]),
 )];
 const UPSTREAM_RULES: &[Rule] = &[

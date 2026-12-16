@@ -27,6 +27,10 @@ todo = "deny"
 print_stdout = "deny"
 print_stderr = "deny"
 allow_attributes_without_reason = "deny"
+allow_attributes = "deny"
+disallowed_methods = "deny"
+string_slice = "deny"
+as_conversions = "deny"
 
 [profile.release]
 lto = "thin"

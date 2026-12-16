@@ -6,7 +6,7 @@
 //! one. So the file is read once, its checksum is verified, and every
 //! extension in it is looked at before the entries are used.
 
-use gix::index::State;
+use gix::index::{State, Version};
 
 use super::extensions::{self, Layout, varint};
 
@@ -46,7 +46,7 @@ pub(in crate::native) fn read(repo: &gix::Repository) -> Option<State> {
 /// and the entries.
 fn layout(data: &[u8], state: &State) -> Option<Layout> {
     const HEADER: usize = 12;
-    let version = state.version() as u32;
+    let version = state.version();
     let mut at = HEADER;
     let mut starts = Vec::with_capacity(state.entries().len());
     let mut strips = Vec::new();
@@ -60,10 +60,10 @@ fn layout(data: &[u8], state: &State) -> Option<Layout> {
         starts.push(at);
         name_lens.push(entry.path(state).len());
         let flags = u16::from_be_bytes(data.get(at + 60..at + 62)?.try_into().ok()?);
-        let extended = version >= 3 && flags & 0x4000 != 0;
+        let extended = version >= Version::V3 && flags & 0x4000 != 0;
         let fixed = if extended { 64 } else { 62 };
         let name = data.get(at + fixed..)?;
-        at += if version == 4 {
+        at += if version == Version::V4 {
             // A varint of how much of the previous name is dropped, then the
             // rest of the name and a NUL.
             let mut varint_end = 0;

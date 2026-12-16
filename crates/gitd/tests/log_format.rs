@@ -4,6 +4,11 @@
 //! always right; an in-process answer must be git's stdout, stderr and
 //! exit code. Plain cases must be answered in-process.
 
+#![expect(clippy::string_slice, reason = "Fixture object IDs are ASCII hex")]
+#![expect(
+    clippy::disallowed_methods,
+    reason = "Integration tests launch gitd and git for comparison"
+)]
 #![expect(clippy::unwrap_used, reason = "test helpers fail by panicking")]
 
 use std::collections::BTreeMap;

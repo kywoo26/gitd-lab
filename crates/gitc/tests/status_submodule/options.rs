@@ -1,5 +1,9 @@
 //! Generated porcelain option combinations, compared through the caller and daemon.
 
+#![expect(
+    clippy::as_conversions,
+    reason = "Seeded generators use low bits for fixture indices"
+)]
 use super::{
     Fallback, Fixture, Harness, Native, modified, new_commit, untracked,
     without_system_line_endings, write,

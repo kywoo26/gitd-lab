@@ -207,13 +207,14 @@ impl Bench<'_> {
             let lines = log.split(|byte| *byte == b'\n');
             let mut images = BTreeMap::new();
             let (count, source, fallback) = if shim {
+                let mut count = 0usize;
                 for line in lines.filter_map(|line| line.strip_prefix(b"P ")) {
                     if let Some((_, exe)) = String::from_utf8_lossy(line).split_once(' ') {
                         let basename = exe.rsplit('/').next().unwrap_or(exe);
+                        count += 1;
                         *images.entry(basename.to_owned()).or_insert(0) += 1;
                     }
                 }
-                let count: usize = images.values().map(|&n| n as usize).sum();
                 (count, "shim_exec", count > 1)
             } else {
                 let events =

@@ -1,5 +1,9 @@
 #![cfg(target_os = "linux")]
 #![expect(
+    clippy::as_conversions,
+    reason = "Compare the ABI socket family and repr(u8) wire status"
+)]
+#![expect(
     clippy::expect_used,
     reason = "fixture helpers fail the integration test on setup or protocol errors"
 )]
