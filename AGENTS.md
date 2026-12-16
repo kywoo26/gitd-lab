@@ -6,9 +6,10 @@
 
 ## Commands
 
-- 편집 중 검사: `cargo xtask quick` (fmt 검사, clippy, 단위 시험만. 수 초 안에 `xtask: quick ok`로 끝난다). 완료 검사는 Verifying your work에 있다.
-- 서식 수정: `cargo fmt --all`
-- 시험 하나만: `cargo test -p <crate> <시험_이름>`
+- 검사는 `cargo xtask <subcommand>`로 돌린다. hook과 CI가 같은 명령을 부르므로 기준이 같다. 인자 없이 `cargo xtask`를 실행하면 단계별 검사와 subcommand가 나온다. 새 clone에서는 `cargo xtask setup`으로 hook을 한 번 켠다(worktree는 같은 설정을 쓴다).
+- 편집 중 검사: `cargo xtask quick` (fmt 검사, clippy, library 단위 시험. 수 초 안에 `xtask: quick ok`로 끝난다). compile 확인도 이것으로 한다. hook과 같은 build cache를 쓰기 때문이다. 완료 검사는 Verifying your work에 있다.
+- 시험 하나만: `cargo test -p <crate> <시험_이름>`. 작업 중에는 고치거나 새로 쓴 시험만 돌리고, 전체는 작업을 마칠 때 돌린다.
+- 서식: hook은 서식을 검사만 한다. 고칠 때는 사용자 변경과 stage 상태를 먼저 보고 `cargo xtask fmt`를 돌린 뒤, diff를 읽어 이번 변경에 필요한 부분만 stage한다. stage하지 않은 편집까지 고칠 수 있기 때문이다. 무관한 기존 서식 수정은 별도 커밋으로 둔다.
 
 ## Conventions
 
@@ -16,6 +17,7 @@
 - 범위와 완료 조건은 구현 전에 이슈 본문에 적는다. 이슈 본문이 그 변경의 합의 기록이다. 이슈 없이 하는 작은 수정(오탈자, 정할 정책이 없는 한 줄 고침)은 PR 본문에 목표와 합격 조건을 적는다.
 - 계획(바꿀 파일, 순서)은 커밋하지 않는다. 무엇을 했는지는 PR 본문이 말한다. 이슈가 정하지 않은 설계 선택이 나오면 이슈에 적고, 되돌리기 어려운 선택(규약 형식, 호환성)은 사용자에게 올린다. 바뀐 지금의 사실은 현행 문서(`docs/DESIGN.md`, `docs/PROTOCOL.md`, 이 파일)를 같은 PR에서 고친다.
 - 과설계하지 않는다. 이슈가 요구하지 않은 추상화, 설정 옵션, 미래 대비 코드는 넣지 않는다. 의존성을 더할 때는 PR 본문에 이유를 한 줄 적는다.
+- toolchain을 올릴 때는 별도 변경으로 `rust-toolchain.toml`과 `Cargo.toml`의 `rust-version`에 새 version을 적고, 그 때문에 생긴 lint 오류와 서식 차이도 그 변경에서 고친다. 다른 변경과 섞이면 어느 쪽이 error를 냈는지 가리기 어렵다.
 - 의존성, 도구, GitHub Action은 최신 안정판을 쓴다. 더하기 전에 `cargo search <crate> --limit 1`이나 릴리스 페이지에서 최신 버전을 확인하고, 기억에 있는 버전을 그대로 적지 않는다. API는 그 버전의 문서로 확인한다.
 - 브랜치는 `<이슈번호>-<짧은-이름>`, PR 본문에는 `Closes #N`, 한 일, 검사 결과를 적는다.
 - 이슈는 적힌 완료 조건을 모두 채웠을 때만 닫는다. 일부만 해결했으면 `Closes` 대신 `Refs #N`으로 이어 두고 이슈에 남은 조건을 적는다. 병합 전에 `Closes`로 자동 종료될 이슈를 확인한다.
@@ -41,12 +43,16 @@
 
 - `gh api`에 `-f`나 `-F`를 붙이면 기본이 POST가 된다. 조회할 때는 반드시 `-X GET`을 쓴다. 다른 저장소에 대고 `-X GET` 없이 `-f`를 쓰면 이슈 생성 같은 쓰기 요청이 나간다.
 - `CARGO_HOME`·`RUSTUP_HOME`을 바꾸지 않는다. 바꾸면 mise shim이 Rust 초기화를 다시 돌린다.
-- `Cargo.lock`이 main과 충돌하면 main을 병합한 뒤 `cargo check --workspace`로 다시 만든다.
+- 요청 없이 `Cargo.lock` 전체를 갱신하지 않는다. 무관한 version 변경이 섞이기 때문이다. 올릴 때는 그 crate만 올린다(`cargo update -p <crate>`). `Cargo.toml`을 고쳤거나 main과 충돌해 `cargo xtask`가 lockfile이 맞지 않는다며 실패하면, main을 병합한 뒤 `cargo update --workspace`로 맞춘다. alias의 `--locked`는 lockfile이 `Cargo.toml`과 맞는지 보는 이 저장소의 유일한 검사라, Cargo가 빼라고 안내해도 빼지 않는다.
+- 검사를 통과시키려고 lint 설정(`Cargo.toml`의 lint 표, `.cargo/config.toml`, `clippy.toml`)을 낮추지 않는다. 그 설정은 저장소 전체에 걸려, 낮추면 다른 곳의 위반도 함께 통과한다. 예외는 그 자리에 `#[expect(<lint>, reason = "<이유>")]`로 둔다.
+- 측정이 아니면 `--release`로 build하거나 시험하지 않는다. release build는 따로 처음부터 compile해 오래 걸리고 hook과 같은 build cache를 쓰지 않는다.
 - PR을 다른 PR 위에 쌓았으면, 아래 PR을 병합하기 **전에** 위 PR의 base를 main으로 바꾼다(`gh pr edit N --base main`). base 브랜치가 지워지면 GitHub이 위 PR을 닫고, 닫힌 PR은 base를 바꿀 수 없다. 아래 PR이 squash로 들어간 뒤에는 위 브랜치에 main을 병합해 맞춘다.
 
 ## Verifying your work
 
-- 검사: `cargo xtask check` (fmt, clippy, 진짜 git을 돌리는 통합 시험까지. 정상이면 마지막 줄이 `xtask: check ok`, 실패하면 0이 아닌 값으로 끝난다). CI는 같은 검사를 ubuntu와 windows에서 돌린다.
+- 검사: `cargo xtask check` (fmt 검사, clippy, 진짜 git을 돌리는 통합 시험까지 전체 시험, 문서 build. 정상이면 마지막 줄이 `xtask: check ok`, 실패하면 0이 아닌 값으로 끝난다). 커밋하지 않은 작업도 이것으로 검사한다. CI는 같은 검사를 ubuntu와 windows에서 돌린다.
+- 커밋한 작업은 commit hook과 push hook을 통과해야 끝난다. push 전에 손으로 확인하려면 `cargo xtask pre-push`를 돌린다. 커밋하지 않은 빌드 입력이 있으면 멈춘다.
+- hook을 건너뛰지 않는다(`--no-verify` 금지). hook이 이 저장소의 gate라, 건너뛰면 검사하지 않은 코드가 commit되고 push된다. 실패하면 출력에서 원인을 확인한다. 기존 문제로 단정해 넘기면 이번 변경의 오류를 놓칠 수 있다.
 - Node 클라이언트나 재생 벤치를 바꿨으면: `node --test clients/node bench/node/replay.test.mjs` (정상이면 `ℹ fail 0`)
 - 저장소 파일을 바꿨으면 커밋하지 않았어도 완료 보고 전에 해당 검사를 모두 돌린다. 파일을 바꾸지 않은 조사에는 완료용 검사를 요구하지 않는다.
 - 검사한 commit, 명령별 성공·실패(`cargo xtask check`의 끝 출력)와 미실행 사유는 PR 본문에 적는다. 두 OS의 결과는 PR의 CI가 보인다. 필수 검사가 실패했거나 미실행이면 완료로 보고하지 않는다.

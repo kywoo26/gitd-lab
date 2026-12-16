@@ -7,21 +7,25 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-status-profile = ["dep:gitd", "gitd/status-profile", "dep:tracing-subscriber"]
+# 이 feature는 example `status-profile`만 쓴다. 의존성을 dev로 두어야 lib과 bin에서 쓰지 않는
+# 의존성 경고(`unused_dependencies`)가 나지 않는다.
+status-profile = ["gitd/status-profile"]
 
 [[example]]
 name = "status-profile"
 required-features = ["status-profile"]
 
 [dependencies]
-gitd = { path = "../gitd", optional = true }
 gitd-proto = { path = "../gitd-proto" }
-tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt"], optional = true }
 clap = { version = "4.6.10", features = ["derive"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 tempfile = "3.27.0"
 toml = "1.2.3"
+
+[dev-dependencies]
+gitd = { path = "../gitd" }
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt"] }
 
 [lints]
 workspace = true

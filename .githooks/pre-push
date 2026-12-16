@@ -1,0 +1,3 @@
+#!/bin/sh
+# 검사 내용은 cargo xtask pre-push에 있다. git이 주는 push 정보(인자와 stdin)를 그대로 넘긴다.
+exec cargo xtask pre-push "$@"

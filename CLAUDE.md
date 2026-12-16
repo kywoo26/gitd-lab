@@ -7,6 +7,10 @@
 - subagent나 `/code-review`의 판정은 작성 세션이 고치지 않고 PR 댓글로 옮기고, 검토 수단과 실제로 돈 level을 한 줄 적는다.
 - 지침 파일(`AGENTS.md`, `CLAUDE.md`, skill, `.claude/rules/`)을 바꾸는 PR은 검토와 별개로 `/claude-api prompt-audit`으로 바꾼 파일을 점검하고, 찾은 것과 처리를 PR에 남긴다.
 
+## Claude Code에서 편집
+
+- rust-analyzer LSP plugin이 켜져 있으면 편집할 때마다 diagnostics가 붙는다. 참고로만 쓰고, 통과 여부는 AGENTS.md의 Verifying your work 기준으로 판단한다. diagnostics는 `cargo check`까지라 clippy lint와 시험 결과가 없다.
+
 ## Claude Code에서 지침 키우기
 
 - 하위 폴더에 `AGENTS.md`를 두면 같은 폴더에 `@AGENTS.md` 한 줄의 `CLAUDE.md`도 둔다. 루트에 `CLAUDE.md`가 있으면 Claude Code는 기본으로 `CLAUDE.md`만 읽는다.
