@@ -31,7 +31,7 @@
 - 기능·수정 PR은 version(`Cargo.toml`의 `workspace.package.version`)을 올리지 않는다. 릴리스는 version과 `Cargo.lock`만 바꾸는 PR 하나로 하고, 그 본문에 이번 version의 변경 요약을 쓴다. 사용자가 ok하면 merge하고 그 commit에 `v<version>` tag를 push한다.
 - 이미 낸 version과 tag는 다시 쓰거나 옮기지 않는다. 같은 version이 다른 내용을 가리키면 이미 받아 측정한 묶음과 기록이 어긋난다. 되돌릴 때는 문제가 된 변경을 revert하고 새 version으로 낸다.
 - 원격에 쓰는 대상은 이 저장소(`kywoo26/gitd-lab`)뿐이다. 다른 저장소에는 push, 이슈, PR, 댓글, fork 생성 등 어떤 쓰기도 하지 않는다. 받아 온 upstream clone은 `git remote set-url --push origin DISABLED_no_push`로 push를 막아 두고, fetch·pull·push 실험은 `.scratch/` 안의 로컬 bare 미러로만 한다.
-- 받은 소스와 임시 파일은 `.scratch/` 아래에만 둔다. 전역 도구 설치, 사용자 전역 설정 변경, 저장소 밖 파일 수정은 하지 않는다.
+- 받은 소스와 임시 파일은 `.scratch/` 아래에만 둔다. 전역 도구 설치, 사용자 전역 설정 변경, 저장소 밖 파일 수정은 하지 않는다. 다만 `mise.toml`이 고정한 도구가 없거나 version이 다르면 `cargo xtask setup`이 보이는 `mise install <도구>@<version>`으로 그 도구만 설치하고 보고한다. 인자 없는 `mise install`은 전역 설정의 도구까지 설치하므로 쓰지 않는다.
 - 벤치 수치는 진짜 git 출력과 결과가 일치할 때만 유효하다. 출력이 다르면 그 수치는 버린다.
 
 ## Structure

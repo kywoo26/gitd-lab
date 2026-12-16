@@ -113,7 +113,7 @@ fn run(name: &str, cmd: &[&str]) -> Outcome {
     }
     let mut check = command(program);
     check.args(args);
-    // git이 hook에 넘긴 변수는 검사에 물려주지 않는다. 시험이 띄운 git이 이 저장소의 index와 worktree를 쓰게 된다.
+    // git이 hook에 넘긴 저장소 위치 변수는 검사에 물려주지 않는다. 시험이 띄운 git이 이 저장소의 index와 worktree를 쓰게 된다.
     for var in HOOK_GIT_VARS {
         check.env_remove(var);
     }

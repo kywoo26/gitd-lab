@@ -8,9 +8,9 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [Cargo.lock, deny.toml]
+    paths: [Cargo.lock, deny.toml, mise.toml]
   pull_request:
-    paths: [Cargo.lock, deny.toml]
+    paths: [Cargo.lock, deny.toml, mise.toml]
 
 permissions:
   contents: read

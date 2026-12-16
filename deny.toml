@@ -3,8 +3,13 @@
 # 그대로여도 새 advisory가 나오면 실패할 수 있다.
 
 [graph]
-# release.yml이 binary를 내는 두 대상. 다른 대상에서만 쓰는 의존성은 보지 않는다.
-targets = ["x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc"]
+# release.yml이 binary를 내는 세 대상: 묶음의 Linux(musl), Windows, 모사 환경용 Linux(gnu).
+# 다른 대상에서만 쓰는 의존성은 보지 않는다.
+targets = [
+    "x86_64-unknown-linux-musl",
+    "x86_64-pc-windows-msvc",
+    "x86_64-unknown-linux-gnu",
+]
 # lint와 같이 모든 feature를 켠 의존성 그래프를 본다.
 all-features = true
 
