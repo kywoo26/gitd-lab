@@ -16,8 +16,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu]
-        suite: [engine-build]
+        os: [windows]
+        suite: [gitc, gitd]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -35,5 +35,7 @@ jobs:
         if: matrix.suite == 'workspace'
         with:
           tool: cargo-hack@0.6.48
-      - name: Compare compile and execution time by crate
-        run: python3 bench/probe213.py
+      - name: Check names and comparisons with both Git paths
+        env:
+          PYTHONUTF8: '1'
+        run: python bench/win-audit.py ${{ matrix.suite }}
