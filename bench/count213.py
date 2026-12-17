@@ -20,7 +20,7 @@ impl CountSpawn for std::process::Command {
             format!("{target}\t{test}")
         });
         let prog=std::path::Path::new(self.get_program()).file_stem().unwrap().to_string_lossy().to_string();
-        if matches!(&*prog, "gitc" | "gitd" | "gitd-probe" | "gitd-bench") {
+        if matches!(&*prog, "gitc" | "gitd" | "gitd-probe" | "gitd-bench" | "xtask") {
             self.env("LAB_COST_GROUP",&who);
         }
         if prog=="git" {
@@ -45,7 +45,7 @@ start=r'''
         }
 '''
 if 'report' not in sys.argv:
-    for path in Path('crates').rglob('*.rs'):
+    for path in [*Path('crates').rglob('*.rs'),*Path('xtask').rglob('*.rs')]:
         if os.name=="nt" and path.name in ("rule_steps.rs","object_expressions.rs"):
             continue  # process calls in these two files are cfg(unix)
         s=t=path.read_text(encoding="utf-8")
@@ -54,7 +54,7 @@ if 'report' not in sys.argv:
         if path.as_posix()=='crates/gitd/src/git.rs':
             t=t.replace('let mut git = CommandWrap::from(git);','git.counted(file!()); let mut git = CommandWrap::from(git);')
             t=t.replace('null()).spawn()', 'null()).counted(file!()).spawn()') + trait
-        elif '/tests/' in path.as_posix() or path.parts[1] in ['testkit','gitc','gitd-probe','gitd-bench']:
+        elif '/tests/' in path.as_posix() or path.parts[1] in ['testkit','gitc','gitd-probe','gitd-bench'] or path.parts[0]=='xtask':
             changed=re.sub(r'\.(output|spawn|exec|status)\(\)',r'.counted(file!()).\1()',t)
             if t!=changed:
                 t=changed+trait

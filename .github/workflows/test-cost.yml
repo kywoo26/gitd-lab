@@ -17,7 +17,12 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows]
-        suite: [gitc]
+        suite: [workspace, gitd, gitc, count]
+        include:
+          - os: ubuntu
+            suite: ubuntu
+          - os: ubuntu
+            suite: count
     steps:
       - uses: actions/checkout@v7
         with:
@@ -35,8 +40,10 @@ jobs:
         if: matrix.suite == 'workspace'
         with:
           tool: cargo-hack@0.6.48
-      - name: Report per-test times in the same shell as ordinary CI
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c
+        with:
+          tool: typos@1.53.0
+      - name: Use the CI job's default shell and Git
         env:
           PYTHONUTF8: '1'
-          LINK_COST: '1'
-        run: python bench/time213.py gitc a4f6a14 a4f6a14
+        run: ${{ matrix.os == 'windows' && 'python' || 'python3' }} bench/time213.py ${{ matrix.suite }} a49bb29 048a5cf ${{ matrix.suite != 'count' && '048a5cf a49bb29' || '' }}
