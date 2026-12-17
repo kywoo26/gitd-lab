@@ -17,21 +17,22 @@ jobs:
     name: check (ubuntu-latest)
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    steps: &workspace_steps
+    steps:
       - &checkout
         uses: actions/checkout@v7
       # Installs the toolchain pinned in rust-toolchain.toml.
       - &install_rust
         run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
+      - &save_rust_cache
+        uses: Swatinem/rust-cache@v2
         with:
           shared-key: check
       # `cargo xtask check`의 deny 검사가 쓴다. version은 mise.toml과 같다.
       - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
-        if: runner.os == 'Linux'
         with:
           tool: cargo-deny@0.22.3
-      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+      - &install_hack
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: cargo-hack@0.6.48
       - &install_nextest
@@ -39,23 +40,26 @@ jobs:
         with:
           tool: cargo-nextest@0.9.154
       - run: cargo xtask check
-        if: runner.os == 'Linux'
-      - run: cargo xtask check --windows-workspace
-        if: runner.os == 'Windows'
-      - name: Run gitd-probe quick measurement
+      - &quick_probe
+        name: Run gitd-probe quick measurement
         run: cargo run --locked --release -p gitd-probe -- --quick --out "${{ runner.temp }}/gitd-probe.json"
-      - uses: actions/setup-node@v7
+      - &setup_node
+        uses: actions/setup-node@v7
         with:
           node-version: 'lts/*'
-      - run: cargo build -p gitd -p gitc -p gitd-probe
-      - run: node --test clients/node bench/node/replay.test.mjs
-      - name: Replay the app baseline against Git
+      - &build_probes
+        run: cargo build -p gitd -p gitc -p gitd-probe
+      - &test_node
+        run: node --test clients/node bench/node/replay.test.mjs
+      - &app_baseline
+        name: Replay the app baseline against Git
         shell: bash
         run: |
           ext=
           if [ "$RUNNER_OS" = Windows ]; then ext=.exe; fi
           node bench/node/app-baseline.mjs --gitd "target/debug/gitd$ext" --out .scratch/app-baseline --sessions 1
-      - name: Check out cargo for the probe A/B check
+      - &checkout_cargo
+        name: Check out cargo for the probe A/B check
         uses: actions/checkout@v7
         with:
           repository: rust-lang/cargo
@@ -63,7 +67,8 @@ jobs:
           path: .scratch/cargo
           fetch-depth: 50
           persist-credentials: false
-      - name: Verify probe A/B against a settled checkout
+      - &probe_ab
+        name: Verify probe A/B against a settled checkout
         shell: bash
         run: |
           git -C .scratch/cargo remote set-url --push origin DISABLED_no_push
@@ -76,13 +81,21 @@ jobs:
             --gitd "$PWD/target/debug/gitd$ext" --gitc "$PWD/target/debug/gitc$ext"
 
   windows_workspace:
-    name: Windows / workspace and probes
+    name: Windows / workspace and quick probe
     runs-on: windows-latest
     timeout-minutes: 20
-    steps: *workspace_steps
+    steps:
+      - *checkout
+      - *install_rust
+      # Save debug and release dependencies together. Other Windows jobs only restore.
+      - *save_rust_cache
+      - *install_hack
+      - *install_nextest
+      - run: cargo xtask check --windows-workspace
+      - *quick_probe
 
-  windows_gitc:
-    name: Windows / gitc
+  windows_probes:
+    name: Windows / Node and probe A/B
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -93,23 +106,91 @@ jobs:
         with:
           shared-key: check
           save-if: false
+      - *setup_node
+      - *build_probes
+      - *test_node
+      - *app_baseline
+      - *checkout_cargo
+      - *probe_ab
+
+  windows_gitc:
+    name: Windows / gitc / ${{ matrix.shard }}
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [native, submodule_status, native_objects, show, submodules, diff, rest]
+    steps:
+      - *checkout
+      - *install_rust
+      - *restore_rust_cache
       # The gitc integration tests launch the gitd binary next to gitc.
       - run: cargo build --locked -p gitd
       - name: Audit gitd request-time children (event 4688)
+        if: matrix.shard == 'show'
         run: ./bench/windows/request-children.ps1
-      - run: cargo test --locked -p gitc
+      - name: Run gitc tests
+        shell: python
+        run: |
+          import json, subprocess
+
+          metadata = subprocess.check_output(["cargo", "metadata", "--locked", "--no-deps", "--format-version=1"])
+          gitc = next(p for p in json.loads(metadata)["packages"] if p["name"] == "gitc")
+          tests = {(t["kind"][0], t["name"]) for t in gitc["targets"] if t["test"]}
+
+          def take(*names):
+              args = []
+              for name in names:
+                  tests.remove(("test", name))
+                  args.extend(["--test", name])
+              return args
+
+          # Split the two longest binaries into complementary libtest filters.
+          shards = {}
+          for binary, module in [("native", "submodule_status"), ("native_objects", "show")]:
+              args = take(binary) + ["--"]
+              shards[binary] = args + ["--skip", module + "::"]
+              shards[module] = args + [module + "::"]
+          shards["submodules"] = take("native_status_submodule")
+          shards["diff"] = take("native_diff", "pack_index")
+
+          # Keep every other test-enabled target, including new binaries and unit tests.
+          rest = []
+          for kind, name in sorted(tests):
+              if kind in ("bin", "test", "example", "bench"):
+                  rest.extend(["--" + kind, name])
+              else:
+                  rest.append("--lib")
+          shards["rest"] = rest
+          if len(shards) != ${{ strategy.job-total }}:
+              raise SystemExit("Update the gitc matrix to run every shard")
+
+          cargo = ["cargo", "test", "--locked", "-p", "gitc"]
+          shard = "${{ matrix.shard }}"
+          subprocess.run(cargo + shards[shard], check=True)
+          if shard == "rest" and any(t["doctest"] for t in gitc["targets"]):
+              subprocess.run(cargo + ["--doc"], check=True)
 
   windows_gitd:
-    name: Windows / gitd
+    name: Windows / gitd / ${{ matrix.shard }}
     runs-on: windows-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - *checkout
       - *install_rust
       - *restore_rust_cache
       - *install_nextest
-      - run: cargo nextest run --locked -p gitd --status-level pass --final-status-level fail --show-progress none --retries 0 --no-tests fail
+      - run: >-
+          cargo nextest run --locked -p gitd
+          --partition hash:${{ matrix.shard }}/${{ strategy.job-total }}
+          --status-level pass --final-status-level fail --show-progress none --retries 0 --no-tests fail
       - run: cargo test --locked --doc -p gitd
+        if: matrix.shard == 1
 
   config_values_full:
     name: config_values (full matrix)
@@ -126,16 +207,18 @@ jobs:
   windows_check:
     name: check (windows-latest)
     if: always()
-    needs: [windows_workspace, windows_gitc, windows_gitd]
+    needs: [windows_workspace, windows_probes, windows_gitc, windows_gitd]
     runs-on: ubuntu-latest
     steps:
       - name: Require all Windows jobs to pass
         env:
           WORKSPACE_RESULT: ${{ needs.windows_workspace.result }}
+          PROBES_RESULT: ${{ needs.windows_probes.result }}
           GITC_RESULT: ${{ needs.windows_gitc.result }}
           GITD_RESULT: ${{ needs.windows_gitd.result }}
         run: |
-          printf 'workspace: %s\ngitc: %s\ngitd: %s\n' "$WORKSPACE_RESULT" "$GITC_RESULT" "$GITD_RESULT"
+          printf 'workspace: %s\nprobes: %s\ngitc: %s\ngitd: %s\n' "$WORKSPACE_RESULT" "$PROBES_RESULT" "$GITC_RESULT" "$GITD_RESULT"
           test "$WORKSPACE_RESULT" = success &&
+            test "$PROBES_RESULT" = success &&
             test "$GITC_RESULT" = success &&
             test "$GITD_RESULT" = success
