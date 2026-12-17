@@ -165,6 +165,30 @@ fn prepare(name: &str, cmd: &[&str]) -> Result<Command, ()> {
     Ok(check)
 }
 
+pub(crate) fn mutants(package: &str) -> ExitCode {
+    let mut args = vec![
+        "-p",
+        package,
+        "--output",
+        ".scratch",
+        // TMPDIR이 .scratch 아래여도 시험할 복사본이 자기 안에 다시 복사되지 않게 한다.
+        "--gitignore=true",
+        "--cargo-arg=--locked",
+    ];
+    if package == "gitc" {
+        // gitc 시험은 옆에 있는 gitd를 띄운다. 기준 시험부터 새 복사본에 두 binary를
+        // 함께 빌드하되, 변이마다 돌리는 시험은 gitc 것만으로 한정한다.
+        args.extend([
+            "--cargo-arg=--package=gitd",
+            "--test-tool=nextest",
+            "--cargo-test-arg=--filterset=package(gitc)",
+            "--cargo-test-arg=--retries=0",
+            "--cargo-test-arg=--no-tests=fail",
+        ]);
+    }
+    manual("mutants", &args)
+}
+
 /// 수동 도구의 진행 상황과 측정 결과는 성공해도 보인다. missed(2) 등 종료 코드도 그대로 돌려준다.
 pub(crate) fn manual(tool: &str, args: &[&str]) -> ExitCode {
     let Ok(mut cargo) = prepare(tool, &["cargo", tool]) else {

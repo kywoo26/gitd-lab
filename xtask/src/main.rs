@@ -87,20 +87,7 @@ fn main() -> ExitCode {
             eprintln!("usage: cargo xtask mutants <crate>");
             Err(())
         }
-        ["mutants", package] => {
-            return checks::manual(
-                "mutants",
-                &[
-                    "-p",
-                    package,
-                    "--output",
-                    ".scratch",
-                    // TMPDIR이 .scratch 아래여도 변이를 시험할 복사본이 자기 안에 다시 복사되지 않게 한다.
-                    "--gitignore=true",
-                    "--cargo-arg=--locked",
-                ],
-            );
-        }
+        ["mutants", package] => return checks::mutants(package),
         ["llvm-cov"] => return checks::manual("llvm-cov", &["--workspace", "--locked", "--quiet"]),
         ["hack"] => {
             return checks::manual(
