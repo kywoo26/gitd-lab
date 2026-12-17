@@ -17,12 +17,10 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows]
-        suite: [workspace, gitd, gitc, count]
+        suite: [git-path]
         include:
           - os: ubuntu
-            suite: ubuntu
-          - os: ubuntu
-            suite: count
+            suite: test-profile
     steps:
       - uses: actions/checkout@v7
         with:
@@ -40,7 +38,7 @@ jobs:
         if: matrix.suite == 'workspace'
         with:
           tool: cargo-hack@0.6.48
-      - name: Use the CI job's default shell and Git
+      - name: Exercise two paths in the runner's normal shell
         env:
           PYTHONUTF8: '1'
-        run: ${{ matrix.os == 'windows' && 'python' || 'python3' }} bench/time213.py ${{ matrix.suite }} a4f6a14 9f26ec9 ${{ matrix.suite != 'count' && '9f26ec9 a4f6a14' || '' }}
+        run: ${{ matrix.os == 'windows' && 'python' || 'python3' }} bench/probe213.py
