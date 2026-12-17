@@ -22,6 +22,13 @@ SCHEDULE = """    fn next_second() {
         next_second();
     }"""
 
+# attr.tree can change the route when Git would read a racy file's contents.
+INDEX_TIME = """        let tracked = repo.join("tracked.txt").metadata().unwrap().modified().unwrap();
+        let seconds = u64::from(std::env::var_os("CROSS_SECOND").is_some());
+        std::fs::File::open(repo.join(".git/index")).unwrap()
+            .set_modified(tracked + std::time::Duration::from_secs(seconds)).unwrap();
+"""
+
 
 def inventory(root):
     os.chdir(root)
@@ -31,16 +38,25 @@ def inventory(root):
     if source.count(anchor) != 1:
         sys.exit("cannot find the generated status setup")
     path.write_text(source.replace(anchor, anchor.splitlines()[0] + "\n" + SCHEDULE))
+    path = Path("crates/gitd/tests/config_values.rs")
+    source = path.read_text()
+    anchor = '        let config = repo.join(".git/config");'
+    if source.count(anchor) != 1:
+        sys.exit("cannot find the config_values setup")
+    path.write_text(source.replace(anchor, INDEX_TIME + anchor))
     command = ["cargo", "nextest"]
     data = subprocess.check_output(command + ["list", "--locked", "--workspace", "--message-format=json"])
     for binary, suite in sorted(json.loads(data)["rust-suites"].items()):
         for name, case in sorted(suite["testcases"].items()):
             print("test", binary, name, case["ignored"], sep="\t")
 
+    config = ["-p", "gitd", "--test", "config_values"]
     for label, scope, extra in [
         ("default", ["--workspace"], {}),
         ("cross", ["-p", "gitd", "generated_states_match_git_or_fall_back"], {"CROSS_SECOND": "1"}),
-        ("full", ["-p", "gitd", "--test", "config_values"], {"GITD_CONFIG_VALUES_FULL": "1"}),
+        ("config-cross", config, {"CROSS_SECOND": "1"}),
+        ("full", config, {"GITD_CONFIG_VALUES_FULL": "1"}),
+        ("full-cross", config, {"GITD_CONFIG_VALUES_FULL": "1", "CROSS_SECOND": "1"}),
     ]:
         records = root / label
         records.mkdir()
