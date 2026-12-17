@@ -1,41 +1,276 @@
-name: Measure test cost for 213
+name: Verify 211 215 216 together
 
 on:
   push:
-    branches: ['213-*']
+    branches: [213-test-measure]
 
 permissions:
   contents: read
 
 jobs:
-  baseline:
-    if: contains(github.event.head_commit.message, '[measure-213]')
-    name: ${{ matrix.os }} / ${{ matrix.suite }}
-    runs-on: ${{ matrix.os }}-latest
-    timeout-minutes: 75
+  check:
+    name: check (ubuntu-latest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - &checkout
+        uses: actions/checkout@v7
+        with:
+          ref: 6f2cd658012e6bf3b4149038259a792c0dff4f5b
+          fetch-depth: 0
+          persist-credentials: false
+      - &combined
+        name: Apply 215 and 216 to 211 and verify the exact tree
+        shell: python
+        run: |
+          import subprocess as sp
+          for rev in ['fd0621eed4f3c37c8fc8677100fe19684548be97', '9fb8173a2bc513dde0a34937b8ea4bf07d9618cb']:
+              patch = sp.check_output(["git","diff","--full-index","--binary","--no-renames","a49bb29..."+rev])
+              sp.run(["git","apply","--index","--3way","--whitespace=error"],input=patch,check=True)
+          result = sp.check_output(["git","write-tree"],text=True).strip()
+          print("Combined tree",result)
+          if result != "69b4b72ddd48b8e6d841cfe7e3fb6fdc593908ca":
+              raise SystemExit("Combined tree changed")
+      # Installs the toolchain pinned in rust-toolchain.toml.
+      - &install_rust
+        run: rustup toolchain install
+      - &save_rust_cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: check
+          save-if: false
+      # `cargo xtask check`의 deny 검사가 쓴다. version은 mise.toml과 같다.
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: cargo-deny@0.22.3
+      - &install_typos
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: typos@1.53.0
+      - &install_hack
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: cargo-hack@0.6.48
+      - &install_nextest
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: cargo-nextest@0.9.154
+      - run: cargo xtask check
+      - &quick_probe
+        name: Run gitd-probe quick measurement
+        run: cargo run --locked --release -p gitd-probe -- --quick --out "${{ runner.temp }}/gitd-probe.json"
+      - &setup_node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 'lts/*'
+      - &build_probes
+        run: cargo build -p gitd -p gitc -p gitd-probe
+      - &test_node
+        run: node --test clients/node bench/node/replay.test.mjs
+      - &app_baseline
+        name: Replay the app baseline against Git
+        shell: bash
+        run: |
+          ext=
+          if [ "$RUNNER_OS" = Windows ]; then ext=.exe; fi
+          node bench/node/app-baseline.mjs --gitd "target/debug/gitd$ext" --out .scratch/app-baseline --sessions 1
+      - &checkout_cargo
+        name: Check out cargo for the probe A/B check
+        uses: actions/checkout@v7
+        with:
+          repository: rust-lang/cargo
+          ref: 63f1979ed782bd3b910ea8c9488db8ff1d472b59
+          path: .scratch/cargo
+          fetch-depth: 50
+          persist-credentials: false
+      - &probe_ab
+        name: Verify probe A/B against a settled checkout
+        shell: bash
+        run: |
+          git -C .scratch/cargo remote set-url --push origin DISABLED_no_push
+          py=python3
+          ext=
+          if [ "$RUNNER_OS" = Windows ]; then py=python; ext=.exe; fi
+          "$py" bench/prepare-repo.py .scratch/cargo .scratch/repo-preparation.json
+          mkdir -p .scratch/probe
+          "target/debug/gitd-probe$ext" ab --repo .scratch/cargo --dir .scratch/probe --out .scratch/probe-ab.json \
+            --gitd "$PWD/target/debug/gitd$ext" --gitc "$PWD/target/debug/gitc$ext"
+
+  windows_workspace:
+    name: Windows / workspace and quick probe
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - *combined
+      - *install_rust
+      - *save_rust_cache
+      - *install_typos
+      - *install_hack
+      - *install_nextest
+      - run: cargo xtask check --windows-workspace
+      - *quick_probe
+
+  windows_probes:
+    name: Windows / Node and probes
+    runs-on: windows-latest
+    timeout-minutes: 20
+    # Skip debug symbols for the repeated Windows builds. Assertions and overflow checks stay on.
+    env: &windows_test_env
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps:
+      - *checkout
+      - *combined
+      # Test and probe runners only need Cargo, rustc and the standard library.
+      - &install_test_rust
+        name: Use the pinned Rust toolchain
+        shell: python
+        run: |
+          import os, subprocess, tomllib
+          with open("rust-toolchain.toml", "rb") as f:
+              channel = tomllib.load(f)["toolchain"]["channel"]
+          stable = subprocess.run(["rustup", "run", "stable", "rustc", "--version"], capture_output=True, text=True)
+          if stable.returncode == 0 and stable.stdout.split()[:2] == ["rustc", channel]:
+              print("Using preinstalled", stable.stdout.strip())
+              channel = "stable"
+          else:
+              subprocess.run(["rustup", "toolchain", "install", channel, "--profile", "minimal"], check=True)
+          with open(os.environ["GITHUB_ENV"], "a") as env:
+              print("RUSTUP_TOOLCHAIN=" + channel, file=env)
+      # The gitc job builds the standalone gitd dependencies and the gitc test dependencies.
+      - &test_cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: windows-tests
+          save-if: false
+      - *setup_node
+      - *build_probes
+      - *test_node
+      - *app_baseline
+      - *checkout_cargo
+      - *probe_ab
+      - name: Audit gitd request-time children (event 4688)
+        run: ./bench/windows/request-children.ps1
+
+  windows_gitc:
+    name: Windows / gitc / ${{ matrix.shard }}
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env: *windows_test_env
     strategy:
       fail-fast: false
       matrix:
-        os: [windows]
-        suite: [gitd]
+        shard: [native, submodules_and_graph, native_objects, show, native_status_submodule, status_diff, rest]
     steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - run: rustup toolchain install
+      - *checkout
+      - *combined
+      - *install_test_rust
+      - *test_cache
+      # The gitc integration tests launch the gitd binary next to gitc.
+      - run: cargo build --locked -p gitd
+      - name: Run gitc tests
+        shell: python
+        run: |
+          import json, subprocess
+
+          metadata = subprocess.check_output(["cargo", "metadata", "--locked", "--no-deps", "--format-version=1"])
+          gitc = next(p for p in json.loads(metadata)["packages"] if p["name"] == "gitc")
+          tests = {(t["kind"][0], t["name"]) for t in gitc["targets"] if t["test"]}
+
+          def take(*names):
+              args = []
+              for name in names:
+                  tests.remove(("test", name))
+                  args.extend(["--test", name])
+              return args
+
+          # Split the two longest binaries into complementary libtest filters.
+          shards = {}
+          for binary, group, filters in [
+              ("native", "submodules_and_graph", ["submodule_status::", "commit_graph::"]),
+              ("native_objects", "show", ["show::"]),
+          ]:
+              args = take(binary) + ["--"]
+              skip = [arg for pattern in filters for arg in ("--skip", pattern)]
+              shards[binary] = [args + skip]
+              shards[group] = [args + filters]
+
+          # Run whole binaries separately so they never inherit another binary's filters.
+          shards["native"].append(take("native_status_branch"))
+          shards["show"].append(take("object_expressions", "revision_queries"))
+          shards["native_status_submodule"] = [take("native_status_submodule")]
+          shards["status_diff"] = [take("native_status", "native_diff")]
+
+          # Keep every other test-enabled target, including new binaries and unit tests.
+          rest = []
+          for kind, name in sorted(tests):
+              if kind in ("bin", "test", "example", "bench"):
+                  rest.extend(["--" + kind, name])
+              else:
+                  rest.append("--lib")
+          shards["rest"] = [rest] if rest else []
+          if any(t["doctest"] for t in gitc["targets"]):
+              shards["rest"].append(["--doc"])
+          if len(shards) != ${{ strategy.job-total }}:
+              raise SystemExit("Update the gitc matrix to run every shard")
+
+          cargo = ["cargo", "test", "--locked", "-p", "gitc"]
+          for args in shards["${{ matrix.shard }}"]:
+              subprocess.run(cargo + args, check=True)
+
+  windows_gitd:
+    name: Windows / gitd / ${{ matrix.shard }}
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env: *windows_test_env
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - *checkout
+      - *combined
+      - *install_test_rust
+      - *test_cache
+      - *install_nextest
+      - run: >-
+          cargo nextest run --locked -p gitd
+          --partition hash:${{ matrix.shard }}/${{ strategy.job-total }}
+          --status-level pass --final-status-level fail --show-progress none --retries 0 --no-tests fail
+      - run: cargo test --locked --doc -p gitd
+        if: matrix.shard == 1
+
+  config_values_full:
+    name: config_values (full matrix)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - *combined
+      - *install_rust
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: check
           save-if: false
-      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c
-        with:
-          tool: cargo-nextest@0.9.154
-      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c
-        if: matrix.suite == 'workspace'
-        with:
-          tool: cargo-hack@0.6.48
-      - name: Check names and comparisons with both Git paths
+      - run: cargo test --locked -p gitd --test config_values -- --nocapture
         env:
-          PYTHONUTF8: '1'
-        run: python bench/win-audit.py ${{ matrix.suite }}
+          GITD_CONFIG_VALUES_FULL: '1'
+
+  windows_check:
+    name: check (windows-latest)
+    if: always()
+    needs: [windows_workspace, windows_probes, windows_gitc, windows_gitd]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all Windows jobs to pass
+        env:
+          WORKSPACE_RESULT: ${{ needs.windows_workspace.result }}
+          PROBES_RESULT: ${{ needs.windows_probes.result }}
+          GITC_RESULT: ${{ needs.windows_gitc.result }}
+          GITD_RESULT: ${{ needs.windows_gitd.result }}
+        run: |
+          printf 'workspace: %s\nprobes: %s\ngitc: %s\ngitd: %s\n' "$WORKSPACE_RESULT" "$PROBES_RESULT" "$GITC_RESULT" "$GITD_RESULT"
+          test "$WORKSPACE_RESULT" = success &&
+            test "$PROBES_RESULT" = success &&
+            test "$GITC_RESULT" = success &&
+            test "$GITD_RESULT" = success
