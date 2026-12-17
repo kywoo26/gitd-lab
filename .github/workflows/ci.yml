@@ -108,6 +108,18 @@ jobs:
       - run: cargo nextest run --locked -p gitd --status-level fail --final-status-level fail --show-progress none
       - run: cargo test --locked --doc -p gitd
 
+  config_values_full:
+    name: config_values (full matrix)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - *install_rust
+      - *restore_rust_cache
+      - run: cargo test --locked -p gitd --test config_values -- --nocapture
+        env:
+          GITD_CONFIG_VALUES_FULL: '1'
+
   windows_check:
     name: check (windows-latest)
     if: always()
