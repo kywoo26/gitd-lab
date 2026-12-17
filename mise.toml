@@ -3,3 +3,4 @@
 # 전역 설정의 도구까지 설치한다. Rust toolchain은 rust-toolchain.toml이 정한다.
 [tools]
 "aqua:EmbarkStudios/cargo-deny" = "0.22.3"
+"aqua:nextest-rs/nextest/cargo-nextest" = "0.9.154"

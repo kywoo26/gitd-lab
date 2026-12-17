@@ -9,21 +9,22 @@ use std::time::Instant;
 use crate::setup;
 
 pub(crate) type Outcome = Result<(), ()>;
+type Commands = &'static [&'static [&'static str]];
 
-/// 검사 이름과 명령. 첫 칸이 `cargo`이면 이 xtask를 부른 cargo로 실행한다.
-const CHECKS: &[(&str, &[&str])] = &[
-    ("fmt", &["cargo", "fmt", "--all"]),
-    ("fmt-check", &["cargo", "fmt", "--all", "--check"]),
+/// 검사 이름과 명령 목록. 각 명령의 첫 칸이 `cargo`이면 이 xtask를 부른 cargo로 실행한다.
+const CHECKS: &[(&str, Commands)] = &[
+    ("fmt", &[&["cargo", "fmt", "--all"]]),
+    ("fmt-check", &[&["cargo", "fmt", "--all", "--check"]]),
     (
         "lint",
-        &[
+        &[&[
             "cargo",
             "clippy",
             "--workspace",
             "--all-targets",
             "--all-features",
             "--keep-going",
-        ],
+        ]],
     ),
     // library의 단위 시험만 돈다. `tests/`의 통합 시험은 빠진다. `--bins`를 더하면 Cargo가
     // bin만 있는 crate(gitc)의 `tests/` 전용 dev-dependency를 쓰지 않는 의존성으로 보고
@@ -32,45 +33,86 @@ const CHECKS: &[(&str, &[&str])] = &[
     // 멈추지 않고 실패를 모두 보인다.
     (
         "unit",
-        &[
+        &[&[
             "cargo",
             "test",
             "--workspace",
             "--lib",
             "--no-fail-fast",
             "-q",
-        ],
+        ]],
     ),
     (
         "test",
-        &["cargo", "test", "--workspace", "--no-fail-fast", "-q"],
+        &[
+            &[
+                "cargo",
+                "nextest",
+                "run",
+                "--workspace",
+                "--status-level",
+                "fail",
+                "--final-status-level",
+                "fail",
+                "--show-progress",
+                "none",
+                "--no-fail-fast",
+                "--retries",
+                "0",
+                "--no-tests",
+                "fail",
+            ],
+            &["cargo", "test", "--doc", "--workspace"],
+        ],
     ),
     (
         "test-windows",
         &[
-            "cargo",
-            "test",
-            "--workspace",
-            "--exclude",
-            "gitc",
-            "--exclude",
-            "gitd",
-            "--no-fail-fast",
-            "-q",
+            &[
+                "cargo",
+                "nextest",
+                "run",
+                "--workspace",
+                "--status-level",
+                "fail",
+                "--final-status-level",
+                "fail",
+                "--show-progress",
+                "none",
+                "--no-fail-fast",
+                "--retries",
+                "0",
+                "--no-tests",
+                "fail",
+                "--exclude",
+                "gitc",
+                "--exclude",
+                "gitd",
+            ],
+            &[
+                "cargo",
+                "test",
+                "--doc",
+                "--workspace",
+                "--exclude",
+                "gitc",
+                "--exclude",
+                "gitd",
+            ],
         ],
     ),
-    ("doc", &["cargo", "doc", "--workspace", "--no-deps"]),
+    ("doc", &[&["cargo", "doc", "--workspace", "--no-deps"]]),
     // 의존성의 license, 금지 목록, 출처. 설정은 `deny.toml`.
     (
         "deny",
-        &["cargo", "deny", "check", "licenses", "bans", "sources"],
+        &[&["cargo", "deny", "check", "licenses", "bans", "sources"]],
     ),
     // RustSec 보안 공지. 공지 DB를 내려받으므로 network가 필요하다.
-    ("advisories", &["cargo", "deny", "check", "advisories"]),
+    ("advisories", &[&["cargo", "deny", "check", "advisories"]]),
 ];
 
-/// 검사 이름의 명령. 없는 이름이면 None.
-pub(crate) fn command_of(name: &str) -> Option<&'static [&'static str]> {
+/// 검사 이름의 명령 목록. 없는 이름이면 None.
+pub(crate) fn commands_of(name: &str) -> Option<Commands> {
     CHECKS
         .iter()
         .find(|(known, _)| *known == name)
@@ -79,11 +121,12 @@ pub(crate) fn command_of(name: &str) -> Option<&'static [&'static str]> {
 
 /// 검사 하나. 성공하면 한 줄, 실패하면 그 명령의 출력을 그대로 보인다.
 pub(crate) fn check(name: &str) -> Outcome {
-    let Some(cmd) = command_of(name) else {
+    let Some(commands) = commands_of(name) else {
         eprintln!("unknown subcommand: {name}\n{}", crate::USAGE);
         return Err(());
     };
-    run(name, cmd).inspect_err(|()| {
+    let started = Instant::now();
+    commands.iter().try_for_each(|cmd| run(name, cmd)).inspect_err(|()| {
         if name == "fmt-check" {
             eprintln!(
                 "To fix formatting differences, run cargo xtask fmt from the workspace root.\n\
@@ -91,7 +134,9 @@ pub(crate) fn check(name: &str) -> Outcome {
                  Review the diff, stage only what belongs in this commit and commit unrelated formatting separately."
             );
         }
-    })
+    })?;
+    println!("ok {name} ({:.1}s)", started.elapsed().as_secs_f64());
+    Ok(())
 }
 
 /// 차례로 돌리고 처음 실패한 검사에서 멈춘다.
@@ -117,12 +162,8 @@ fn run(name: &str, cmd: &[&str]) -> Outcome {
     for var in HOOK_GIT_VARS {
         check.env_remove(var);
     }
-    let started = Instant::now();
     match check.output() {
-        Ok(out) if out.status.success() => {
-            println!("ok {name} ({:.1}s)", started.elapsed().as_secs_f64());
-            Ok(())
-        }
+        Ok(out) if out.status.success() => Ok(()),
         Ok(out) => {
             // 출력 실패는 무시한다. 검사 결과는 아래 줄과 exit code가 말한다.
             let _ = io::stdout().write_all(&out.stdout);

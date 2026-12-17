@@ -24,6 +24,13 @@ fn main() -> ExitCode {
     if let Ok(version) = std::env::var("FAKE_GIT_VERSION") {
         return fake_git(&args, &version);
     }
+    // Nextest asks for the full list and the ignored list separately.
+    if args.iter().any(|arg| arg == "--list") {
+        if !args.iter().any(|arg| arg == "--ignored") {
+            writeln!(io::stdout().lock(), "check_versions: test").unwrap();
+        }
+        return ExitCode::SUCCESS;
+    }
     check_versions();
     ExitCode::SUCCESS
 }
