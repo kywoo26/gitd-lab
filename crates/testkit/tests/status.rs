@@ -75,6 +75,8 @@ fn status_matches_git() -> io::Result<()> {
         (".", ".git/index"),
     ] {
         let index = copy.path().join(file);
+        let lock = index.with_file_name("objects").join("maintenance.lock");
+        assert!(!lock.try_exists()?, "copied a transient lock in {dir}");
         let before = fs::read(&index)?;
         let refresh = copy.git(&["-C", dir, "update-index", "--really-refresh"])?;
         assert!(refresh.status.success(), "{dir}: {refresh:?}");

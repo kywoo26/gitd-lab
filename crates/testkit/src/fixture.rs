@@ -308,7 +308,14 @@ impl Repo {
         fs::write(source.join("tracked.txt"), "module original\n")?;
         for args in [
             &["add", "tracked.txt"][..],
-            &["commit", "--no-gpg-sign", "-m", "module initial"],
+            &[
+                "-c",
+                "maintenance.auto=false",
+                "commit",
+                "--no-gpg-sign",
+                "-m",
+                "module initial",
+            ],
         ] {
             require_success(args, &self.git.run(&source, args)?)?;
         }
@@ -420,7 +427,17 @@ impl Repo {
     }
 
     fn commit(&self, message: &str) -> io::Result<()> {
-        self.ok(&["commit", "--allow-empty", "--no-gpg-sign", "-m", message])
+        // Detached maintenance can create and remove objects/maintenance.lock
+        // while the initial repository is being copied. Keep this command-local.
+        self.ok(&[
+            "-c",
+            "maintenance.auto=false",
+            "commit",
+            "--allow-empty",
+            "--no-gpg-sign",
+            "-m",
+            message,
+        ])
     }
 
     fn ok(&self, args: &[&str]) -> io::Result<()> {
