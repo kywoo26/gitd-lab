@@ -160,7 +160,7 @@ mod tests {
             (
                 "ci.yml",
                 include_str!("../../.github/workflows/ci.yml"),
-                &["cargo-deny", "cargo-nextest"][..],
+                &["cargo-deny", "cargo-hack", "cargo-nextest"][..],
             ),
             (
                 "advisories.yml",

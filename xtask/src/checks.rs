@@ -3,7 +3,7 @@
 use std::env;
 use std::ffi::OsString;
 use std::io::{self, Write as _};
-use std::process::{Command, ExitCode};
+use std::process::{Command, ExitCode, Stdio};
 use std::time::Instant;
 
 use crate::setup;
@@ -24,6 +24,19 @@ const CHECKS: &[(&str, Commands)] = &[
             "--all-targets",
             "--all-features",
             "--keep-going",
+        ]],
+    ),
+    // workspace를 한꺼번에 빌드하면 다른 member가 켠 의존성 feature가 선언 누락을 가린다.
+    (
+        "hack",
+        &[&[
+            "cargo",
+            "hack",
+            "check",
+            "--workspace",
+            "--all-targets",
+            "--feature-powerset",
+            "--locked",
         ]],
     ),
     // library의 단위 시험만 돈다. `tests/`의 통합 시험은 빠진다. `--bins`를 더하면 Cargo가
@@ -165,7 +178,35 @@ fn prepare(name: &str, cmd: &[&str]) -> Result<Command, ()> {
     Ok(check)
 }
 
+// --no-deps로 packages를 workspace member로 한정한다. 이름을 모르는 cargo-mutants는
+// 경고만 하고 변이 0개로 성공하므로 도구를 부르기 전에 확인한다.
+fn is_workspace_member(package: &str) -> io::Result<bool> {
+    let out = command("cargo")
+        .args(["metadata", "--locked", "--no-deps", "--format-version=1"])
+        .stderr(Stdio::inherit())
+        .output()?;
+    if !out.status.success() {
+        return Err(io::Error::other(out.status.to_string()));
+    }
+    let metadata: serde_json::Value = serde_json::from_slice(&out.stdout)?;
+    let members = metadata["packages"]
+        .as_array()
+        .ok_or_else(|| io::Error::other("missing packages"))?;
+    Ok(members.iter().any(|member| member["name"] == package))
+}
+
 pub(crate) fn mutants(package: &str) -> ExitCode {
+    match is_workspace_member(package) {
+        Ok(true) => {}
+        Ok(false) => {
+            eprintln!("failed mutants: {package:?} is not a workspace member");
+            return ExitCode::FAILURE;
+        }
+        Err(err) => {
+            eprintln!("failed mutants: cargo metadata failed for {package:?}: {err}");
+            return ExitCode::FAILURE;
+        }
+    }
     let mut args = vec![
         "-p",
         package,
@@ -246,4 +287,13 @@ pub(crate) fn command(program: &str) -> Command {
     } else {
         Command::new(program)
     }
+}
+
+#[test]
+fn mutants_requires_an_exact_workspace_member_name() -> io::Result<()> {
+    assert!(is_workspace_member("gitd-proto")?);
+    for name in ["", "gitd-prot", "serde_json"] {
+        assert!(!is_workspace_member(name)?, "{name:?}");
+    }
+    Ok(())
 }

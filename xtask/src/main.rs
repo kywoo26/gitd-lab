@@ -26,9 +26,9 @@ const PRE_COMMIT_IF_MANIFEST: &[&str] = &["advisories"];
 const PRE_PUSH: &[&str] = &["unit", "doc", "deny"];
 /// 작업을 마칠 때와 CI가 돌리는 검사. 커밋하지 않은 작업도 이것으로 검사한다. advisories는
 /// 코드가 그대로여도 새 공지로 실패하므로 CI의 따로 둔 workflow가 돌린다.
-const CHECK: &[&str] = &["fmt-check", "lint", "test", "doc", "deny"];
+const CHECK: &[&str] = &["fmt-check", "lint", "hack", "test", "doc", "deny"];
 /// Windows CI. gitc와 gitd의 시험은 따로 둔 job이 돌린다.
-const CHECK_WINDOWS: &[&str] = &["fmt-check", "lint", "test-windows"];
+const CHECK_WINDOWS: &[&str] = &["fmt-check", "lint", "hack", "test-windows"];
 /// 편집 중에 돌리는 빠른 검사.
 const QUICK: &[&str] = &["fmt-check", "lint", "unit"];
 
@@ -42,13 +42,13 @@ usage: cargo xtask <subcommand>
   pre-commit   commit hook: run checks without editing or staging files
   pre-push     push hook, or check HEAD by hand when no build input is uncommitted
   fmt          rewrite formatting across the workspace without staging
+  hack         check each crate's feature combinations in isolation
   test         workspace tests with nextest, then doctests with cargo
   test-windows same as test, excluding gitc and gitd
   one check:   fmt-check, lint, unit, doc, deny, advisories
 Manual only:
-  mutants <crate>  test mutations in one crate (exit 2 for missed mutants)
+  mutants <crate>  test mutations in one workspace member (exit 2 for missed mutants)
   llvm-cov         report workspace test coverage
-  hack             check each crate's feature combinations
 cargo xtask runs with --locked. If Cargo.lock does not match Cargo.toml, every subcommand fails first.";
 
 fn main() -> ExitCode {
@@ -89,18 +89,6 @@ fn main() -> ExitCode {
         }
         ["mutants", package] => return checks::mutants(package),
         ["llvm-cov"] => return checks::manual("llvm-cov", &["--workspace", "--locked", "--quiet"]),
-        ["hack"] => {
-            return checks::manual(
-                "hack",
-                &[
-                    "check",
-                    "--workspace",
-                    "--all-targets",
-                    "--feature-powerset",
-                    "--locked",
-                ],
-            );
-        }
         [name] => checks::check(name),
         _ => {
             eprintln!("unexpected arguments\n{USAGE}");
@@ -174,6 +162,10 @@ mod tests {
         assert!(!PRE_PUSH.contains(&"test"));
         assert!(CHECK.contains(&"test"));
         assert!(CHECK_WINDOWS.contains(&"test-windows"));
+        assert!(CHECK.contains(&"hack") && CHECK_WINDOWS.contains(&"hack"));
+        for stage in [PRE_COMMIT, PRE_COMMIT_IF_MANIFEST, PRE_PUSH, QUICK] {
+            assert!(!stage.contains(&"hack"));
+        }
 
         for (name, excluded) in [
             ("test", &[][..]),
