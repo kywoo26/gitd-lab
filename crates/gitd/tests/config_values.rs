@@ -3,11 +3,10 @@
 //! Every key the rules check (`gitd::config_rules::keys`) is set, one at a
 //! time, to each value of a corpus for its kind: the spellings the kind
 //! accepts and near misses (case, leading zeros, bases, units, ranges,
-//! spaces, prefixes, missing and empty values). Each form is sent to
-//! `gitd --stdio` for the union of keys checked by all forms, so a key
-//! assigned to the wrong form can still be caught. On Windows, where a git
-//! process costs too much for that, each value meets one form and the
-//! forms take turns (`try_key`). An in-process answer must match git's
+//! spaces, prefixes, missing and empty values). By default each key/value
+//! pair is sent to one form, using the same round-robin order on every OS.
+//! With `GITD_CONFIG_VALUES_FULL=1` every form sees every key/value pair,
+//! including keys checked by other forms. An in-process answer must match git's
 //! stdout and exit code, with nothing on stderr.
 //! A key added to the rules is tried here without a change to this file.
 
@@ -287,22 +286,18 @@ impl Worker {
 
     /// Tries the values of `key` with the form `argv`, which is the form
     /// number `turn.0` of `turn.1`. Returns what was tried and what differed.
-    ///
-    /// Every value meets every form where a git process is cheap. On
-    /// Windows one costs some twenty times more, and the whole product no
-    /// longer fits the time CI gives a job; there every value meets one
-    /// form, each in turn. Values are checked by the same code on both.
     fn try_key(
         &mut self,
         argv: &[&str],
         key: &Key,
         turn: (usize, usize),
+        full: bool,
     ) -> (usize, usize, Vec<String>) {
         let (mut tried, mut native, mut wrong) = (0, 0, Vec::new());
         // Keys with few values start at different forms.
         let first = key.section.len() + key.name.len();
         for (at, value) in corpus(key.value).into_iter().enumerate() {
-            if cfg!(windows) && (first + at) % turn.1 != turn.0 {
+            if !full && (first + at) % turn.1 != turn.0 {
                 continue;
             }
             self.set(key, value.as_deref());
@@ -345,6 +340,7 @@ impl Drop for Worker {
 )]
 fn every_checked_key_and_value_matches_git_or_falls_back() {
     let start = Instant::now();
+    let full = std::env::var_os("GITD_CONFIG_VALUES_FULL").is_some_and(|value| value == "1");
     let forms = form::examples();
     let mut checked: Vec<_> = forms.iter().flat_map(|(form, _)| keys(form)).collect();
     checked.sort_by(|a, b| {
@@ -371,7 +367,7 @@ fn every_checked_key_and_value_matches_git_or_falls_back() {
                     let mut worker = Worker::new();
                     let mut total = (0, 0, Vec::new());
                     for &(argv, key, turn) in keys {
-                        let (tried, native, wrong) = worker.try_key(argv, key, turn);
+                        let (tried, native, wrong) = worker.try_key(argv, key, turn, full);
                         total.0 += tried;
                         total.1 += native;
                         total.2.extend(wrong);
