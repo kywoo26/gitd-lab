@@ -15,11 +15,15 @@ fn docs_only_commit_checks_staged_content_and_config() -> io::Result<()> {
 
     let mut hook = repo.command(env!("CARGO_BIN_EXE_xtask"));
     hook.env_remove("CARGO_MANIFEST_DIR").arg("pre-commit");
-    for (staged, unstaged, pass) in [("before", "after", false), ("after", "before", true)] {
+    for (staged, unstaged, literal, pass) in [
+        ("before", "after", "0", false),
+        ("before", "after", "1", false),
+        ("after", "before", "0", true),
+    ] {
         fs::write(&doc, staged)?;
         assert!(repo.git(&["add", "new file.md"])?.status.success());
         fs::write(&doc, unstaged)?;
-        let out = hook.output()?;
+        let out = hook.env("GIT_LITERAL_PATHSPECS", literal).output()?;
         assert_eq!(out.status.success(), pass, "{out:?}");
         let output = String::from_utf8_lossy(&out.stdout);
         if pass {

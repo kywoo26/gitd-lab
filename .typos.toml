@@ -5,10 +5,11 @@ ignore-hidden = false
 ignore-global = false
 ignore-parent = false
 extend-exclude = [
-    ".git",                # Git 내부 자료 또는 worktree의 저장소 경로
-    "Cargo.lock",          # Cargo가 생성한 의존성 정보
-    "docs/report/data/",   # 보고서용으로 변환한 측정 결과
-    "docs/research/data/", # 측정 원자료와 실험에 사용한 패치
+    ".git",                       # Git 내부 자료 또는 worktree의 저장소 경로
+    "Cargo.lock",                 # Cargo가 생성한 의존성 정보
+    "docs/report/data/**/*.json", # 보고서용으로 변환한 측정 결과
+    "docs/report/data/bundle.js", # 같은 JSON을 묶어 생성한 스크립트
+    "docs/research/data/",        # 측정 원자료와 실험에 사용한 패치
 ]
 
 [type.rust]

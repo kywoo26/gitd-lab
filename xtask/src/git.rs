@@ -53,16 +53,21 @@ pub(crate) fn staged_files() -> io::Result<tempfile::TempDir> {
             "--no-renames",
             "--diff-filter=d",
             "-z",
-            "--",
-            ":!.typos.toml",
         ])
         .stderr(Stdio::inherit())
         .output()?;
     if !files.status.success() {
         return Err(io::Error::other("git diff --cached failed"));
     }
-    // 설정은 이번 커밋에서 바뀌지 않아도 한 번 포함한다.
-    files.stdout.extend_from_slice(b".typos.toml\0");
+    // git --literal-pathspecs commit에서는 제외 패턴도 파일명으로 해석된다.
+    // 경로를 제한하지 않고 목록에 없는 설정만 덧붙인다.
+    if !files
+        .stdout
+        .split(|&byte| byte == 0)
+        .any(|path| path == b".typos.toml")
+    {
+        files.stdout.extend_from_slice(b".typos.toml\0");
+    }
 
     std::fs::create_dir_all(".scratch")?;
     let dir = tempfile::tempdir_in(".scratch")?;
