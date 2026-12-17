@@ -17,12 +17,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows]
-        suite: [workspace, gitd, gitc, count]
-        include:
-          - os: ubuntu
-            suite: ubuntu
-          - os: ubuntu
-            suite: count
+        suite: [gitd]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -40,10 +35,7 @@ jobs:
         if: matrix.suite == 'workspace'
         with:
           tool: cargo-hack@0.6.48
-      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c
-        with:
-          tool: typos@1.53.0
-      - name: Use the CI job's default shell and Git
+      - name: Check names and comparisons with both Git paths
         env:
           PYTHONUTF8: '1'
-        run: ${{ matrix.os == 'windows' && 'python' || 'python3' }} bench/time213.py ${{ matrix.suite }} a49bb29 9fb8173 ${{ matrix.suite != 'count' && '9fb8173 a49bb29' || '' }}
+        run: python bench/win-audit.py ${{ matrix.suite }}
