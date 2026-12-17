@@ -2347,6 +2347,8 @@ name = "xtask"
 version = "0.3.0"
 dependencies = [
  "serde_json",
+ "tempfile",
+ "testkit",
 ]
 
 [[package]]
