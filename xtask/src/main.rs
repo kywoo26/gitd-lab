@@ -51,6 +51,7 @@ usage: cargo xtask <subcommand>
   one check:   fmt-check, lint, unit, doc, deny, advisories
 Manual only:
   mutants <crate>  test mutations in one workspace member (exit 2 for missed mutants)
+  fuzz             test request and frame readers for 60 seconds on Linux (nonzero exit on failure)
   llvm-cov         report workspace test coverage
 cargo xtask runs with --locked. If Cargo.lock does not match Cargo.toml, every subcommand fails first.";
 
@@ -91,6 +92,24 @@ fn main() -> ExitCode {
             Err(())
         }
         ["mutants", package] => return checks::mutants(package),
+        ["fuzz"] if !cfg!(target_os = "linux") => {
+            eprintln!("failed fuzz: this project configures nightly and libFuzzer only on Linux");
+            Err(())
+        }
+        ["fuzz"] => {
+            // mise의 cargo-fuzz가 빌드된 musl 대신 현재 Rust의 host를 쓴다.
+            return checks::manual(
+                "fuzz",
+                &[
+                    "run",
+                    "protocol",
+                    "--dev",
+                    "--target=host-tuple",
+                    "--",
+                    "-max_total_time=60",
+                ],
+            );
+        }
         ["llvm-cov"] => return checks::manual("llvm-cov", &["--workspace", "--locked", "--quiet"]),
         [name] => checks::run_all(&[name]),
         _ => {

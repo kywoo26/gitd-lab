@@ -171,7 +171,14 @@ fn prepare(name: &str, cmd: &[&str]) -> Result<Command, ()> {
         eprintln!("failed {name}: {hint}");
         return Err(());
     }
-    let mut check = command(program);
+    // xtask의 CARGO는 stable 실행 파일이다. fuzz만 rustup을 통해 고정한 nightly로 돌린다.
+    let mut check = if cmd == ["cargo", "fuzz"] {
+        let mut nightly = command("rustup");
+        nightly.args(["run", setup::FUZZ_TOOLCHAIN, program]);
+        nightly
+    } else {
+        command(program)
+    };
     check.args(args);
     // git이 hook에 넘긴 저장소 위치 변수는 검사에 물려주지 않는다. 시험이 띄운 git이 이 저장소의 index와 worktree를 쓰게 된다.
     for var in HOOK_GIT_VARS {

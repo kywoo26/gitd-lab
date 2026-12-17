@@ -1,0 +1,23 @@
+[package]
+name = "gitd-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+gitd-proto = { path = "../crates/gitd-proto" }
+libfuzzer-sys = "0.4.13"
+
+# nightly와 libFuzzer는 수동 시험 전용이다.
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "protocol"
+path = "fuzz_targets/protocol.rs"
+test = false
+doc = false
+bench = false

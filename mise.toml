@@ -5,6 +5,7 @@
 "aqua:EmbarkStudios/cargo-deny" = "0.22.3"
 "aqua:nextest-rs/nextest/cargo-nextest" = "0.9.154"
 "github:sourcefrog/cargo-mutants" = "27.1.0"
+"github:rust-fuzz/cargo-fuzz" = "0.13.2"
 "aqua:taiki-e/cargo-llvm-cov" = "0.9.4"
 "github:taiki-e/cargo-hack" = "0.6.48"
 "aqua:crate-ci/typos" = "1.53.0"

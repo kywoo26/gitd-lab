@@ -8,6 +8,8 @@ use crate::git::git_lines;
 
 /// `setup`이 켜는 hook 폴더(git 저장소 루트 기준). worktree는 저장소의 git 설정을 함께 쓴다.
 const HOOKS_PATH: &str = ".githooks";
+/// 루트의 stable과 별개로 수동 fuzz 시험에만 쓴다.
+pub(crate) const FUZZ_TOOLCHAIN: &str = "nightly-2026-12-16";
 /// 고정한 도구: (그 도구를 부르는 명령의 앞부분, 설치 이름, 고정한 version).
 /// `MISE`면 설치 이름은 `mise.toml`의 도구 이름이고, 아니면 crate 이름이다.
 const TOOLS: &[(&[&str], &str, &str)] = &[
@@ -26,6 +28,7 @@ const TOOLS: &[(&[&str], &str, &str)] = &[
         "github:sourcefrog/cargo-mutants",
         "27.1.0",
     ),
+    (&["cargo", "fuzz"], "github:rust-fuzz/cargo-fuzz", "0.13.2"),
     (
         &["cargo", "llvm-cov"],
         "aqua:taiki-e/cargo-llvm-cov",
@@ -42,6 +45,9 @@ pub(crate) fn setup() -> Outcome {
     println!("ok git hook: core.hooksPath = {HOOKS_PATH}");
     let mut missing = false;
     for (prefix, name, version) in TOOLS {
+        if !cfg!(target_os = "linux") && *prefix == ["cargo", "fuzz"] {
+            continue;
+        }
         // version은 낱말 단위로 견준다. "0.2"가 "0.22.3"에 맞았다고 보지 않는다.
         let have =
             tool_version(prefix).is_some_and(|out| out.split_whitespace().any(|w| w == *version));
@@ -52,6 +58,16 @@ pub(crate) fn setup() -> Outcome {
             println!(
                 "{name} {version} is not installed (or another version is). {}",
                 install_hint(name, version)
+            );
+        }
+    }
+    if cfg!(target_os = "linux") {
+        if tool_version(&["rustup", "run", FUZZ_TOOLCHAIN, "rustc"]).is_some() {
+            println!("ok {FUZZ_TOOLCHAIN}");
+        } else {
+            missing = true;
+            println!(
+                "fuzz needs {FUZZ_TOOLCHAIN}. install: rustup toolchain install {FUZZ_TOOLCHAIN} --profile minimal"
             );
         }
     }
@@ -130,7 +146,7 @@ pub(crate) fn warn_if_hooks_off() {
 mod tests {
     use std::collections::BTreeSet;
 
-    use super::TOOLS;
+    use super::{FUZZ_TOOLCHAIN, TOOLS};
 
     fn version(tool: &str) -> &'static str {
         TOOLS
@@ -153,6 +169,15 @@ mod tests {
             .collect();
         let expected = TOOLS.iter().map(|&(_, name, v)| (name, v)).collect();
         assert_eq!(pins, expected, "mise.toml [tools]");
+    }
+
+    #[test]
+    fn fuzz_toolchain_matches_setup() {
+        let channel = include_str!("../../fuzz/rust-toolchain.toml")
+            .lines()
+            .find_map(|line| line.strip_prefix("channel = "))
+            .map(|value| value.trim_matches('"'));
+        assert_eq!(channel, Some(FUZZ_TOOLCHAIN), "fuzz/rust-toolchain.toml");
     }
 
     #[test]
