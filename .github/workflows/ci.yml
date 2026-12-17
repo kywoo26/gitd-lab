@@ -171,10 +171,15 @@ jobs:
               ("native_objects", "show", ["show::"]),
           ]:
               args = take(binary) + ["--"]
-              shards[binary] = args + [arg for pattern in filters for arg in ("--skip", pattern)]
-              shards[group] = args + filters
-          shards["native_status_submodule"] = take("native_status_submodule")
-          shards["status_diff"] = take("native_status", "native_status_branch", "native_diff")
+              skip = [arg for pattern in filters for arg in ("--skip", pattern)]
+              shards[binary] = [args + skip]
+              shards[group] = [args + filters]
+
+          # Run whole binaries separately so they never inherit another binary's filters.
+          shards["native"].append(take("native_status_branch"))
+          shards["show"].append(take("object_expressions", "revision_queries"))
+          shards["native_status_submodule"] = [take("native_status_submodule")]
+          shards["status_diff"] = [take("native_status", "native_diff")]
 
           # Keep every other test-enabled target, including new binaries and unit tests.
           rest = []
@@ -183,15 +188,15 @@ jobs:
                   rest.extend(["--" + kind, name])
               else:
                   rest.append("--lib")
-          shards["rest"] = rest
+          shards["rest"] = [rest] if rest else []
+          if any(t["doctest"] for t in gitc["targets"]):
+              shards["rest"].append(["--doc"])
           if len(shards) != ${{ strategy.job-total }}:
               raise SystemExit("Update the gitc matrix to run every shard")
 
           cargo = ["cargo", "test", "--locked", "-p", "gitc"]
-          shard = "${{ matrix.shard }}"
-          subprocess.run(cargo + shards[shard], check=True)
-          if shard == "rest" and any(t["doctest"] for t in gitc["targets"]):
-              subprocess.run(cargo + ["--doc"], check=True)
+          for args in shards["${{ matrix.shard }}"]:
+              subprocess.run(cargo + args, check=True)
 
   windows_gitd:
     name: Windows / gitd / ${{ matrix.shard }}
