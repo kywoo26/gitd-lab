@@ -32,34 +32,23 @@ fn status_matches_git() -> io::Result<()> {
             continue;
         }
         let repo = Repo::new(fixture)?;
+        let path = "module/tracked.txt";
         let repo: &Repo = match fixture {
-            SubmoduleClean => first_module.insert(repo),
+            SubmoduleClean => {
+                // Keep the bytes Git checked out, including the configured line ending.
+                let original = fs::read(repo.path().join(path))?;
+                &first_module.insert((repo, original)).0
+            }
             SubmoduleModified => {
-                let first = first_module.take().unwrap();
-                let path = "module/tracked.txt";
-                assert_eq!(fs::read(first.path().join(path))?, b"module original\n");
+                let (first, original) = first_module.take().unwrap();
+                assert_eq!(fs::read(first.path().join(path))?, original);
+                assert_ne!(original, b"module modified\n");
                 assert_eq!(fs::read(repo.path().join(path))?, b"module modified\n");
+                assert_eq!(source_links(&first)?, source_links(&repo)?);
                 &repo
             }
             _ => &repo,
         };
-        if matches!(fixture, SubmoduleClean | SubmoduleModified) {
-            let dir = repo
-                .path()
-                .parent()
-                .unwrap()
-                .file_name()
-                .unwrap()
-                .to_string_lossy();
-            for file in [
-                ".git/config",
-                ".git/modules/module/config",
-                ".git/modules/module/logs/HEAD",
-            ] {
-                let text = fs::read_to_string(repo.path().join(file))?;
-                assert!(text.contains(dir.as_ref()), "{name}: source URL in {file}");
-            }
-        }
         let expected = repo.git(&args)?;
         assert!(expected.status.success(), "{name}: {:?}", expected.stderr);
         // In a consumer crate, this call is replaced with the command under test.
@@ -83,6 +72,26 @@ fn status_matches_git() -> io::Result<()> {
         assert!(fs::read(&index)? == before, "stale stat data in {file}");
     }
     Ok(())
+}
+
+// Check both URLs and compare Git's own view of the clone log. The
+// system config can select reftable or disable reflogs entirely.
+fn source_links(repo: &Repo) -> io::Result<String> {
+    let dir = repo
+        .path()
+        .parent()
+        .and_then(|dir| dir.file_name())
+        .ok_or_else(|| io::Error::other("missing fixture name"))?
+        .to_string_lossy();
+    for file in [".git/config", ".git/modules/module/config"] {
+        let text = fs::read_to_string(repo.path().join(file))?;
+        assert!(text.contains(dir.as_ref()), "source URL in {file}");
+    }
+    let log = repo.git(&["-C", "module", "reflog", "show", "--format=%gs", "HEAD"])?;
+    assert!(log.status.success(), "{log:?}");
+    let text = std::str::from_utf8(&log.stdout).map_err(io::Error::other)?;
+    assert!(text.is_empty() || text.contains(dir.as_ref()), "{text}");
+    Ok(text.replace(dir.as_ref(), "<repo>"))
 }
 
 #[test]

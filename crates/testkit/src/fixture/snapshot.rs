@@ -103,6 +103,15 @@ impl Repo {
         self.initial(Fixture::Clean)?;
         if submodule {
             self.submodule()?;
+            // init.defaultRefFormat may put the absolute clone URL in a
+            // binary reflog. Let Git create that repository each time.
+            if self
+                .path()
+                .join(".git/modules/module/reftable")
+                .try_exists()?
+            {
+                return Ok(());
+            }
         }
         // Concurrent first calls each use their own real repository.
         let _ = slot.set(Snapshot::capture(self.temp.path(), submodule)?);
