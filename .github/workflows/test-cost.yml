@@ -17,7 +17,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows]
-        suite: [gitc, gitd]
+        suite: [gitc]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -35,7 +35,8 @@ jobs:
         if: matrix.suite == 'workspace'
         with:
           tool: cargo-hack@0.6.48
-      - name: Check names and comparisons with both Git paths
+      - name: Report per-test times in the same shell as ordinary CI
         env:
           PYTHONUTF8: '1'
-        run: python bench/win-audit.py ${{ matrix.suite }}
+          LINK_COST: '1'
+        run: python bench/time213.py gitc a4f6a14 a4f6a14

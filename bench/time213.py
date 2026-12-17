@@ -25,10 +25,7 @@ run(['git','--version'])
 run(['git','--exec-path'])
 run(['rustc','-Vv'])
 print('CPU',os.cpu_count(),flush=True)
-if len(set(revs))>1 and (root/'target').exists():
-    shutil.copytree(root/'target',root/'target-b',symlinks=True)
 for i,rev in enumerate(revs):
-    os.environ['CARGO_TARGET_DIR']=str(root/('target' if rev==revs[0] else 'target-b'))
     src=root/'.scratch'/('src-'+rev)
     print('SOURCE',rev,'round',i,flush=True)
     if not (src/"Cargo.toml").exists():
@@ -55,9 +52,26 @@ for i,rev in enumerate(revs):
             tests.append(a)
     if group=='gitc':
         start=time.monotonic()
-        cargo("test","--locked",*args)
+        for a in sorted(tests,key=lambda a:a['target']['name']):
+            n=a['target']['name']
+            print('BINARY',n,flush=True)
+            t=time.monotonic()
+            run([a['executable'],'-Z','unstable-options','--report-time'],cwd='crates/gitc',env=dict(os.environ,RUSTC_BOOTSTRAP='1'))
+            print('BINWALL',n,round(time.monotonic()-t,3),flush=True)
         print('GITCWALL',round(time.monotonic()-start,3),flush=True)
     else:
         cargo(*nextest,*args)
         cargo('test','--locked','--doc',*args)
     os.chdir(root)
+if 'LINK_COST' in os.environ and group!='count':
+    assert (src/"Cargo.toml").is_file()
+    os.chdir(src)
+    for a in tests:
+        t=a['target']
+        kind=t['kind'][0]
+        if kind not in ["test","lib","bin","cdylib"]:continue
+        spec=['--lib'] if kind in ["lib","cdylib"] else ['--'+kind,t['name']]
+        pkg=Path(a['manifest_path']).parent.name
+        result=cargo('rustc','--locked','--profile','test','-p',pkg,*spec,'--','-Ztime-passes',env=dict(os.environ,RUSTC_BOOTSTRAP='1'),stdout=sp.PIPE,stderr=sp.STDOUT)
+        for line in result.stdout.decode(errors='replace').splitlines():
+            if re.search(r'(run_linker|\btotal)$',line):print('RUSTC',pkg,t['name'],line,flush=True)
