@@ -72,8 +72,7 @@ pub(crate) fn side_branch(harness: &Harness) {
 
 /// Runs the cases, with `prepare` run in every repository before its setup.
 pub(crate) fn run(cases: &[Case], prepare: fn(&Harness)) {
-    let extra_forms = [DESKTOP, QUIET, V1, DIFF];
-    for (index, case) in cases.iter().enumerate() {
+    for case in cases {
         let mut harness = Harness::new(case.fixture);
         case.name.clone_into(&mut harness.name);
         let env = case.env.iter();
@@ -82,10 +81,8 @@ pub(crate) fn run(cases: &[Case], prepare: fn(&Harness)) {
         (case.setup)(&harness);
         harness.cwd = harness.repo.path().join(case.cwd);
         harness.assert(case.args, case.expect);
-        // Spread the extra output comparisons over the table. The primary
-        // form above still checks the route for this particular case.
-        let args = extra_forms[index % extra_forms.len()];
-        if args != case.args {
+        // Whatever the first form does, the others must agree with git too.
+        for args in [DESKTOP, QUIET, V1, DIFF] {
             let git = harness.git(args);
             testkit::assert_git_eq(&harness.name, args, &git, &harness.gitc(args));
         }
