@@ -16,11 +16,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows]
-        suite: [git-path]
-        include:
-          - os: ubuntu
-            suite: test-profile
+        os: [ubuntu]
+        suite: [engine-build]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -38,7 +35,5 @@ jobs:
         if: matrix.suite == 'workspace'
         with:
           tool: cargo-hack@0.6.48
-      - name: Exercise two paths in the runner's normal shell
-        env:
-          PYTHONUTF8: '1'
-        run: ${{ matrix.os == 'windows' && 'python' || 'python3' }} bench/probe213.py
+      - name: Compare compile and execution time by crate
+        run: python3 bench/probe213.py
