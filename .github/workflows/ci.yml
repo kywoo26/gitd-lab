@@ -109,18 +109,13 @@ jobs:
       - *checkout
       # Test and probe runners only need Cargo, rustc and the standard library.
       - &install_test_rust
-        name: Use the pinned Rust toolchain
+        name: Install the pinned minimal Rust toolchain
         shell: python
         run: |
           import os, subprocess, tomllib
           with open("rust-toolchain.toml", "rb") as f:
               channel = tomllib.load(f)["toolchain"]["channel"]
-          stable = subprocess.run(["rustup", "run", "stable", "rustc", "--version"], capture_output=True, text=True)
-          if stable.returncode == 0 and stable.stdout.split()[:2] == ["rustc", channel]:
-              print("Using preinstalled", stable.stdout.strip())
-              channel = "stable"
-          else:
-              subprocess.run(["rustup", "toolchain", "install", channel, "--profile", "minimal"], check=True)
+          subprocess.run(["rustup", "toolchain", "install", channel, "--profile", "minimal"], check=True)
           with open(os.environ["GITHUB_ENV"], "a") as env:
               print("RUSTUP_TOOLCHAIN=" + channel, file=env)
       # The gitc job builds the standalone gitd dependencies and the gitc test dependencies.
