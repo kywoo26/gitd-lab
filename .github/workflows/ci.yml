@@ -87,17 +87,11 @@ jobs:
     steps:
       - *checkout
       - *install_rust
-      # Save debug and release dependencies together. Other Windows jobs only restore.
       - *save_rust_cache
       - *install_hack
       - *install_nextest
       - run: cargo xtask check --windows-workspace
       - *quick_probe
-      # Also cache the dependency features used by the standalone gitd build.
-      - &build_gitd
-        run: cargo build --locked -p gitd
-      - name: Audit gitd request-time children (event 4688)
-        run: ./bench/windows/request-children.ps1
 
   windows_probes:
     name: Windows / Node and probe A/B
@@ -105,12 +99,23 @@ jobs:
     timeout-minutes: 20
     steps:
       - *checkout
-      - *install_rust
-      - &restore_rust_cache
+      # Test and probe runners only need Cargo, rustc and the standard library.
+      - &install_test_rust
+        name: Install the pinned minimal Rust toolchain
+        shell: python
+        run: |
+          import os, subprocess, tomllib
+          with open("rust-toolchain.toml", "rb") as f:
+              channel = tomllib.load(f)["toolchain"]["channel"]
+          subprocess.run(["rustup", "toolchain", "install", channel, "--profile", "minimal"], check=True)
+          with open(os.environ["GITHUB_ENV"], "a") as env:
+              print("RUSTUP_TOOLCHAIN=" + channel, file=env)
+      # The gitc job builds the standalone gitd dependencies and the gitc test dependencies.
+      - &test_cache
         uses: Swatinem/rust-cache@v2
         with:
-          shared-key: check
-          save-if: false
+          shared-key: windows-tests
+          save-if: ${{ github.job == 'windows_gitc' && matrix.shard == 'show' }}
       - *setup_node
       - *build_probes
       - *test_node
@@ -128,10 +133,13 @@ jobs:
         shard: [native, submodule_status, native_objects, show, native_status_submodule, status_diff, rest]
     steps:
       - *checkout
-      - *install_rust
-      - *restore_rust_cache
+      - *install_test_rust
+      - *test_cache
       # The gitc integration tests launch the gitd binary next to gitc.
-      - *build_gitd
+      - run: cargo build --locked -p gitd
+      - name: Audit gitd request-time children (event 4688)
+        if: matrix.shard == 'show'
+        run: ./bench/windows/request-children.ps1
       - name: Run gitc tests
         shell: python
         run: |
@@ -184,8 +192,8 @@ jobs:
         shard: [1, 2, 3]
     steps:
       - *checkout
-      - *install_rust
-      - *restore_rust_cache
+      - *install_test_rust
+      - *test_cache
       - *install_nextest
       - run: >-
           cargo nextest run --locked -p gitd
@@ -201,7 +209,10 @@ jobs:
     steps:
       - *checkout
       - *install_rust
-      - *restore_rust_cache
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: check
+          save-if: false
       - run: cargo test --locked -p gitd --test config_values -- --nocapture
         env:
           GITD_CONFIG_VALUES_FULL: '1'
