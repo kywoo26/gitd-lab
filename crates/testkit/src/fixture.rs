@@ -9,6 +9,8 @@ use tempfile::TempDir;
 
 use crate::Git;
 
+mod snapshot;
+
 /// Small repository states exercised by the status parity tests.
 #[derive(Clone, Copy, Debug)]
 pub enum Fixture {
@@ -140,7 +142,7 @@ impl Repo {
         self.git.command(program, self.path())
     }
 
-    fn setup(&self, fixture: Fixture) -> io::Result<()> {
+    fn initial(&self, fixture: Fixture) -> io::Result<()> {
         let ref_format = if matches!(fixture, Fixture::Reftable) {
             "--ref-format=reftable"
         } else {
@@ -165,10 +167,19 @@ impl Repo {
             }
         }
         self.ok(&["add", "--all"])?;
-        self.commit("initial")?;
+        self.commit("initial")
+    }
 
+    fn setup(&self, fixture: Fixture) -> io::Result<()> {
         match fixture {
-            Fixture::Clean | Fixture::Unborn | Fixture::Reftable => Ok(()),
+            Fixture::Unborn | Fixture::SparseIndex | Fixture::Reftable => self.initial(fixture)?,
+            Fixture::SubmoduleClean | Fixture::SubmoduleModified => self.seed(true)?,
+            _ => self.seed(false)?,
+        }
+        match fixture {
+            Fixture::Clean | Fixture::SubmoduleClean | Fixture::Unborn | Fixture::Reftable => {
+                Ok(())
+            }
             Fixture::Merges => self.merges(),
             Fixture::AmbiguousHead => self.ok(&["update-ref", "refs/tags/HEAD", "HEAD"]),
             Fixture::Shallow => {
@@ -230,8 +241,8 @@ impl Repo {
                 }
                 Ok(())
             }
-            Fixture::SubmoduleClean | Fixture::SubmoduleModified => {
-                self.submodule(matches!(fixture, Fixture::SubmoduleModified))
+            Fixture::SubmoduleModified => {
+                fs::write(self.path.join("module/tracked.txt"), "module modified\n")
             }
             Fixture::SparseIndex => {
                 self.ok(&["sparse-checkout", "set", "--cone", "--sparse-index", "in"])
@@ -284,7 +295,7 @@ impl Repo {
         }
     }
 
-    fn submodule(&self, modified: bool) -> io::Result<()> {
+    fn submodule(&self) -> io::Result<()> {
         let source = self.temp.path().join("module-source");
         fs::create_dir(&source)?;
         let init = [
@@ -309,11 +320,7 @@ impl Repo {
             "../module-source",
             "module",
         ])?;
-        self.commit("add submodule")?;
-        if modified {
-            fs::write(self.path.join("module/tracked.txt"), "module modified\n")?;
-        }
-        Ok(())
+        self.commit("add submodule")
     }
 
     /// History made with `commit-tree`, so that each commit has its own
