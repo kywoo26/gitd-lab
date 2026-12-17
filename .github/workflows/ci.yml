@@ -105,7 +105,7 @@ jobs:
       - *install_rust
       - *restore_rust_cache
       - *install_nextest
-      - run: cargo nextest run --locked -p gitd --status-level fail --final-status-level fail --show-progress none
+      - run: cargo nextest run --locked -p gitd --status-level fail --final-status-level fail --show-progress none --retries 0 --no-tests fail
       - run: cargo test --locked --doc -p gitd
 
   config_values_full:

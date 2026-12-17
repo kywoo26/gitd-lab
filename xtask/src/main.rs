@@ -164,6 +164,9 @@ mod tests {
                 unreachable!("{name} must run two commands");
             };
             assert!(nextest.starts_with(&["cargo", "nextest", "run", "--workspace"]));
+            for required in [["--retries", "0"], ["--no-tests", "fail"]] {
+                assert!(nextest.windows(2).any(|args| args == required));
+            }
             assert_eq!(
                 nextest
                     .iter()
