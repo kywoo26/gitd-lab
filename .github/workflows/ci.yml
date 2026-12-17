@@ -99,7 +99,7 @@ jobs:
       - *quick_probe
 
   windows_probes:
-    name: Windows / Node and probe A/B
+    name: Windows / Node and probes
     runs-on: windows-latest
     timeout-minutes: 20
     # Skip debug symbols for the repeated Windows builds. Assertions and overflow checks stay on.
@@ -130,6 +130,8 @@ jobs:
       - *app_baseline
       - *checkout_cargo
       - *probe_ab
+      - name: Audit gitd request-time children (event 4688)
+        run: ./bench/windows/request-children.ps1
 
   windows_gitc:
     name: Windows / gitc / ${{ matrix.shard }}
@@ -139,16 +141,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [native, submodule_status, native_objects, show, native_status_submodule, status_diff, rest]
+        shard: [native, submodules_and_graph, native_objects, show, native_status_submodule, status_diff, rest]
     steps:
       - *checkout
       - *install_test_rust
       - *test_cache
       # The gitc integration tests launch the gitd binary next to gitc.
       - run: cargo build --locked -p gitd
-      - name: Audit gitd request-time children (event 4688)
-        if: matrix.shard == 'show'
-        run: ./bench/windows/request-children.ps1
       - name: Run gitc tests
         shell: python
         run: |
@@ -167,10 +166,13 @@ jobs:
 
           # Split the two longest binaries into complementary libtest filters.
           shards = {}
-          for binary, module in [("native", "submodule_status"), ("native_objects", "show")]:
+          for binary, group, filters in [
+              ("native", "submodules_and_graph", ["submodule_status::", "commit_graph::"]),
+              ("native_objects", "show", ["show::"]),
+          ]:
               args = take(binary) + ["--"]
-              shards[binary] = args + ["--skip", module + "::"]
-              shards[module] = args + [module + "::"]
+              shards[binary] = args + [arg for pattern in filters for arg in ("--skip", pattern)]
+              shards[group] = args + filters
           shards["native_status_submodule"] = take("native_status_submodule")
           shards["status_diff"] = take("native_status", "native_status_branch", "native_diff")
 
