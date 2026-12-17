@@ -3,7 +3,7 @@
 use std::env;
 use std::ffi::OsString;
 use std::io::{self, Write as _};
-use std::process::Command;
+use std::process::{Command, ExitCode, Stdio};
 use std::time::Instant;
 
 use crate::setup;
@@ -24,6 +24,19 @@ const CHECKS: &[(&str, Commands)] = &[
             "--all-targets",
             "--all-features",
             "--keep-going",
+        ]],
+    ),
+    // workspace를 한꺼번에 빌드하면 다른 member가 켠 의존성 feature가 선언 누락을 가린다.
+    (
+        "hack",
+        &[&[
+            "cargo",
+            "hack",
+            "check",
+            "--workspace",
+            "--all-targets",
+            "--feature-powerset",
+            "--locked",
         ]],
     ),
     // library의 단위 시험만 돈다. `tests/`의 통합 시험은 빠진다. `--bins`를 더하면 Cargo가
@@ -147,7 +160,7 @@ pub(crate) fn run_all(names: &[&str]) -> Outcome {
 /// git이 hook을 실행할 때 넘기는, 저장소 위치를 정하는 변수.
 const HOOK_GIT_VARS: &[&str] = &["GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE"];
 
-fn run(name: &str, cmd: &[&str]) -> Outcome {
+fn prepare(name: &str, cmd: &[&str]) -> Result<Command, ()> {
     let Some((program, args)) = cmd.split_first() else {
         return Err(());
     };
@@ -162,6 +175,95 @@ fn run(name: &str, cmd: &[&str]) -> Outcome {
     for var in HOOK_GIT_VARS {
         check.env_remove(var);
     }
+    Ok(check)
+}
+
+// --no-deps로 packages를 workspace member로 한정한다. 이름을 모르는 cargo-mutants는
+// 경고만 하고 변이 0개로 성공하므로 도구를 부르기 전에 확인한다.
+fn is_workspace_member(package: &str) -> io::Result<bool> {
+    let out = command("cargo")
+        .args(["metadata", "--locked", "--no-deps", "--format-version=1"])
+        .stderr(Stdio::inherit())
+        .output()?;
+    if !out.status.success() {
+        return Err(io::Error::other(out.status.to_string()));
+    }
+    let metadata: serde_json::Value = serde_json::from_slice(&out.stdout)?;
+    let members = metadata["packages"]
+        .as_array()
+        .ok_or_else(|| io::Error::other("missing packages"))?;
+    Ok(members.iter().any(|member| member["name"] == package))
+}
+
+pub(crate) fn mutants(package: &str) -> ExitCode {
+    match is_workspace_member(package) {
+        Ok(true) => {}
+        Ok(false) => {
+            eprintln!("failed mutants: {package:?} is not a workspace member");
+            return ExitCode::FAILURE;
+        }
+        Err(err) => {
+            eprintln!("failed mutants: cargo metadata failed for {package:?}: {err}");
+            return ExitCode::FAILURE;
+        }
+    }
+    let mut args = vec![
+        "-p",
+        package,
+        "--output",
+        ".scratch",
+        // TMPDIR이 .scratch 아래여도 시험할 복사본이 자기 안에 다시 복사되지 않게 한다.
+        "--gitignore=true",
+        "--cargo-arg=--locked",
+    ];
+    if package == "gitc" {
+        // gitc 시험은 옆에 있는 gitd를 띄운다. 기준 시험부터 새 복사본에 두 binary를
+        // 함께 빌드하되, 변이마다 돌리는 시험은 gitc 것만으로 한정한다.
+        args.extend([
+            "--cargo-arg=--package=gitd",
+            "--test-tool=nextest",
+            "--cargo-test-arg=--filterset=package(gitc)",
+            "--cargo-test-arg=--retries=0",
+            "--cargo-test-arg=--no-tests=fail",
+        ]);
+    }
+    manual("mutants", &args)
+}
+
+/// 수동 도구의 진행 상황과 측정 결과는 성공해도 보인다. missed(2) 등 종료 코드도 그대로 돌려준다.
+pub(crate) fn manual(tool: &str, args: &[&str]) -> ExitCode {
+    let Ok(mut cargo) = prepare(tool, &["cargo", tool]) else {
+        return ExitCode::FAILURE;
+    };
+    if tool == "llvm-cov" {
+        // spawn-tax 시험이 crate 폴더에서 다시 부르는 cargo build도 계측한 파일을
+        // 평소 target에 남기지 않도록 두 명령에 같은 절대 경로를 준다.
+        let root = match env::current_dir() {
+            Ok(root) => root,
+            Err(err) => {
+                eprintln!("failed {tool}: could not locate the workspace: {err}");
+                return ExitCode::FAILURE;
+            }
+        };
+        let target = root.join(".scratch/llvm-cov-target");
+        cargo
+            .env("CARGO_LLVM_COV_TARGET_DIR", &target)
+            .env("CARGO_TARGET_DIR", &target);
+    }
+    match cargo.args(args).status() {
+        Ok(status) => status
+            .code()
+            .and_then(|code| u8::try_from(code).ok())
+            .map_or(ExitCode::FAILURE, ExitCode::from),
+        Err(err) => {
+            eprintln!("failed {tool}: could not run cargo: {err}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run(name: &str, cmd: &[&str]) -> Outcome {
+    let mut check = prepare(name, cmd)?;
     match check.output() {
         Ok(out) if out.status.success() => Ok(()),
         Ok(out) => {
@@ -172,7 +274,7 @@ fn run(name: &str, cmd: &[&str]) -> Outcome {
             Err(())
         }
         Err(err) => {
-            eprintln!("failed {name}: could not run {program}: {err}");
+            eprintln!("failed {name}: could not run {}: {err}", cmd.join(" "));
             Err(())
         }
     }
@@ -185,4 +287,13 @@ pub(crate) fn command(program: &str) -> Command {
     } else {
         Command::new(program)
     }
+}
+
+#[test]
+fn mutants_requires_an_exact_workspace_member_name() -> io::Result<()> {
+    assert!(is_workspace_member("gitd-proto")?);
+    for name in ["", "gitd-prot", "serde_json"] {
+        assert!(!is_workspace_member(name)?, "{name:?}");
+    }
+    Ok(())
 }

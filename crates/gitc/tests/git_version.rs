@@ -63,6 +63,8 @@ fn fake_git(args: &[String], version: &str) -> ExitCode {
 fn check_versions() {
     let repo = Repo::new(Fixture::Clean).unwrap();
     let dir = repo.path().parent().unwrap();
+    // A cargo-mutants copy can put the fixture beyond the Unix socket path limit.
+    let sockets = tempfile::tempdir().unwrap();
     let bin = dir.join("bin");
     let empty = dir.join("empty");
     fs::create_dir(&bin).unwrap();
@@ -94,7 +96,7 @@ fn check_versions() {
                 std::process::id()
             ))
         } else {
-            dir.join(format!("gitd-{index}.sock"))
+            sockets.path().join(format!("gitd-{index}.sock"))
         };
         let probes = dir.join(format!("probes-{index}"));
         let command = |exe: &Path| {

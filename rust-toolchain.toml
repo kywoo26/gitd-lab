@@ -2,4 +2,4 @@
 channel = "1.100.1"
 profile = "minimal"
 # rust-analyzer와 rust-src는 Claude Code의 rust-analyzer LSP가 쓴다. 없으면 실행 중에 확인 없이 설치된다.
-components = ["clippy", "rustfmt", "rust-analyzer", "rust-src"]
+components = ["clippy", "rustfmt", "rust-analyzer", "rust-src", "llvm-tools"]
