@@ -46,4 +46,4 @@ jobs:
       - name: Use the CI job's default shell and Git
         env:
           PYTHONUTF8: '1'
-        run: ${{ matrix.os == 'windows' && 'python' || 'python3' }} bench/time213.py ${{ matrix.suite }} a49bb29 048a5cf ${{ matrix.suite != 'count' && '048a5cf a49bb29' || '' }}
+        run: ${{ matrix.os == 'windows' && 'python' || 'python3' }} bench/time213.py ${{ matrix.suite }} a49bb29 6bfcd15 ${{ matrix.suite != 'count' && '6bfcd15 a49bb29' || '' }}
