@@ -22,12 +22,15 @@ const BUILD_PATHS: &[&str] = &[
     ".cargo/config.toml",
     ".cargo/config",
     ".config/nextest.toml",
+    ".github/workflows/ci.yml",
+    ".github/workflows/advisories.yml",
     "rust-toolchain.toml",
     "rust-toolchain",
     "deny.toml",
     "mise.toml",
     "bench/*.toml",
     "bench/node/calls-agent-loop.json",
+    "crates/gitd-proto/proptest-regressions/*",
     "crates/spawn-tax-agent/profiles/*",
 ];
 /// 의존성 설정. 이것이 바뀐 commit에서만 `PRE_COMMIT_IF_MANIFEST`가 돈다.

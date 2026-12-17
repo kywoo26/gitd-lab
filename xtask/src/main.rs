@@ -45,6 +45,10 @@ usage: cargo xtask <subcommand>
   test         workspace tests with nextest, then doctests with cargo
   test-windows same as test, excluding gitc and gitd
   one check:   fmt-check, lint, unit, doc, deny, advisories
+Manual only:
+  mutants <crate>  test mutations in one crate (exit 2 for missed mutants)
+  llvm-cov         report workspace test coverage
+  hack             check each crate's feature combinations
 cargo xtask runs with --locked. If Cargo.lock does not match Cargo.toml, every subcommand fails first.";
 
 fn main() -> ExitCode {
@@ -79,6 +83,37 @@ fn main() -> ExitCode {
             finish("check --windows-workspace", checks::run_all(CHECK_WINDOWS))
         }
         ["quick"] => finish("quick", checks::run_all(QUICK)),
+        ["mutants"] => {
+            eprintln!("usage: cargo xtask mutants <crate>");
+            Err(())
+        }
+        ["mutants", package] => {
+            return checks::manual(
+                "mutants",
+                &[
+                    "-p",
+                    package,
+                    "--output",
+                    ".scratch",
+                    // TMPDIR이 .scratch 아래여도 변이를 시험할 복사본이 자기 안에 다시 복사되지 않게 한다.
+                    "--gitignore=true",
+                    "--cargo-arg=--locked",
+                ],
+            );
+        }
+        ["llvm-cov"] => return checks::manual("llvm-cov", &["--workspace", "--locked", "--quiet"]),
+        ["hack"] => {
+            return checks::manual(
+                "hack",
+                &[
+                    "check",
+                    "--workspace",
+                    "--all-targets",
+                    "--feature-powerset",
+                    "--locked",
+                ],
+            );
+        }
         [name] => checks::check(name),
         _ => {
             eprintln!("unexpected arguments\n{USAGE}");

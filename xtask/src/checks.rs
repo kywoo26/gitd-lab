@@ -3,7 +3,7 @@
 use std::env;
 use std::ffi::OsString;
 use std::io::{self, Write as _};
-use std::process::Command;
+use std::process::{Command, ExitCode};
 use std::time::Instant;
 
 use crate::setup;
@@ -147,7 +147,7 @@ pub(crate) fn run_all(names: &[&str]) -> Outcome {
 /// git이 hook을 실행할 때 넘기는, 저장소 위치를 정하는 변수.
 const HOOK_GIT_VARS: &[&str] = &["GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE"];
 
-fn run(name: &str, cmd: &[&str]) -> Outcome {
+fn prepare(name: &str, cmd: &[&str]) -> Result<Command, ()> {
     let Some((program, args)) = cmd.split_first() else {
         return Err(());
     };
@@ -162,6 +162,43 @@ fn run(name: &str, cmd: &[&str]) -> Outcome {
     for var in HOOK_GIT_VARS {
         check.env_remove(var);
     }
+    Ok(check)
+}
+
+/// 수동 도구의 진행 상황과 측정 결과는 성공해도 보인다. missed(2) 등 종료 코드도 그대로 돌려준다.
+pub(crate) fn manual(tool: &str, args: &[&str]) -> ExitCode {
+    let Ok(mut cargo) = prepare(tool, &["cargo", tool]) else {
+        return ExitCode::FAILURE;
+    };
+    if tool == "llvm-cov" {
+        // spawn-tax 시험이 crate 폴더에서 다시 부르는 cargo build도 계측한 파일을
+        // 평소 target에 남기지 않도록 두 명령에 같은 절대 경로를 준다.
+        let root = match env::current_dir() {
+            Ok(root) => root,
+            Err(err) => {
+                eprintln!("failed {tool}: could not locate the workspace: {err}");
+                return ExitCode::FAILURE;
+            }
+        };
+        let target = root.join(".scratch/llvm-cov-target");
+        cargo
+            .env("CARGO_LLVM_COV_TARGET_DIR", &target)
+            .env("CARGO_TARGET_DIR", &target);
+    }
+    match cargo.args(args).status() {
+        Ok(status) => status
+            .code()
+            .and_then(|code| u8::try_from(code).ok())
+            .map_or(ExitCode::FAILURE, ExitCode::from),
+        Err(err) => {
+            eprintln!("failed {tool}: could not run cargo: {err}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run(name: &str, cmd: &[&str]) -> Outcome {
+    let mut check = prepare(name, cmd)?;
     match check.output() {
         Ok(out) if out.status.success() => Ok(()),
         Ok(out) => {
@@ -172,7 +209,7 @@ fn run(name: &str, cmd: &[&str]) -> Outcome {
             Err(())
         }
         Err(err) => {
-            eprintln!("failed {name}: could not run {program}: {err}");
+            eprintln!("failed {name}: could not run {}: {err}", cmd.join(" "));
             Err(())
         }
     }

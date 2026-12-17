@@ -21,5 +21,8 @@ interprocess = "2.4.11"
 interprocess = "2.4.11"
 winsafe = { version = "0.0.29", features = ["advapi"] }
 
+[dev-dependencies]
+proptest = { version = "1.12.0", default-features = false, features = ["std"] }
+
 [lints]
 workspace = true

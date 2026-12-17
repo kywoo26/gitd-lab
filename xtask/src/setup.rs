@@ -21,6 +21,17 @@ const TOOLS: &[(&[&str], &str, &str)] = &[
         "aqua:nextest-rs/nextest/cargo-nextest",
         "0.9.154",
     ),
+    (
+        &["cargo", "mutants"],
+        "github:sourcefrog/cargo-mutants",
+        "27.1.0",
+    ),
+    (
+        &["cargo", "llvm-cov"],
+        "aqua:taiki-e/cargo-llvm-cov",
+        "0.9.4",
+    ),
+    (&["cargo", "hack"], "github:taiki-e/cargo-hack", "0.6.48"),
 ];
 /// 도구를 저장소 `mise.toml`의 `[tools]`로 고정했다. 설치 안내가 그 도구만 설치하는 `mise install`이 된다.
 const MISE: bool = true;
@@ -111,5 +122,67 @@ pub(crate) fn warn_if_hooks_off() {
     let on = current.is_ok_and(|out| String::from_utf8_lossy(&out.stdout).trim() == HOOKS_PATH);
     if !on {
         eprintln!("git hooks are off. To turn them on: cargo xtask setup");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use super::TOOLS;
+
+    fn version(tool: &str) -> &'static str {
+        TOOLS
+            .iter()
+            .find(|(prefix, ..)| prefix.join("-") == tool)
+            .expect("tool must be pinned in setup")
+            .2
+    }
+
+    #[test]
+    fn mise_tools_match_setup() {
+        let pins: BTreeSet<_> = include_str!("../../mise.toml")
+            .lines()
+            .map(str::trim)
+            .skip_while(|line| *line != "[tools]")
+            .skip(1)
+            .take_while(|line| !line.starts_with('['))
+            .filter_map(|line| line.split('#').next()?.split_once('='))
+            .map(|(key, value)| (key.trim().trim_matches('"'), value.trim().trim_matches('"')))
+            .collect();
+        let expected = TOOLS.iter().map(|&(_, name, v)| (name, v)).collect();
+        assert_eq!(pins, expected, "mise.toml [tools]");
+    }
+
+    #[test]
+    fn ci_tool_versions_match_setup() {
+        for (file, workflow, tools) in [
+            (
+                "ci.yml",
+                include_str!("../../.github/workflows/ci.yml"),
+                &["cargo-deny", "cargo-nextest"][..],
+            ),
+            (
+                "advisories.yml",
+                include_str!("../../.github/workflows/advisories.yml"),
+                &["cargo-deny"][..],
+            ),
+        ] {
+            let pins: BTreeSet<_> = workflow
+                .lines()
+                .filter_map(|line| line.trim().strip_prefix("tool: "))
+                .map(|pin| pin.split_once('@').expect("tool@version"))
+                .collect();
+            let expected = tools.iter().map(|&name| (name, version(name))).collect();
+            assert_eq!(pins, expected, "{file}");
+        }
+
+        let pin = format!("nextest-version = \"{}\"", version("cargo-nextest"));
+        assert!(
+            include_str!("../../.config/nextest.toml")
+                .lines()
+                .any(|line| line == pin),
+            ".config/nextest.toml should contain {pin}"
+        );
     }
 }
