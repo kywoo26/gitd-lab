@@ -23,9 +23,14 @@ pub fn record_comparison(target: impl Debug, state: impl Debug, args: &[&str]) {
         Some((binary.to_owned(), Mutex::new(file)))
     });
     if let Some((binary, file)) = &*LOG {
-        // Generated cases can run on unnamed worker threads.
+        // nextest passes the test name even to binaries using unnamed workers.
         let thread = std::thread::current();
-        let name = thread.name().unwrap_or("worker");
+        let test = std::env::args().skip(1).find(|arg| !arg.starts_with('-'));
+        let name = thread
+            .name()
+            .filter(|n| *n != "main")
+            .or(test.as_deref())
+            .unwrap_or("worker");
         let row = format!("{binary}\t{name}\t{target:?}\t{state:?}\t{args:?}\n");
         file.lock().unwrap().write_all(row.as_bytes()).unwrap();
     }

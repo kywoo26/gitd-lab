@@ -72,18 +72,13 @@ fn non_utf8_path_arguments_reach_git_intact() {
     std::fs::write(h.cwd.join(path), [0, 0xff]).unwrap();
     git(&h, &["add", "-A"]);
     git(&h, &["commit", "-qm", "path"]);
+    let expr = OsStr::from_bytes(b"HEAD:bad-\xff");
     for args in [&["cat-file", "-e"][..], &["show"]] {
-        let run = |program| {
-            h.command(program)
-                .args(args)
-                .arg(OsStr::from_bytes(b"HEAD:bad-\xff"))
-                .output()
-                .unwrap()
-        };
+        let run = |program| h.command(program).args(args).arg(expr).output().unwrap();
         let expected = run("git");
         assert!(expected.status.success());
         testkit::assert_git_eq(
-            "gitc",
+            ("gitc", expr),
             "non-UTF-8 path",
             args,
             &expected,
