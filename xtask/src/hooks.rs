@@ -1,12 +1,12 @@
-//! commit hook과 push hook. 검사는 working tree를 읽으므로, 커밋이나 push에 들어가지 않는
-//! 빌드 입력이 working tree에 있으면 검사 전에 멈춘다.
+//! commit hook은 인덱스에서 철자를 검사한다. Rust 검사는 working tree를 읽으므로,
+//! 커밋이나 push에 들어가지 않는 빌드 입력이 있으면 그 검사 전에 멈춘다.
 
 use std::io::{self, Read as _};
 use std::process::Command;
 
 use crate::checks::{self, Outcome};
-use crate::git::{changed, git_lines, git_ok};
-use crate::{PRE_COMMIT, PRE_COMMIT_IF_MANIFEST, PRE_PUSH};
+use crate::git::{changed, git_lines, git_ok, staged_files};
+use crate::{PRE_COMMIT, PRE_COMMIT_IF_MANIFEST, PRE_COMMIT_INDEX, PRE_PUSH};
 
 /// 실제 빌드·검사 입력을 모두 등록한 뒤에만 경로에 따른 push 검사 생략을 켠다.
 const FILTER_PUSH: bool = false;
@@ -26,6 +26,7 @@ const BUILD_PATHS: &[&str] = &[
     ".github/workflows/advisories.yml",
     "rust-toolchain.toml",
     "rust-toolchain",
+    "fuzz/rust-toolchain.toml",
     "deny.toml",
     "mise.toml",
     "bench/*.toml",
@@ -38,6 +39,12 @@ const BUILD_PATHS: &[&str] = &[
 const MANIFEST_PATHS: &[&str] = &["*Cargo.toml", "*Cargo.lock", "deny.toml", "mise.toml"];
 
 pub(crate) fn pre_commit() -> Outcome {
+    let staged = staged_files().map_err(|err| {
+        eprintln!("commit stopped: could not read staged files for typos: {err}");
+    })?;
+    PRE_COMMIT_INDEX
+        .iter()
+        .try_for_each(|name| checks::check(name, staged.path()))?;
     if changed(&["--cached"], BUILD_PATHS)?.is_empty() {
         println!("skipped Rust checks: no build inputs staged");
         return Ok(());

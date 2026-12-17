@@ -1,0 +1,5 @@
+target
+corpus/*/*
+!corpus/protocol/*.seed
+artifacts
+coverage

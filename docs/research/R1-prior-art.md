@@ -131,7 +131,7 @@
 
 **Windows.** `contrib/chg/README`: "A fast client for Mercurial command server running on Unix." OxidationPlan은 Windows 프로세스 생성이 POSIX의 약 10배 비싸다고 적는다. 즉 chg의 서버 모델은 Windows로 이식되지 않았다(작성 시점 기준 README 문장 외 Windows 이식 증거는 확인 못함).
 
-**공개 수치.** 2011년 제안 메일(작성자 Yuya Nishihara): "about 50-100msec on each command exection(원문 오탈자)", `LANG=C`에서 `hg stat` 0.155 s 대 `chg stat` 0.090 s, `ja_JP.utf-8`에서 0.195 s 대 0.105 s. 한 대의 개인 머신 단일 예시 (https://lists.mercurial-scm.org/pipermail/mercurial/2011-December/041265.html).
+**공개 수치.** Yuya Nishihara는 [2011년 제안 메일](https://lists.mercurial-scm.org/pipermail/mercurial/2011-December/041265.html)에서 명령 한 번에 약 50–100 ms를 줄였다고 썼다. `LANG=C`에서 `hg stat` 0.155 s 대 `chg stat` 0.090 s, `ja_JP.utf-8`에서 0.195 s 대 0.105 s. 개인 머신 한 대에서 잰 단일 예시다.
 
 **성숙도·활동성.** Mercurial 7.2.6이 2026-12-03 PyPI 게시 (https://pypi.org/project/mercurial/ , PyPI JSON API). chg는 "contrib" 위치다. 위키 CHg 페이지는 2023-02 마지막 편집된 아카이브다.
 
