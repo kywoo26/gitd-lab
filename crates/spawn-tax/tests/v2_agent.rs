@@ -948,6 +948,7 @@ fn t16_git_fopen_config_and_real_git_parity() {
             .env("GIT_PAGER", "cat")
             .env("LC_ALL", "C");
         let shimmed = with_v2(&mut cmd, agent.sock()).output().expect("git v2");
+        testkit::record_comparison("v2", "modified and untracked", args);
         assert_eq!(
             (base.status.code(), &base.stdout, &base.stderr),
             (shimmed.status.code(), &shimmed.stdout, &shimmed.stderr),

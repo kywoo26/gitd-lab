@@ -275,7 +275,7 @@ fn assert_stdio(harness: &Harness, args: &[&str], expect: Expect) {
         stdout,
         stderr,
     };
-    assert_git_eq(&harness.name, args, &git, &native);
+    assert_git_eq("stdio", &harness.name, args, &git, &native);
 }
 
 /// `gitd repeat` answers in-process without a transport and prints what
@@ -288,6 +288,7 @@ fn repeat_runs_the_same_answer_in_process() {
     let repeated = repeat.arg("repeat").arg("5").args(args).output().unwrap();
     let git = harness.repo.git(&args).unwrap();
     assert!(repeated.status.success(), "{repeated:?}");
+    testkit::record_comparison("repeat", &harness.name, &args);
     assert_eq!(repeated.stdout, git.stdout);
     let timing = String::from_utf8(repeated.stderr).unwrap();
     assert!(
@@ -329,6 +330,13 @@ fn a_symbolic_link_in_the_directory_is_followed_as_git_follows_it() {
     harness.cwd = harness.repo.path().join("link/..");
     let args = ["rev-parse", "HEAD"];
     let git = harness.git(&args);
+    testkit::record_comparison("git", "symlink parent", &args);
     assert_eq!(git.stdout, other.git(&args).stdout);
-    assert_git_eq(&harness.name, &args, &git, &harness.gitc(&args));
+    assert_git_eq(
+        ("gitc", harness.context()),
+        &harness.name,
+        &args,
+        &git,
+        &harness.gitc(&args),
+    );
 }

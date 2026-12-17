@@ -74,7 +74,7 @@ impl Harness {
     fn assert_same(&self, args: &[&str]) -> Output {
         let git = self.repo.git(args).unwrap();
         let gitc = self.gitc(args).output().unwrap();
-        assert_git_eq(self.name, args, &git, &gitc);
+        assert_git_eq("gitc", self.name, args, &git, &gitc);
         git
     }
 }
@@ -136,12 +136,14 @@ fn gitc_receives_the_signal_exit_code_of_daemon_git() {
         .output()
         .unwrap();
     assert_eq!(local.status, git.status, "{local:?}");
+    testkit::record_comparison("gitc disabled", harness.name, &args);
     assert_eq!(local.stdout, git.stdout);
     assert_eq!(local.stderr, git.stderr);
 
     let gitc = harness.gitc(&args).output().unwrap();
     assert_eq!(gitc.status.code(), Some(EXIT_CODE), "{gitc:?}");
     assert_eq!(gitc.status.signal(), None, "{gitc:?}");
+    testkit::record_comparison("gitc", harness.name, &args);
     assert_eq!(gitc.stdout, git.stdout);
     assert_eq!(gitc.stderr, git.stderr);
 
@@ -170,6 +172,7 @@ fn gitc_receives_the_signal_exit_code_of_daemon_git() {
             route: Route::Git
         }
     );
+    testkit::record_comparison("socket", harness.name, &args);
     assert_eq!(stdout, git.stdout);
     assert_eq!(stderr, git.stderr);
 }
@@ -195,7 +198,7 @@ fn disabled_means_real_git_and_no_daemon() {
         .env("GITD_DISABLE", "1")
         .output()
         .unwrap();
-    assert_git_eq(harness.name, &args, &git, &gitc);
+    assert_git_eq("gitc", harness.name, &args, &git, &gitc);
     assert!(socket::connect(&harness.socket).is_err());
 }
 
@@ -303,7 +306,7 @@ with socket.socket(socket.AF_UNIX) as server:
     };
     let git = command("git").output().unwrap();
     let normal = command(env!("CARGO_BIN_EXE_gitc")).output().unwrap();
-    assert_git_eq(harness.name, &args, &git, &normal);
+    assert_git_eq("gitc", harness.name, &args, &git, &normal);
     assert!(server.wait().unwrap().success());
 }
 
@@ -363,7 +366,13 @@ fn a_lost_response_falls_back_only_before_output_and_outside_forced_mode() {
             assert_eq!(gitc.status.code(), Some(255), "{name}");
             assert_eq!(gitc.stdout, stdout, "{name}");
         } else {
-            assert_git_eq(name, &["log", "-n", "1", "--format=%H"], &git, &gitc);
+            assert_git_eq(
+                "gitc",
+                name,
+                &["log", "-n", "1", "--format=%H"],
+                &git,
+                &gitc,
+            );
         }
     }
 }
@@ -379,7 +388,13 @@ fn a_refusal_hands_the_command_to_real_git() {
         ("fallback", b"{\"fallback\":true}\n"),
     ] {
         let (git, gitc, requests) = gitc_against(name, response, true);
-        assert_git_eq(name, &["log"], &git, &gitc);
+        assert_git_eq(
+            "gitc",
+            name,
+            &["log", "-n", "1", "--format=%H"],
+            &git,
+            &gitc,
+        );
         assert_eq!(requests, 1, "{name}");
     }
 }

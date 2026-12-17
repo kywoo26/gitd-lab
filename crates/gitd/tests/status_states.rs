@@ -101,6 +101,7 @@ fn compare(lab: &mut Lab, what: &str) -> (usize, Vec<String>) {
         };
         native += 1;
         let git = lab.git_asked(argv);
+        testkit::record_comparison("stdio", what, argv);
         if git.status.code() != Some(0) || !git.stderr.is_empty() || git.stdout != stdout {
             wrong.push(format!(
                 "{what}\n  git {}: code {:?}\n  git:    {:?}\n  daemon: {:?}\n  stderr: {:?}",
@@ -277,6 +278,7 @@ fn stale_stat_data_is_left_to_a_git_that_refreshes() {
     let quiet = ["--no-optional-locks", "status", "--porcelain=v2", "-b"];
     let plain = &quiet[1..];
     for _ in 0..2 {
+        testkit::record_comparison("stdio", "stale", &quiet);
         assert_eq!(lab.ask(&quiet), Some(lab.git(&quiet).stdout));
         assert_eq!(lab.ask(plain), None);
         assert_eq!(lab.ask(&["status", "-z", "-uall"]), None);
@@ -285,7 +287,9 @@ fn stale_stat_data_is_left_to_a_git_that_refreshes() {
     }
     // git refreshes the index, and the next call is the daemon's.
     let refreshed = lab.git(plain).stdout;
+    testkit::record_comparison("stdio", "refreshed", plain);
     assert_eq!(lab.ask(plain), Some(refreshed));
+    testkit::record_comparison("stdio", "refreshed", DIFF);
     assert_eq!(lab.ask(DIFF), Some(lab.git(DIFF).stdout));
 }
 
@@ -344,6 +348,11 @@ fn settled_windows_links_are_answered_in_process() {
             .set_modified(modified)
             .unwrap();
         let expected = lab.git_asked(&["--no-optional-locks", "status", "--porcelain=v2"]);
+        testkit::record_comparison(
+            "stdio",
+            symlinks,
+            &["--no-optional-locks", "status", "--porcelain=v2"],
+        );
         assert!(expected.status.success() && expected.stderr.is_empty());
         assert_eq!(
             lab.ask(&["--no-optional-locks", "status", "--porcelain=v2"]),

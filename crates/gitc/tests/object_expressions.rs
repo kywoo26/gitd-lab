@@ -83,6 +83,7 @@ fn non_utf8_path_arguments_reach_git_intact() {
         let expected = run("git");
         assert!(expected.status.success());
         testkit::assert_git_eq(
+            "gitc",
             "non-UTF-8 path",
             args,
             &expected,

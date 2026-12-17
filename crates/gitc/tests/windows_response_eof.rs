@@ -119,7 +119,7 @@ fn falls_back_only_before_delivering_output() {
                 b"gitc: the daemon closed the connection before the response was complete\n"
             );
         } else {
-            assert_git_eq(name, ARGS, &direct, &actual);
+            assert_git_eq("gitc", name, ARGS, &direct, &actual);
         }
         assert_eq!(git_starts(&trace), starts, "{name}: local Git starts");
     }

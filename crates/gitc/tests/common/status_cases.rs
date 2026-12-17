@@ -84,7 +84,13 @@ pub(crate) fn run(cases: &[Case], prepare: fn(&Harness)) {
         // Whatever the first form does, the others must agree with git too.
         for args in [DESKTOP, QUIET, V1, DIFF] {
             let git = harness.git(args);
-            testkit::assert_git_eq(&harness.name, args, &git, &harness.gitc(args));
+            testkit::assert_git_eq(
+                ("gitc", harness.context()),
+                &harness.name,
+                args,
+                &git,
+                &harness.gitc(args),
+            );
         }
     }
 }

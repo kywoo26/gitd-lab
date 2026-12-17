@@ -88,6 +88,7 @@ impl<'a> Probe<'a> {
         let git = self.harness.git(args);
         let at = self.harness.cwd.display();
         let name = &self.harness.name;
+        testkit::record_comparison("stdio", (name, self.harness.context()), args);
         assert!(
             git.status.success() && git.stderr.is_empty(),
             "{name} in {at}, git {args:?} is not a plain success: {git:?}"

@@ -75,6 +75,11 @@ impl Harness {
         }
     }
 
+    pub(crate) fn context(&self) -> impl std::fmt::Debug {
+        let cwd = self.cwd.strip_prefix(self.repo.path()).unwrap_or(&self.cwd);
+        (cwd, &self.env)
+    }
+
     /// `program` in `cwd` with this harness's environment and socket.
     pub(crate) fn command(&self, program: impl AsRef<OsStr>) -> Command {
         let mut command = self.repo.command(program);
@@ -131,7 +136,13 @@ impl Harness {
         );
         let outcome = outcome.unwrap();
         let git = oracle.unwrap_or_else(|| self.git(args));
-        assert_git_eq(&self.name, args, &git, &self.gitc(args));
+        assert_git_eq(
+            ("gitc", expect, self.context()),
+            &self.name,
+            args,
+            &git,
+            &self.gitc(args),
+        );
         let what = format!("{} git {args:?}", self.name);
         match expect {
             Expect::Native => {
@@ -142,7 +153,7 @@ impl Harness {
                     stdout,
                     stderr,
                 };
-                assert_git_eq(&self.name, args, &git, &native);
+                assert_git_eq(("socket", self.context()), &self.name, args, &git, &native);
             }
             Expect::Fallback => {
                 assert_eq!(outcome, Outcome::Fallback, "{what}");

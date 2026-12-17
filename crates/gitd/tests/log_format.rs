@@ -244,6 +244,7 @@ impl Worker {
         self.native += 1;
         let words: Vec<&str> = argv.iter().map(String::as_str).collect();
         let git = self.git(&words, None);
+        testkit::record_comparison("stdio", case, &words);
         if (&git.status, &git.stdout, &git.stderr)
             != (&native.status, &native.stdout, &native.stderr)
         {

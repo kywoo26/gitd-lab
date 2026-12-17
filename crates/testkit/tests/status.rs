@@ -34,7 +34,7 @@ fn status_matches_git() -> io::Result<()> {
         assert!(expected.status.success(), "{name}: {:?}", expected.stderr);
         // In a consumer crate, this call is replaced with the command under test.
         let actual = repo.git(&args)?;
-        assert_git_eq(&name, &args, &expected, &actual);
+        assert_git_eq("git", &name, &args, &expected, &actual);
     }
     Ok(())
 }
@@ -49,5 +49,5 @@ fn mismatch_names_fixture_args_stream_and_offset() {
     let expected = repo.git(&args).unwrap();
     let mut actual = expected.clone();
     actual.stdout[3] ^= 1;
-    assert_git_eq("Clean", &args, &expected, &actual);
+    assert_git_eq("git", "Clean", &args, &expected, &actual);
 }

@@ -324,6 +324,7 @@ impl Worker {
             .envs(&self.vars)
             .output()
             .unwrap();
+        testkit::record_comparison("stdio", what, &argv);
         if (&git.status, &git.stdout, &git.stderr)
             != (&native.status, &native.stdout, &native.stderr)
         {

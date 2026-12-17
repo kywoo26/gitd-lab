@@ -102,6 +102,11 @@ fn ignore_spelling_in_an_uninitialized_gitlink() {
                     let valid = ["none", "untracked", "dirty", "all"].contains(&value);
                     if valid {
                         assert!(git.status.success() && git.stderr.is_empty());
+                        testkit::record_comparison(
+                            "stdio",
+                            (nested, path.strip_prefix(&lab.repo).unwrap(), value),
+                            args,
+                        );
                         assert_eq!(actual, Some(git.stdout), "{path:?} {value:?} {args:?}");
                     } else {
                         assert_eq!(actual, None, "{path:?} {value:?} {args:?}");
@@ -229,6 +234,7 @@ fn child_status_checks_windows_link_stat() {
     let args = ["status", "--porcelain=v2", "-uno"];
     let expected = lab.git(&args);
     assert!(expected.status.success() && expected.stderr.is_empty());
+    testkit::record_comparison("stdio", "link", &args);
     assert_eq!(lab.ask(&args), Some(expected.stdout));
     fs::remove_file(lab.path("module/link")).unwrap();
     assert_eq!(lab.ask(&args), None, "missing link inside submodule");

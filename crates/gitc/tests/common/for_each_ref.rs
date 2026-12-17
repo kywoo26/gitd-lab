@@ -91,6 +91,7 @@ fn compare_stdio(harness: &Harness, cases: &[(&[&str], Option<Expect>)]) {
                 assert_ne!(expected, Some(Fallback), "{} {args:?}", harness.name);
                 assert_eq!(git.status.code(), Some(code), "{} {args:?}", harness.name);
                 assert_git_eq(
+                    ("stdio", harness.context()),
                     &harness.name,
                     args,
                     &git,
