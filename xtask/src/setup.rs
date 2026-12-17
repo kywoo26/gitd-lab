@@ -32,6 +32,7 @@ const TOOLS: &[(&[&str], &str, &str)] = &[
         "0.9.4",
     ),
     (&["cargo", "hack"], "github:taiki-e/cargo-hack", "0.6.48"),
+    (&["typos"], "aqua:crate-ci/typos", "1.53.0"),
 ];
 /// 도구를 저장소 `mise.toml`의 `[tools]`로 고정했다. 설치 안내가 그 도구만 설치하는 `mise install`이 된다.
 const MISE: bool = true;
@@ -160,7 +161,7 @@ mod tests {
             (
                 "ci.yml",
                 include_str!("../../.github/workflows/ci.yml"),
-                &["cargo-deny", "cargo-hack", "cargo-nextest"][..],
+                &["cargo-deny", "cargo-hack", "cargo-nextest", "typos"][..],
             ),
             (
                 "advisories.yml",

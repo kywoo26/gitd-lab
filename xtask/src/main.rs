@@ -18,7 +18,9 @@ use std::process::ExitCode;
 
 use checks::Outcome;
 
-/// commit hook이 돌리는 검사. 파일과 stage 상태를 바꾸지 않는다.
+/// Rust 빌드 입력과 관계없이 commit에 들어가는 파일을 검사한다.
+const PRE_COMMIT_INDEX: &[&str] = &["typos"];
+/// Rust 빌드 입력을 바꾼 commit에서만 돈다. 파일과 stage 상태를 바꾸지 않는다.
 const PRE_COMMIT: &[&str] = &["fmt-check", "lint"];
 /// commit에 의존성 설정(`hooks::MANIFEST_PATHS`)이 있을 때만 commit hook이 더 돌리는 검사.
 const PRE_COMMIT_IF_MANIFEST: &[&str] = &["advisories"];
@@ -26,9 +28,9 @@ const PRE_COMMIT_IF_MANIFEST: &[&str] = &["advisories"];
 const PRE_PUSH: &[&str] = &["unit", "doc", "deny"];
 /// 작업을 마칠 때와 CI가 돌리는 검사. 커밋하지 않은 작업도 이것으로 검사한다. advisories는
 /// 코드가 그대로여도 새 공지로 실패하므로 CI의 따로 둔 workflow가 돌린다.
-const CHECK: &[&str] = &["fmt-check", "lint", "hack", "test", "doc", "deny"];
+const CHECK: &[&str] = &["typos", "fmt-check", "lint", "hack", "test", "doc", "deny"];
 /// Windows CI. gitc와 gitd의 시험은 따로 둔 job이 돌린다.
-const CHECK_WINDOWS: &[&str] = &["fmt-check", "lint", "hack", "test-windows"];
+const CHECK_WINDOWS: &[&str] = &["typos", "fmt-check", "lint", "hack", "test-windows"];
 /// 편집 중에 돌리는 빠른 검사.
 const QUICK: &[&str] = &["fmt-check", "lint", "unit"];
 
@@ -42,6 +44,7 @@ usage: cargo xtask <subcommand>
   pre-commit   commit hook: run checks without editing or staging files
   pre-push     push hook, or check HEAD by hand when no build input is uncommitted
   fmt          rewrite formatting across the workspace without staging
+  typos        check spelling across the repository (commit hook: staged files only)
   hack         check each crate's feature combinations in isolation
   test         workspace tests with nextest, then doctests with cargo
   test-windows same as test, excluding gitc and gitd
@@ -89,7 +92,7 @@ fn main() -> ExitCode {
         }
         ["mutants", package] => return checks::mutants(package),
         ["llvm-cov"] => return checks::manual("llvm-cov", &["--workspace", "--locked", "--quiet"]),
-        [name] => checks::check(name),
+        [name] => checks::run_all(&[name]),
         _ => {
             eprintln!("unexpected arguments\n{USAGE}");
             Err(())
@@ -113,7 +116,8 @@ fn finish(label: &str, outcome: Outcome) -> Outcome {
 fn print_stages() {
     println!("{USAGE}");
     for (stage, list) in [
-        ("commit hook", PRE_COMMIT),
+        ("commit hook (staged files)", PRE_COMMIT_INDEX),
+        ("commit hook (Rust build inputs only)", PRE_COMMIT),
         (
             "commit hook (manifest changes only)",
             PRE_COMMIT_IF_MANIFEST,
@@ -134,12 +138,15 @@ fn print_stages() {
 
 #[cfg(test)]
 mod tests {
-    use super::{CHECK, CHECK_WINDOWS, PRE_COMMIT, PRE_COMMIT_IF_MANIFEST, PRE_PUSH, QUICK};
+    use super::{
+        CHECK, CHECK_WINDOWS, PRE_COMMIT, PRE_COMMIT_IF_MANIFEST, PRE_COMMIT_INDEX, PRE_PUSH, QUICK,
+    };
     use crate::checks;
 
     #[test]
     fn every_stage_names_a_known_check() {
         for stage in [
+            PRE_COMMIT_INDEX,
             PRE_COMMIT,
             PRE_COMMIT_IF_MANIFEST,
             PRE_PUSH,
@@ -155,6 +162,9 @@ mod tests {
 
     #[test]
     fn hooks_only_check_and_leave_full_tests_to_check() {
+        assert_eq!(PRE_COMMIT_INDEX, ["typos"]);
+        assert_eq!(checks::commands_of("typos"), Some(&[&["typos"][..]][..]));
+        assert!(CHECK.contains(&"typos") && CHECK_WINDOWS.contains(&"typos"));
         assert!(
             !PRE_COMMIT.contains(&"fmt"),
             "commit hook must not rewrite files"
@@ -165,6 +175,7 @@ mod tests {
         assert!(CHECK.contains(&"hack") && CHECK_WINDOWS.contains(&"hack"));
         for stage in [PRE_COMMIT, PRE_COMMIT_IF_MANIFEST, PRE_PUSH, QUICK] {
             assert!(!stage.contains(&"hack"));
+            assert!(!stage.contains(&"typos"));
         }
 
         for (name, excluded) in [
