@@ -20,7 +20,9 @@ def cargo(*args, **kw):
     return run(['cargo',*args],**kw)
 opts={'gitc':['-p','gitc'], 'gitd':['-p','gitd'], 'workspace':['--workspace','--exclude','gitc','--exclude','gitd'], 'ubuntu':['--workspace']}
 nextest=['nextest','run','--locked','--status-level','pass','--show-progress','none','--final-status-level','fail','--no-fail-fast','--retries','0','--no-tests','fail']
+print("GIT_EXE",shutil.which("git"),flush=True)
 run(['git','--version'])
+run(['git','--exec-path'])
 run(['rustc','-Vv'])
 print('CPU',os.cpu_count(),flush=True)
 if len(set(revs))>1 and (root/'target').exists():

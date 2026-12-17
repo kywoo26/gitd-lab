@@ -60,6 +60,9 @@ if 'report' not in sys.argv:
                 t=changed+trait
         if s!=t: path.write_text(t,encoding="utf-8")
     cmd=['cargo','nextest','run','--locked','--workspace','--retries','0','--no-tests','fail','--no-fail-fast','--status-level','fail','--show-progress','none']
+    if os.name == "nt":
+        # Only count here. Leave headroom for the additional trace I/O.
+        cmd.extend(['--test-threads','2'])
     subprocess.run(cmd,check=True,env=dict(os.environ,COST_PATH=str(D)))
 groups=collections.defaultdict(collections.Counter)
 for p in D.glob('*.calls'):

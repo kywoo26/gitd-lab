@@ -40,15 +40,7 @@ jobs:
         if: matrix.suite == 'workspace'
         with:
           tool: cargo-hack@0.6.48
-      - shell: bash
+      - name: Use the CI job's default shell and Git
         env:
-          PYTHONUTF8: 1
-          SUITE: ${{ matrix.suite }}
-        run: |
-          py=python3
-          if [[ "$RUNNER_OS" == Windows ]]; then py=python; fi
-          if [[ "$SUITE" == count ]]; then
-            "$py" bench/time213.py "$SUITE" a4f6a14 3302784
-          else
-            "$py" bench/time213.py "$SUITE" a4f6a14 3302784 3302784 a4f6a14
-          fi
+          PYTHONUTF8: '1'
+        run: ${{ matrix.os == 'windows' && 'python' || 'python3' }} bench/time213.py ${{ matrix.suite }} a4f6a14 9f26ec9 ${{ matrix.suite != 'count' && '9f26ec9 a4f6a14' || '' }}
