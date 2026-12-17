@@ -13,7 +13,6 @@ use std::fs::{self, File, FileTimes};
 use std::io::{self, BufRead as _, BufReader, Write as _};
 use std::net::{SocketAddr, TcpListener};
 use std::os::unix::ffi::OsStrExt as _;
-use std::os::unix::fs::PermissionsExt as _;
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
@@ -227,10 +226,16 @@ fn with_v2<'a>(cmd: &'a mut Command, sock: &Path) -> &'a mut Command {
         .env("SPAWN_TAX_AGENT", sock)
 }
 
+// Keep writable executable fds in child processes. A concurrent spawn in another
+// test can inherit even a CLOEXEC fd until exec and cause ETXTBSY here.
 fn copy_user_true(dir: &Path, name: &str) -> PathBuf {
     let dst = dir.join(name);
-    fs::copy("/bin/true", &dst).expect("copy /bin/true");
-    fs::set_permissions(&dst, fs::Permissions::from_mode(0o755)).expect("chmod 0755");
+    let status = Command::new("install")
+        .args(["-m", "0755", "--", "/bin/true"])
+        .arg(&dst)
+        .status()
+        .expect("run install");
+    assert!(status.success(), "install /bin/true failed: {status}");
     dst
 }
 
@@ -319,26 +324,22 @@ fn t2_rewrite_touch_miss_rename_hit() {
     run_once(&exe);
     run_once(&exe);
 
-    // 3: append 1 byte -> miss -> 4: hit
-    let mut f = fs::OpenOptions::new()
-        .append(true)
-        .open(&exe)
-        .expect("open append");
-    f.write_all(&[0]).expect("append byte");
-    drop(f);
+    // 3: append one zero byte in a child (see copy_user_true) -> miss -> 4: hit
+    let status = Command::new("truncate")
+        .args(["-s", "+1", "--"])
+        .arg(&exe)
+        .status()
+        .expect("run truncate");
+    assert!(status.success(), "append byte failed: {status}");
     run_once(&exe);
     run_once(&exe);
 
     // 5: mtime change (touch) -> miss -> 6: hit
-    let f = fs::File::options()
-        .write(true)
-        .open(&exe)
-        .expect("open for times");
-    f.set_times(
+    fs::set_times(
+        &exe,
         FileTimes::new().set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000)),
     )
     .expect("set mtime");
-    drop(f);
     run_once(&exe);
     run_once(&exe);
 
