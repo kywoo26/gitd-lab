@@ -178,6 +178,7 @@ fn only_the_upstream_format_validates_remote_config() {
             "refs/heads/*:refs/heads/main",
         ],
     );
+    harness.case.replace("bad push".into());
     compare_stdio(
         &harness,
         &[native[0], native[1], (&tracking, Some(Fallback))],
@@ -188,6 +189,7 @@ fn only_the_upstream_format_validates_remote_config() {
 fn normal_single_and_split_graphs_allow_tracking() {
     for split in [false, true] {
         let harness = Harness::new(Fixture::AheadBehind);
+        harness.case.replace(format!("split {split}"));
         let mut write = vec!["commit-graph", "write", "--reachable"];
         if split {
             write.push("--split=no-merge");
@@ -199,9 +201,11 @@ fn normal_single_and_split_graphs_allow_tracking() {
             &harness,
             &["commit", "--allow-empty", "-qm", "not in the graph"],
         );
+        harness.case.replace(format!("split {split} + commit"));
         compare_stdio(&harness, &[(&args, Some(Native))]);
         if split {
             git_ok(&harness, &write);
+            harness.case.replace("second layer".into());
             compare_stdio(&harness, &[(&args, Some(Native))]);
         }
     }
@@ -239,6 +243,7 @@ fn tracking_counts_one_exclusive_commit_with_five_thousand_ancestors() {
     let args = ["for-each-ref", "--format", TRACK, "refs/heads/long"];
     compare_stdio(&harness, &[(&args, Some(Native))]);
     git_ok(&harness, &["commit-graph", "write", "--reachable"]);
+    harness.case.replace("graph".into());
     compare_stdio(&harness, &[(&args, Some(Native))]);
 }
 
@@ -626,6 +631,9 @@ fn generated_tracking_dags_match_git_or_fall_back() {
                 git_ok(&harness, &["commit-graph", "write", "--reachable"]);
             }
             for (ours, theirs) in [(64, 63), (63, 64), (60, 44), (63, 1), (2, 2)] {
+                harness
+                    .case
+                    .replace(format!("{seed} {graph} {ours} {theirs}"));
                 for (name, id) in [("main", ours), ("base", theirs)] {
                     git_ok(
                         &harness,

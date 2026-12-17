@@ -80,6 +80,7 @@ fn generated_upstream_and_ref_formats() {
         .collect();
     let cases: Vec<_> = argv.iter().map(|args| (&args[..], Some(Native))).collect();
     for strict in ["true", "false"] {
+        harness.case.replace(strict.into());
         git_ok(&harness, &["config", "core.warnAmbiguousRefs", strict]);
         compare_stdio(&harness, &cases);
     }
@@ -105,8 +106,10 @@ fn metadata_does_not_walk_history_but_checks_remote_configuration() {
 
     // A malformed refspec on an unrelated remote still triggers a Git diagnostic.
     git_ok(&harness, &["config", "remote.second.fetch", "+"]);
+    harness.case.replace("bad fetch".into());
     harness.assert(&args, Fallback);
     git_ok(&harness, &["config", "--unset", "remote.second.fetch"]);
+    harness.case.replace("includes".into());
 
     // Several include paths in one section can reverse configuration precedence.
     for (file, remote) in [("first.cfg", "unused"), ("second.cfg", "origin")] {
@@ -132,6 +135,7 @@ fn nul_in_upstream_configuration_falls_back_before_output() {
     ] {
         let mut raw = original.clone();
         raw.extend_from_slice(suffix);
+        harness.case.replace(format!("{suffix:?}"));
         fs::write(&config, raw).unwrap();
         harness.assert(&args, Fallback);
     }

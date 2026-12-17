@@ -69,6 +69,7 @@ fn generated_ref_name_formats() {
             git_ok(&harness, &["checkout", "--detach", "-q"]);
         }
         for strict in ["true", "false"] {
+            harness.case.replace(format!("{detached} {strict}"));
             git_ok(&harness, &["config", "core.warnAmbiguousRefs", strict]);
             compare_stdio(&harness, &cases);
         }
@@ -151,6 +152,7 @@ fn included_config_controls_both_short_atoms() {
             git_ok(&harness, &["config", "--add", key, path]);
         }
         for (target, route) in [("refs/heads/main", direct), ("refs/heads/alias", chained)] {
+            harness.case.replace(format!("{key} {paths:?} {target}"));
             git_ok(&harness, &["symbolic-ref", "HEAD", target]);
             for args in [
                 &[

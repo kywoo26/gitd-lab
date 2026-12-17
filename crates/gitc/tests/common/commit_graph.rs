@@ -105,9 +105,11 @@ fn malformed_commit_graph_files_leave_diagnostics_to_git() {
     check(&harness, Expect::Fallback);
     fs::remove_dir(&graph).unwrap();
     fs::write(&graph, b"corrupt").unwrap();
+    harness.name = "disabled corrupt graph".into();
     git(&harness, &["config", "core.commitGraph", "false"]);
     check(&harness, Expect::Native);
 
+    harness.name = "bad checksum".into();
     // Git does not verify the standalone graph checksum when it loads it.
     git(&harness, &["config", "core.commitGraph", "true"]);
     fs::write(
@@ -152,5 +154,6 @@ fn split_commit_graphs_validate_the_chain_before_parsing_commits() {
         check(&harness, Expect::Fallback);
     }
     fs::write(&chain, "").unwrap();
+    harness.name = "empty chain".into();
     check(&harness, Expect::Native);
 }

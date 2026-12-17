@@ -310,6 +310,9 @@ with socket.socket(socket.AF_UNIX) as server:
     assert!(server.wait().unwrap().success());
 }
 
+#[cfg(unix)]
+const LOG: [&str; 4] = ["log", "-n", "1", "--format=%H"];
+
 /// A stand-in daemon answers each connection with `response` and hangs up.
 /// Returns git's result for `git log`, `gitc`'s, and how many requests the
 /// stand-in received.
@@ -320,7 +323,7 @@ fn gitc_against(name: &'static str, response: &[u8], forced: bool) -> (Output, O
     use std::process::Stdio;
 
     let harness = Harness::new(name);
-    let args = ["log", "-n", "1", "--format=%H"];
+    let args = LOG;
     let listener = UnixListener::bind(&harness.socket).unwrap();
     listener.set_nonblocking(true).unwrap();
     let mut gitc = harness.gitc(&args);
@@ -366,13 +369,7 @@ fn a_lost_response_falls_back_only_before_output_and_outside_forced_mode() {
             assert_eq!(gitc.status.code(), Some(255), "{name}");
             assert_eq!(gitc.stdout, stdout, "{name}");
         } else {
-            assert_git_eq(
-                "gitc",
-                name,
-                &["log", "-n", "1", "--format=%H"],
-                &git,
-                &gitc,
-            );
+            assert_git_eq("gitc", name, &LOG, &git, &gitc);
         }
     }
 }
@@ -388,13 +385,7 @@ fn a_refusal_hands_the_command_to_real_git() {
         ("fallback", b"{\"fallback\":true}\n"),
     ] {
         let (git, gitc, requests) = gitc_against(name, response, true);
-        assert_git_eq(
-            "gitc",
-            name,
-            &["log", "-n", "1", "--format=%H"],
-            &git,
-            &gitc,
-        );
+        assert_git_eq("gitc", name, &LOG, &git, &gitc);
         assert_eq!(requests, 1, "{name}");
     }
 }

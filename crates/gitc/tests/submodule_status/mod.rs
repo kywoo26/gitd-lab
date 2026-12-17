@@ -103,6 +103,7 @@ fn submodule_status_history_by_index_state() {
         };
         for oid in [&head, &alternate] {
             stage(oid);
+            harness.case.replace(oid.clone());
             assert_stdio(&harness, SUB_STATUS, initialized);
         }
         let mut index = harness
@@ -118,9 +119,11 @@ fn submodule_status_history_by_index_state() {
         )
         .unwrap();
         assert!(index.wait().unwrap().success());
+        harness.case.replace("unmerged".into());
         assert_stdio(&harness, SUB_STATUS, Native);
 
         stage(&head);
+        harness.case.replace("uninitialized".into());
         fs::remove_dir_all(harness.repo.path().join("module")).unwrap();
         assert_stdio(&harness, SUB_STATUS, Native);
     }
@@ -157,6 +160,7 @@ fn accepts_unused_config_and_common_gitmodules_values() {
             .status
             .success()
     );
+    harness.case.replace("inactive".into());
     assert_stdio(&harness, SUB_STATUS, Native);
 }
 

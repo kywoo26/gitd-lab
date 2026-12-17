@@ -113,6 +113,7 @@ fn a_promisor_remote_keeps_object_reads_with_git() {
         drop(h.connect());
         h.env.push(("GIT_SSH_COMMAND".into(), "missing-ssh".into()));
         let key = format!("remote.origin.{name}");
+        h.name.clone_from(&key);
         let output = h.git(&["config", &key, value]);
         assert!(output.status.success(), "{output:?}");
         h.assert(&["cat-file", "-s", "HEAD:tracked.txt"], Expect::Fallback);
