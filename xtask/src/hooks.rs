@@ -26,6 +26,7 @@ const BUILD_PATHS: &[&str] = &[
     ".github/workflows/advisories.yml",
     "rust-toolchain.toml",
     "rust-toolchain",
+    "fuzz/rust-toolchain.toml",
     "deny.toml",
     "mise.toml",
     "bench/*.toml",
