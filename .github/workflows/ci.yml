@@ -93,6 +93,11 @@ jobs:
       - *install_nextest
       - run: cargo xtask check --windows-workspace
       - *quick_probe
+      # Also cache the dependency features used by the standalone gitd build.
+      - &build_gitd
+        run: cargo build --locked -p gitd
+      - name: Audit gitd request-time children (event 4688)
+        run: ./bench/windows/request-children.ps1
 
   windows_probes:
     name: Windows / Node and probe A/B
@@ -120,16 +125,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [native, submodule_status, native_objects, show, submodules, diff, rest]
+        shard: [native, submodule_status, native_objects, show, native_status_submodule, status_diff, rest]
     steps:
       - *checkout
       - *install_rust
       - *restore_rust_cache
       # The gitc integration tests launch the gitd binary next to gitc.
-      - run: cargo build --locked -p gitd
-      - name: Audit gitd request-time children (event 4688)
-        if: matrix.shard == 'show'
-        run: ./bench/windows/request-children.ps1
+      - *build_gitd
       - name: Run gitc tests
         shell: python
         run: |
@@ -152,8 +154,8 @@ jobs:
               args = take(binary) + ["--"]
               shards[binary] = args + ["--skip", module + "::"]
               shards[module] = args + [module + "::"]
-          shards["submodules"] = take("native_status_submodule")
-          shards["diff"] = take("native_diff", "pack_index")
+          shards["native_status_submodule"] = take("native_status_submodule")
+          shards["status_diff"] = take("native_status", "native_status_branch", "native_diff")
 
           # Keep every other test-enabled target, including new binaries and unit tests.
           rest = []
