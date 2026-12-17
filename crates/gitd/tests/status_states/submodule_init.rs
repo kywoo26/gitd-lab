@@ -150,7 +150,16 @@ fn child_status_never_executes_configured_programs() {
     for fsmonitor in [false, true] {
         let mut lab = checkout();
         if fsmonitor {
-            lab.write("module/monitor", b"#!/bin/sh\necho ran > ran\n");
+            // Only Git's shell opens the executable for writing. A child forked
+            // by another test can inherit even a CLOEXEC fd until exec, causing
+            // ETXTBSY when Git tries to run the monitor.
+            let script = b"#!/bin/sh\necho ran > ran\n";
+            fs::write(lab.path(".git/monitor.in"), script).unwrap();
+            lab.ok(&[
+                "-c",
+                "alias.make-monitor=!cat .git/monitor.in >module/monitor",
+                "make-monitor",
+            ]);
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt as _;
