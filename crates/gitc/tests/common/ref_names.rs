@@ -79,6 +79,7 @@ fn generated_ref_name_formats() {
         &harness,
         &["symbolic-ref", "refs/heads/dangling", "refs/heads/gone"],
     );
+    harness.case.replace("dangling".into());
     harness.assert(&["for-each-ref", "--format=%(refname:short)"], Fallback);
 }
 

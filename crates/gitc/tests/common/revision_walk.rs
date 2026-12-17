@@ -101,6 +101,7 @@ fn both_directions_across_branches_merges_and_shallow_boundaries() {
 
     let boundary = setup(&harness, &["rev-parse", "HEAD^^^"]);
     fs::write(harness.cwd.join(".git/shallow"), format!("{boundary}\n")).unwrap();
+    harness.case.replace(format!("shallow {boundary}"));
     pair(&harness, "HEAD", "topic", Fallback);
     pair(&harness, "topic", "HEAD", Fallback);
     pair(&harness, "HEAD", "HEAD", Fallback);
@@ -249,6 +250,7 @@ fn review_loose_commit_must_end_at_the_end_of_its_zlib_stream() {
         }
         fs::write(path, original).unwrap();
     }
+    harness.case.replace("restored".into());
     pair(&harness, "base", "HEAD", Native);
 }
 

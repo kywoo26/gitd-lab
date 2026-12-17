@@ -450,6 +450,7 @@ fn tree_diff_delegates_unsupported_pieces_and_states() {
     h.case.replace("renames off".into());
     h.assert(CACHED, Native);
     write(&h, "main", "name also in worktree\n");
+    h.case.replace("ambiguous path".into());
     h.assert(BASE, Fallback);
     let mut disambiguated = BASE.to_vec();
     disambiguated.push("--");
