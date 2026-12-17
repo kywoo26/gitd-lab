@@ -23,9 +23,10 @@ SCHEDULE = """    fn next_second() {
     }"""
 
 # attr.tree can change the route when Git would read a racy file's contents.
-INDEX_TIME = """        let tracked = repo.join("tracked.txt").metadata().unwrap().modified().unwrap();
+# A previous Git status may have refreshed the index. Set this before each request.
+INDEX_TIME = """        let tracked = self.repo.join("tracked.txt").metadata().unwrap().modified().unwrap();
         let seconds = u64::from(std::env::var_os("CROSS_SECOND").is_some());
-        std::fs::File::open(repo.join(".git/index")).unwrap()
+        std::fs::File::open(self.repo.join(".git/index")).unwrap()
             .set_modified(tracked + std::time::Duration::from_secs(seconds)).unwrap();
 """
 
@@ -40,9 +41,9 @@ def inventory(root):
     path.write_text(source.replace(anchor, anchor.splitlines()[0] + "\n" + SCHEDULE))
     path = Path("crates/gitd/tests/config_values.rs")
     source = path.read_text()
-    anchor = '        let config = repo.join(".git/config");'
+    anchor = "        let request = Request {"
     if source.count(anchor) != 1:
-        sys.exit("cannot find the config_values setup")
+        sys.exit("cannot find the config_values request")
     path.write_text(source.replace(anchor, INDEX_TIME + anchor))
     command = ["cargo", "nextest"]
     data = subprocess.check_output(command + ["list", "--locked", "--workspace", "--message-format=json"])

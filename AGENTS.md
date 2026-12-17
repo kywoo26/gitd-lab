@@ -10,7 +10,7 @@
 - 편집 중 검사: `cargo xtask quick` (fmt 검사, clippy, library 단위 시험. 수 초 안에 `xtask: quick ok`로 끝난다). compile 확인도 이것으로 한다. hook과 같은 build cache를 쓰기 때문이다. 완료 검사는 Verifying your work에 있다.
 - 시험 하나만: `cargo nextest run -p <crate> <시험_이름>` (doctest는 `cargo test --doc -p <crate> <시험_이름>`). 작업 중에는 고치거나 새로 쓴 시험만 이렇게 돌리고, 전체 시험은 작업을 마칠 때 돌린다. 전체 시험은 진짜 git을 돌리는 통합 시험까지 실행해 시험 하나보다 훨씬 오래 걸린다.
 - `config_values`는 기본 실행에서 키와 값마다 form 하나를 순번으로 대조한다. 전체 조합은 별도 Ubuntu CI job이나 `GITD_CONFIG_VALUES_FULL=1 cargo test --locked -p gitd --test config_values`로 돌린다.
-- #213의 검증력 대조는 Linux에서 같은 Git으로 변경 전후 커밋마다 실행한다. `python3 bench/test-inventory.py <commit> > .scratch/<이름>.tsv`로 시험 이름과 실제 대조 목록을 기록해 `diff`로 비교한다. 두 실행이 성공했는지 먼저 본다. 반복 횟수도 보존한다. 감사용 복사본에서 생성한 status 상태의 편집 시각과 config_values의 인덱스 기록 시각을 각각 파일과 같은 초와 다음 초로 나눠 대조한다. 실행 시간은 기록을 끈 채 따로 잰다.
+- #213의 검증력 대조는 Linux에서 같은 Git으로 변경 전후 커밋마다 실행한다. `python3 bench/test-inventory.py <commit> > .scratch/<이름>.tsv`로 시험 이름과 실제 대조 목록을 기록해 `diff`로 비교한다. 두 실행이 성공했는지 먼저 본다. 반복 횟수도 보존한다. 감사용 복사본에서 생성한 status 상태의 편집 시각과 config_values의 매 요청 직전 인덱스 기록 시각을 각각 파일과 같은 초와 다음 초로 나눠 대조한다. 실행 시간은 기록을 끈 채 따로 잰다.
 - `python3 bench/test-faults.py <commit>`은 `.scratch/` 복사본에 결함을 하나씩 넣어 지정한 시험과 진단을 확인한 뒤 원복해 통과를 확인한다. `cargo xtask mutants <crate>`는 같은 범위에서 `.scratch/mutants.out/caught.txt`를 대조한다.
 - 측정이 아니면 `--release`로 build하거나 시험하지 않는다. release build는 따로 처음부터 compile해 오래 걸리고 hook과 같은 build cache를 쓰지 않는다.
 - 서식: hook은 서식을 검사만 한다. 고칠 때는 사용자 변경과 stage 상태를 먼저 보고 `cargo xtask fmt`를 돌린 뒤, diff를 읽어 이번 변경에 필요한 부분만 stage한다. stage하지 않은 편집까지 고칠 수 있기 때문이다. 무관한 기존 서식 수정은 별도 커밋으로 둔다.
