@@ -27,7 +27,7 @@
 - 소통은 이슈·PR 댓글로 한다. 모든 에이전트가 같은 계정을 쓰므로 댓글 끝에 `— <트랙> (<모델>)`로 서명한다. `@이름`은 쓰지 않는다.
 - 묻지 않고 하고 보고하는 일: 이 저장소의 branch·커밋·검사·push·PR 열기, 이슈 작성·닫기와 이슈 #1 갱신, 측정 workflow 실행(`gh workflow run`), 아래 조건을 채운 PR의 merge.
 - 먼저 사용자에게 묻는 일: 릴리스 tag push(`git push origin v<version>`. release.yml이 binary를 공개 발행한다), 이미 낸 tag·Release의 삭제와 이동(`git push --delete origin v*`, `gh release delete`. 현장 측정이 받아 쓴 version이 사라진다).
-- merge: 이 저장소는 merge를 맡긴다. 필수 CI(`check (ubuntu-latest)`, `check (windows-latest)`)와 Review의 분리된 검토를 통과한 PR은 agent가 ok 없이 merge하고 보고한다. 사유를 적고 검토를 생략한 오탈자·서식 수정은 CI만 본다. `docs/report/`를 바꾼 PR(merge하면 Pages에 바로 공개된다)과 릴리스 PR은 사용자 ok 뒤에 merge한다.
+- merge: 이 저장소는 merge를 맡긴다. 필수 CI(`check (ubuntu-latest)`, `check (windows-latest)`, `config_values (full matrix)`)와 Review의 분리된 검토를 통과한 PR은 agent가 ok 없이 merge하고 보고한다. 사유를 적고 검토를 생략한 오탈자·서식 수정은 CI만 본다. `docs/report/`를 바꾼 PR(merge하면 Pages에 바로 공개된다)과 릴리스 PR은 사용자 ok 뒤에 merge한다.
 - 기능·수정 PR은 version(`Cargo.toml`의 `workspace.package.version`)을 올리지 않는다. 릴리스는 version과 `Cargo.lock`만 바꾸는 PR 하나로 하고, 그 본문에 이번 version의 변경 요약을 쓴다. 사용자가 ok하면 merge하고 그 commit에 `v<version>` tag를 push한다.
 - 이미 낸 version과 tag는 다시 쓰거나 옮기지 않는다. 같은 version이 다른 내용을 가리키면 이미 받아 측정한 묶음과 기록이 어긋난다. 되돌릴 때는 문제가 된 변경을 revert하고 새 version으로 낸다.
 - 원격에 쓰는 대상은 이 저장소(`kywoo26/gitd-lab`)뿐이다. 다른 저장소에는 push, 이슈, PR, 댓글, fork 생성 등 어떤 쓰기도 하지 않는다. 받아 온 upstream clone은 `git remote set-url --push origin DISABLED_no_push`로 push를 막아 두고, fetch·pull·push 실험은 `.scratch/` 안의 로컬 bare 미러로만 한다.
