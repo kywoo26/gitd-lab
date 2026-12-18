@@ -3,6 +3,7 @@
 use std::env;
 use std::ffi::OsString;
 use std::io::{self, Write as _};
+use std::path::Path;
 use std::process::{Command, ExitCode, Stdio};
 use std::time::Instant;
 
@@ -13,6 +14,7 @@ type Commands = &'static [&'static [&'static str]];
 
 /// 검사 이름과 명령 목록. 각 명령의 첫 칸이 `cargo`이면 이 xtask를 부른 cargo로 실행한다.
 const CHECKS: &[(&str, Commands)] = &[
+    ("typos", &[&["typos"]]),
     ("fmt", &[&["cargo", "fmt", "--all"]]),
     ("fmt-check", &[&["cargo", "fmt", "--all", "--check"]]),
     (
@@ -133,13 +135,13 @@ pub(crate) fn commands_of(name: &str) -> Option<Commands> {
 }
 
 /// 검사 하나. 성공하면 한 줄, 실패하면 그 명령의 출력을 그대로 보인다.
-pub(crate) fn check(name: &str) -> Outcome {
+pub(crate) fn check(name: &str, dir: &Path) -> Outcome {
     let Some(commands) = commands_of(name) else {
         eprintln!("unknown subcommand: {name}\n{}", crate::USAGE);
         return Err(());
     };
     let started = Instant::now();
-    commands.iter().try_for_each(|cmd| run(name, cmd)).inspect_err(|()| {
+    commands.iter().try_for_each(|cmd| run(name, cmd, dir)).inspect_err(|()| {
         if name == "fmt-check" {
             eprintln!(
                 "To fix formatting differences, run cargo xtask fmt from the workspace root.\n\
@@ -154,7 +156,7 @@ pub(crate) fn check(name: &str) -> Outcome {
 
 /// 차례로 돌리고 처음 실패한 검사에서 멈춘다.
 pub(crate) fn run_all(names: &[&str]) -> Outcome {
-    names.iter().try_for_each(|name| check(name))
+    names.iter().try_for_each(|id| check(id, Path::new(".")))
 }
 
 /// git이 hook을 실행할 때 넘기는, 저장소 위치를 정하는 변수.
@@ -169,7 +171,14 @@ fn prepare(name: &str, cmd: &[&str]) -> Result<Command, ()> {
         eprintln!("failed {name}: {hint}");
         return Err(());
     }
-    let mut check = command(program);
+    // xtask의 CARGO는 stable 실행 파일이다. fuzz만 rustup을 통해 고정한 nightly로 돌린다.
+    let mut check = if cmd == ["cargo", "fuzz"] {
+        let mut nightly = command("rustup");
+        nightly.args(["run", setup::FUZZ_TOOLCHAIN, program]);
+        nightly
+    } else {
+        command(program)
+    };
     check.args(args);
     // git이 hook에 넘긴 저장소 위치 변수는 검사에 물려주지 않는다. 시험이 띄운 git이 이 저장소의 index와 worktree를 쓰게 된다.
     for var in HOOK_GIT_VARS {
@@ -262,9 +271,8 @@ pub(crate) fn manual(tool: &str, args: &[&str]) -> ExitCode {
     }
 }
 
-fn run(name: &str, cmd: &[&str]) -> Outcome {
-    let mut check = prepare(name, cmd)?;
-    match check.output() {
+fn run(name: &str, cmd: &[&str], dir: &Path) -> Outcome {
+    match prepare(name, cmd)?.current_dir(dir).output() {
         Ok(out) if out.status.success() => Ok(()),
         Ok(out) => {
             // 출력 실패는 무시한다. 검사 결과는 아래 줄과 exit code가 말한다.
