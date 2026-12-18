@@ -1,4 +1,22 @@
-"""Print the test list and the sorted multiset of actual Git comparisons on Linux."""
+"""Record test names and actual Git comparisons for one commit.
+
+    mkdir -p .scratch
+    python3 bench/test-inventory.py <commit> > .scratch/<name>.tsv
+
+Run from the repository root on Linux before and after the change, using the same Git.
+Both commits must support GITD_COMPARISONS. Use separate output files and
+check that both runs succeeded before comparing them with diff. Keep repeated
+rows because each occurrence represents a separate comparison.
+
+Git may check file contents when file and index timestamps share a second.
+This can change which requests the daemon answers and which fall back to Git.
+The audit copy exercises generated status edits in the same second as setup
+and in the next second. For config_values it sets the index time to the
+tracked file's time or one second later before each request, since a previous
+git status may have refreshed the index.
+
+Measure test time separately with GITD_COMPARISONS unset.
+"""
 
 import json
 import os
@@ -78,13 +96,15 @@ def inventory(root):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) == 1 or sys.argv[1] in ("-h", "--help"):
+        print(__doc__, end="")
+        sys.exit(0)
     scratch = Path(".scratch").resolve()
     scratch.mkdir(exist_ok=True)
     os.environ["TMPDIR"] = str(scratch)
     for var in ("CROSS_SECOND", "GITD_CONFIG_VALUES_FULL", "CARGO_TARGET_DIR"):
         os.environ.pop(var, None)
     with tempfile.TemporaryDirectory(dir=scratch) as copy:
-        rev = sys.argv[1] if len(sys.argv) > 1 else "HEAD"
-        archive = subprocess.check_output(["git", "archive", rev])
+        archive = subprocess.check_output(["git", "archive", sys.argv[1]])
         subprocess.run(["tar", "-xf", "-", "-C", copy], input=archive, check=True)
         inventory(Path(copy))

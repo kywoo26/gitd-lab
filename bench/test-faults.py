@@ -1,4 +1,16 @@
-"""On Linux, check one known failure at a time in an isolated Git archive."""
+"""Check that the expected test detects each known fault.
+
+    python3 bench/test-faults.py <commit>
+
+Run from the repository root on Linux before and after the change, using the same Git.
+In a temporary copy under .scratch, this script introduces one fault at a
+time, checks the failing test and its diagnostic, then restores the source
+and checks that the same test passes. A test can cover several faults.
+Check that both runs succeeded before comparing the results for every fault.
+
+Use test-inventory.py to record every Git comparison, including repeats.
+Measure test time separately with GITD_COMPARISONS unset.
+"""
 
 import os
 from pathlib import Path
@@ -107,4 +119,7 @@ def main(rev):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1] if len(sys.argv) > 1 else "HEAD")
+    if len(sys.argv) == 1 or sys.argv[1] in ("-h", "--help"):
+        print(__doc__, end="")
+        sys.exit(0)
+    main(sys.argv[1])
