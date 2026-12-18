@@ -307,6 +307,11 @@ impl Worker {
             };
             native += 1;
             let git = self.git(argv);
+            testkit::record_comparison(
+                "stdio",
+                (key.section, &key.subsection, key.name, &value),
+                argv,
+            );
             if git.status.code() != Some(code) || !git.stderr.is_empty() || git.stdout != stdout {
                 let place = key
                     .subsection
@@ -431,6 +436,7 @@ fn keys_outside_the_rules_match_git() {
                 continue;
             };
             let git = worker.git(argv);
+            testkit::record_comparison("stdio", text, argv);
             if git.status.code() != Some(code) || !git.stderr.is_empty() || git.stdout != stdout {
                 wrong.push(format!("{argv:?} {text:?}: git {git:?}"));
             }

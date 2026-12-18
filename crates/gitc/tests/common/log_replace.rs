@@ -20,7 +20,8 @@ fn generated_single_ref_log_replace_routes() {
     git(&["commit", "--allow-empty", "-m", "new"]);
     git(&["switch", "old"]);
 
-    let check = |expect| {
+    let check = |label: &str, expect| {
+        harness.case.replace(label.into());
         for name in ["HEAD", "old", "refs/heads/old"] {
             for count in [&["-1"][..], &["-n", "1"], &["--max-count=1"]] {
                 for format in ["--format=%s", "--format=%H%x00%s%x00%P", "--format=%H"] {
@@ -37,28 +38,28 @@ fn generated_single_ref_log_replace_routes() {
     let replacement = refs.join(old.trim());
 
     assert_eq!(subject(), "base\n");
-    check(Native);
+    check("absent", Native);
     fs::create_dir(&refs).unwrap();
-    check(Native);
+    check("empty", Native);
 
     #[cfg(unix)]
     {
         std::os::unix::fs::symlink("../heads/new", &replacement).unwrap();
         assert_eq!(subject(), "new\n");
-        check(Fallback);
+        check("symlink", Fallback);
         fs::remove_file(&replacement).unwrap();
     }
 
     fs::write(&replacement, &new).unwrap();
     assert_eq!(subject(), "new\n");
-    check(Fallback);
+    check("loose", Fallback);
     git(&["pack-refs", "--all", "--prune"]);
     assert!(!replacement.exists());
     assert_eq!(subject(), "new\n");
-    check(Fallback);
+    check("packed", Fallback);
     git(&["replace", "-d", old.trim()]);
 
     fs::create_dir_all(&refs).unwrap();
     fs::write(refs.join("a..b"), new).unwrap();
-    check(Fallback);
+    check("bad name", Fallback);
 }

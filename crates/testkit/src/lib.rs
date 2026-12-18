@@ -4,6 +4,6 @@ mod compare;
 mod fixture;
 mod git;
 
-pub use compare::assert_git_eq;
+pub use compare::{assert_git_eq, record_comparison};
 pub use fixture::{Fixture, Repo};
 pub use git::Git;

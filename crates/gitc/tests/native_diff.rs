@@ -444,10 +444,13 @@ fn tree_diff_delegates_unsupported_pieces_and_states() {
         h.assert(args, Fallback);
     }
     git(&h, &["mv", "tracked.txt", "renamed.txt"]);
+    h.case.replace("renamed".into());
     h.assert(CACHED, Fallback);
     config(&h, "diff.renames", "false");
+    h.case.replace("renames off".into());
     h.assert(CACHED, Native);
     write(&h, "main", "name also in worktree\n");
+    h.case.replace("ambiguous path".into());
     h.assert(BASE, Fallback);
     let mut disambiguated = BASE.to_vec();
     disambiguated.push("--");
@@ -455,8 +458,10 @@ fn tree_diff_delegates_unsupported_pieces_and_states() {
     config(&h, "core.quotePath", "false");
     write(&h, "한.txt", "quoted only when configured\n");
     git(&h, &["add", "main", "한.txt"]);
+    h.case.replace("unicode".into());
     h.assert(CACHED, Native);
     git(&h, &["update-index", "--assume-unchanged", "renamed.txt"]);
+    h.case.replace("assume unchanged".into());
     h.assert(CACHED, Fallback);
 }
 
@@ -476,6 +481,7 @@ fn tree_diff_repository_boundaries() {
     let graft = std::str::from_utf8(&head.stdout).unwrap();
     for (path, contents) in [(".git/shallow", "bad\n"), (".git/info/grafts", graft)] {
         write(&h, path, contents);
+        h.case.replace(path.into());
         h.assert(CACHED, Fallback);
         fs::remove_file(h.repo.path().join(path)).unwrap();
     }
@@ -489,6 +495,7 @@ fn tree_diff_repository_boundaries() {
     let loose = h.repo.path().join(".git/objects").join(dir).join(name);
     let saved = loose.with_extension("saved");
     fs::rename(&loose, &saved).unwrap();
+    h.case.replace("missing blob".into());
     h.assert_route(
         &["diff", "--name-status", "--no-renames", "-z", "HEAD"],
         Fallback,
@@ -502,8 +509,10 @@ fn tree_diff_repository_boundaries() {
     write(&h, "tracked.txt/inside.txt", "directory replaces file\n");
     git(&h, &["add", "--all"]);
     let args = ["diff", "--name-status", "--no-renames", "-z", "main", "--"];
+    h.case.replace("directory".into());
     h.assert(&args, Native);
     git(&h, &["tag", "main", "HEAD"]);
+    h.case.replace("ambiguous tag".into());
     h.assert(&args, Fallback);
     git(&h, &["tag", "-d", "main"]);
 
@@ -514,6 +523,7 @@ fn tree_diff_repository_boundaries() {
     bytes.extend(b"TEST\0\0\0\0");
     bytes.extend([0; 20]);
     fs::write(index, bytes).unwrap();
+    h.case.replace("optional extension".into());
     h.assert_route(&args, Fallback, None);
 }
 

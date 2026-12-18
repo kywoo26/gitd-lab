@@ -118,7 +118,8 @@ fn check_versions() {
         let start = Instant::now();
         let mut daemon = command(&gitd).spawn().unwrap();
         let conn = connect(&socket);
-        check_route(&conn, BufReader::new(&conn), &request, expected, version);
+        let reader = BufReader::new(&conn);
+        check_route("socket", &conn, reader, &request, expected, version);
         let daemon_time = start.elapsed();
         drop(conn);
         assert!(
@@ -143,7 +144,7 @@ fn check_versions() {
             if version.is_some() {
                 let expected = command(Path::new("git")).args(ARGS).output().unwrap();
                 assert_eq!(expected.status.code(), Some(23));
-                assert_git_eq("version fallback", ARGS, &expected, &called);
+                assert_git_eq(("gitc", version), "fallback", ARGS, &expected, &called);
             } else {
                 assert_eq!(called.status.code(), Some(255));
                 assert_eq!(called.stdout, b"");
@@ -203,30 +204,31 @@ fn check_stdio(
     let mut from = BufReader::new(helper.stdout.take().unwrap());
     let mut unsupported = request.clone();
     unsupported.argv = vec!["--version".into()];
-    check_route(&mut to, &mut from, &unsupported, None, version);
+    check_route("stdio", &mut to, &mut from, &unsupported, None, version);
     assert!(
         !probes.exists(),
         "unsupported request ran the version probe"
     );
     let mut mismatched = request.clone();
     mismatched.env = None;
-    check_route(&mut to, &mut from, &mismatched, None, version);
+    check_route("stdio", &mut to, &mut from, &mismatched, None, version);
     assert!(
         !probes.exists(),
         "environment mismatch ran the version probe"
     );
-    check_route(&mut to, &mut from, request, expected, version);
+    check_route("stdio", &mut to, &mut from, request, expected, version);
     let elapsed = start.elapsed();
     assert!(
         elapsed < Duration::from_secs(10),
         "stdio startup: {version:?}"
     );
-    check_route(to, from, request, expected, version);
+    check_route("stdio", to, from, request, expected, version);
     assert!(helper.wait().unwrap().success());
     elapsed
 }
 
 fn check_route(
+    target: &str,
     mut to: impl Write,
     mut from: impl BufRead,
     request: &Request,
@@ -240,6 +242,9 @@ fn check_route(
         route: Route::Native,
     });
     assert_eq!(outcome, route, "{version:?}");
+    if expected.is_some() {
+        testkit::record_comparison(target, version, ARGS);
+    }
     assert_eq!(stdout, expected.unwrap_or_default());
     assert_eq!(stderr, b"");
 }

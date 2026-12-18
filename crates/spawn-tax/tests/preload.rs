@@ -261,6 +261,7 @@ fn git_status_matches_without_shim() {
         let log = dir.path().join(format!("git-{idx}.log"));
         let base = run_git(&repo, args, None).expect("baseline");
         let shim = run_git(&repo, args, Some((so, &log))).expect("shimmed");
+        testkit::record_comparison("preload", "modified and untracked", args);
         assert_eq!(
             (base.status.code(), base.stdout, base.stderr),
             (shim.status.code(), shim.stdout, shim.stderr)

@@ -119,6 +119,7 @@ fn mailmap_is_startup_configuration_in_git_2_44() {
     let config = harness.repo.path().join(".git/config");
     let base = std::fs::read_to_string(&config).unwrap();
     for line in ["file", "blob", "file = ~gitd-unknown-user/x"] {
+        harness.case.replace(line.into());
         std::fs::write(&config, format!("{base}\n[mailmap]\n\t{line}\n")).unwrap();
         for (form, args) in gitd_proto::form::examples() {
             // `git config --get` reads no `mailmap.*` (no `git_default_config`).
@@ -214,7 +215,8 @@ fn a_commit_by_git_shows_at_once() {
     let harness = Harness::new(Fixture::Clean);
     let forms: [&[&str]; 2] = [&["rev-parse", "HEAD"], &["log", "-n", "5", "--format=%H"]];
     let before = harness.repo.git(forms[0]).unwrap();
-    for _ in 0..2 {
+    for round in 0..2 {
+        harness.case.replace(round.to_string());
         let commit = ["commit", "--allow-empty", "--no-gpg-sign", "-qm", "next"];
         assert!(harness.repo.git(&commit).unwrap().status.success());
         for args in forms {
@@ -275,7 +277,8 @@ fn assert_stdio(harness: &Harness, args: &[&str], expect: Expect) {
         stdout,
         stderr,
     };
-    assert_git_eq(&harness.name, args, &git, &native);
+    let target = ("stdio", harness.context());
+    assert_git_eq(target, &harness.name, args, &git, &native);
 }
 
 /// `gitd repeat` answers in-process without a transport and prints what
@@ -288,6 +291,7 @@ fn repeat_runs_the_same_answer_in_process() {
     let repeated = repeat.arg("repeat").arg("5").args(args).output().unwrap();
     let git = harness.repo.git(&args).unwrap();
     assert!(repeated.status.success(), "{repeated:?}");
+    testkit::record_comparison("repeat", &harness.name, &args);
     assert_eq!(repeated.stdout, git.stdout);
     let timing = String::from_utf8(repeated.stderr).unwrap();
     assert!(
@@ -329,6 +333,8 @@ fn a_symbolic_link_in_the_directory_is_followed_as_git_follows_it() {
     harness.cwd = harness.repo.path().join("link/..");
     let args = ["rev-parse", "HEAD"];
     let git = harness.git(&args);
+    testkit::record_comparison("git", "symlink parent", &args);
     assert_eq!(git.stdout, other.git(&args).stdout);
-    assert_git_eq(&harness.name, &args, &git, &harness.gitc(&args));
+    let target = ("gitc", harness.context());
+    assert_git_eq(target, &harness.name, &args, &git, &harness.gitc(&args));
 }

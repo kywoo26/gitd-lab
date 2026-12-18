@@ -88,6 +88,7 @@ impl<'a> Probe<'a> {
         let git = self.harness.git(args);
         let at = self.harness.cwd.display();
         let name = &self.harness.name;
+        testkit::record_comparison("stdio", (name, self.harness.context()), args);
         assert!(
             git.status.success() && git.stderr.is_empty(),
             "{name} in {at}, git {args:?} is not a plain success: {git:?}"
@@ -577,9 +578,11 @@ mod conditions {
             format!("refs/remotes/{id}/HEAD"),
         ] {
             git(repo, &["update-ref", &refname, &id]);
+            harness.case.replace(refname.clone());
             probe.expect(&["cat-file", "-s", &name(&id)], Fallback);
             probe.expect(&["cat-file", "-s", &name("HEAD")], Native);
             git(repo, &["update-ref", "-d", &refname]);
+            harness.case.replace(String::new());
             probe.expect(&["cat-file", "-s", &name(&id)], Native);
         }
         // Nor does a file of that name in the git directory go unnoticed.
@@ -629,6 +632,7 @@ mod conditions {
         ];
         let mut answered = 0;
         for (_, entries) in cases {
+            harness.case.replace(format!("{entries:?}"));
             commit_raw_tree(repo, entries);
             let mut probe = Probe::new(&harness);
             for path in ["a", "b", "a/z", ".", "a/."] {
@@ -641,6 +645,7 @@ mod conditions {
         commit_raw_tree(repo, cases[1].1);
         Probe::new(&harness).expect(&["cat-file", "-s", "HEAD:a"], Fallback);
         commit_raw_tree(repo, cases[0].1);
+        harness.case.replace(format!("{:?}", cases[0].1));
         Probe::new(&harness).expect(&["cat-file", "-s", "HEAD:a"], Native);
     }
 }

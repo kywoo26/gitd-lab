@@ -52,9 +52,16 @@ fn transport_environment_can_differ_for_every_local_form() {
                     )
                 }));
             }
+            h.name = format!("daemon vars {daemon_has_vars}, caller vars {caller_has_vars}");
             for (args, expected) in examples.iter().zip(&oracle) {
                 let git = h.git(args);
-                assert_git_eq("connection environment vs unset", args, expected, &git);
+                assert_git_eq(
+                    ("git", daemon_has_vars, caller_has_vars),
+                    "connection environment vs unset",
+                    args,
+                    expected,
+                    &git,
+                );
                 h.assert_route(args, Expect::Native, Some(git));
             }
         }
@@ -106,6 +113,7 @@ fn a_promisor_remote_keeps_object_reads_with_git() {
         drop(h.connect());
         h.env.push(("GIT_SSH_COMMAND".into(), "missing-ssh".into()));
         let key = format!("remote.origin.{name}");
+        h.name.clone_from(&key);
         let output = h.git(&["config", &key, value]);
         assert!(output.status.success(), "{output:?}");
         h.assert(&["cat-file", "-s", "HEAD:tracked.txt"], Expect::Fallback);

@@ -303,7 +303,10 @@ impl Worker {
         self.write(texts);
         let what = texts
             .iter()
-            .map(|(p, t)| format!("{p:?} {:?}", String::from_utf8_lossy(t)))
+            .map(|(p, t)| match std::str::from_utf8(t) {
+                Ok(s) => format!("{p:?} {s:?}"),
+                Err(_) => format!("{p:?} {t:?}"),
+            })
             .collect::<Vec<_>>()
             .join(", ");
         self.compare(&what, key)
@@ -324,6 +327,7 @@ impl Worker {
             .envs(&self.vars)
             .output()
             .unwrap();
+        testkit::record_comparison("stdio", what, &argv);
         if (&git.status, &git.stdout, &git.stderr)
             != (&native.status, &native.stdout, &native.stderr)
         {

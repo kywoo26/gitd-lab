@@ -120,10 +120,12 @@ fn symbolic_head_combinations_match_git() {
         ),
     ] {
         assert!(h.git(args).status.success(), "{args:?}");
+        h.case.replace(format!("{args:?}"));
         h.assert(&SYMBOLIC, route);
     }
     fs::write(h.cwd.join(".git/HEAD"), b"ref: refs/heads/main\n").unwrap();
     fs::write(h.cwd.join(".git/refs/heads/main"), "1".repeat(40) + "Z").unwrap();
+    h.case.replace("malformed head".into());
     h.assert(&["rev-parse", PATHS[0], "HEAD"], Expect::Fallback);
     h.assert(&SYMBOLIC, Expect::Fallback);
 }

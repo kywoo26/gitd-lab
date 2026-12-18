@@ -33,6 +33,8 @@ const IDLE_MS: &str = "5000";
 /// with the fixture's environment and `env` on top.
 pub(crate) struct Harness {
     pub(crate) name: String,
+    /// A state transition within the same fixture, also while a probe borrows it.
+    pub(crate) case: std::cell::RefCell<String>,
     pub(crate) repo: Repo,
     pub(crate) cwd: PathBuf,
     /// Variables on top of the fixture's, for every command and so for
@@ -66,6 +68,7 @@ impl Harness {
         let repo = Repo::new(fixture).unwrap();
         Self {
             name: format!("{fixture:?}"),
+            case: std::cell::RefCell::default(),
             cwd: repo.path().to_owned(),
             repo,
             env: Vec::new(),
@@ -73,6 +76,11 @@ impl Harness {
             _socket_dir: socket_dir,
             daemon: OnceCell::new(),
         }
+    }
+
+    pub(crate) fn context(&self) -> impl std::fmt::Debug {
+        let cwd = self.cwd.strip_prefix(self.repo.path()).unwrap_or(&self.cwd);
+        (cwd, &self.env, self.case.borrow())
     }
 
     /// `program` in `cwd` with this harness's environment and socket.
@@ -131,7 +139,13 @@ impl Harness {
         );
         let outcome = outcome.unwrap();
         let git = oracle.unwrap_or_else(|| self.git(args));
-        assert_git_eq(&self.name, args, &git, &self.gitc(args));
+        assert_git_eq(
+            ("gitc", expect, self.context()),
+            &self.name,
+            args,
+            &git,
+            &self.gitc(args),
+        );
         let what = format!("{} git {args:?}", self.name);
         match expect {
             Expect::Native => {
@@ -142,7 +156,7 @@ impl Harness {
                     stdout,
                     stderr,
                 };
-                assert_git_eq(&self.name, args, &git, &native);
+                assert_git_eq(("socket", self.context()), &self.name, args, &git, &native);
             }
             Expect::Fallback => {
                 assert_eq!(outcome, Outcome::Fallback, "{what}");

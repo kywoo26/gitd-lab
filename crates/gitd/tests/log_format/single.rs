@@ -67,7 +67,7 @@ fn message_bytes_and_fallback() {
     ] {
         let id = worker.commit(AUTHOR, b"", msg, &[]);
         worker.reset(&id);
-        assert!(worker.check("root", &call("%H%x00%s%x00%P", "HEAD")));
+        assert!(worker.check(&id, &call("%H%x00%s%x00%P", "HEAD")));
     }
     let id = worker.commit(AUTHOR, b"encoding ISO-8859-1\n", b"caf\xe9", &[]);
     worker.reset(&id);

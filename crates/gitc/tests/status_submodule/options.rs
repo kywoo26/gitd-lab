@@ -16,7 +16,12 @@ fn porcelain_option_combinations_match_git() {
     let h = Harness::new(Fixture::SubmoduleClean);
     without_system_line_endings(&h);
     write(&h, "untracked space.txt", "new\n");
-    for setup in [untracked, modified, new_commit] {
+    for (name, setup) in [
+        ("untracked", untracked as fn(&Harness)),
+        ("modified", modified),
+        ("new commit", new_commit),
+    ] {
+        h.case.replace(name.into());
         setup(&h);
         for format in ["--porcelain", "--porcelain=v1", "--porcelain=2"] {
             for end in [None, Some("-z")] {

@@ -88,6 +88,7 @@ fn both_directions_across_branches_merges_and_shallow_boundaries() {
     let names = ["HEAD", "main", "topic", "origin/topic", root.as_str()];
     generated(&harness, &names);
     for graph in [false, true] {
+        harness.case.replace(format!("graph {graph}"));
         if graph {
             setup(&harness, &["commit-graph", "write", "--reachable"]);
         }
@@ -100,6 +101,7 @@ fn both_directions_across_branches_merges_and_shallow_boundaries() {
 
     let boundary = setup(&harness, &["rev-parse", "HEAD^^^"]);
     fs::write(harness.cwd.join(".git/shallow"), format!("{boundary}\n")).unwrap();
+    harness.case.replace(format!("shallow {boundary}"));
     pair(&harness, "HEAD", "topic", Fallback);
     pair(&harness, "topic", "HEAD", Fallback);
     pair(&harness, "HEAD", "HEAD", Fallback);
@@ -188,6 +190,7 @@ fn review_worktree_ref_shadows_a_branch() {
     setup(&harness, &["branch", name, "HEAD^"]);
     setup(&harness, &["branch", "base", "HEAD^"]);
     for warn in ["true", "false"] {
+        harness.case.replace(warn.into());
         setup(&harness, &["config", "core.warnAmbiguousRefs", warn]);
         pair(&harness, name, "HEAD", Fallback);
         pair(&harness, name, "base", Fallback);
@@ -241,11 +244,13 @@ fn review_loose_commit_must_end_at_the_end_of_its_zlib_stream() {
         fs::remove_file(&path).unwrap();
         let with_garbage = [original.as_slice(), b"extra"].concat();
         for contents in [with_garbage.as_slice(), &original[..original.len() - 3]] {
+            harness.case.replace(format!("{rev} {}", contents.len()));
             fs::write(&path, contents).unwrap();
             pair(&harness, "base", "HEAD", Fallback);
         }
         fs::write(path, original).unwrap();
     }
+    harness.case.replace("restored".into());
     pair(&harness, "base", "HEAD", Native);
 }
 
@@ -281,6 +286,7 @@ fn generated_ordered_ranges_match_git() {
     }
 
     for packed in [false, true] {
+        harness.case.replace(format!("packed {packed}"));
         if packed {
             setup(&harness, &["repack", "-ad"]);
             setup(&harness, &["commit-graph", "write", "--reachable"]);
@@ -407,6 +413,7 @@ fn ordered_ranges_fall_back_on_conflicting_commit_graph_records() {
         (32, 0_u32.to_be_bytes()),
     ] {
         let mut graph = original.clone();
+        harness.case.replace(offset.to_string());
         graph[entry + offset..entry + offset + 4].copy_from_slice(&bytes);
         let trailer = graph.len() - 20;
         let sum = Sha1::digest(&graph[..trailer]);
