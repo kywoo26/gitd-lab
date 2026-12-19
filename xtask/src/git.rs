@@ -6,8 +6,16 @@ use std::process::{Command, Stdio};
 
 /// git 출력을 항목으로 나눈다. 경로를 받는 호출은 `-z`를 줘서, git이 따옴표로 감싸는 이름
 /// (ASCII가 아닌 글자 등)도 그대로 받는다.
-pub(crate) fn git_lines(args: &[&str], paths: &[&str]) -> Result<Vec<String>, ()> {
-    match Command::new("git").args(args).args(paths).output() {
+pub(crate) fn git_lines(args: &[&str], patterns: &[&str]) -> Result<Vec<String>, ()> {
+    let mut git = Command::new("git");
+    if !patterns.is_empty() {
+        // 훅이 정한 패턴은 Git 기본 규칙으로 해석한다. 호출자가 선택한 인덱스는 그대로 쓴다.
+        git.env_remove("GIT_LITERAL_PATHSPECS")
+            .env_remove("GIT_GLOB_PATHSPECS")
+            .env_remove("GIT_NOGLOB_PATHSPECS")
+            .env_remove("GIT_ICASE_PATHSPECS");
+    }
+    match git.args(args).args(patterns).output() {
         Ok(out) if out.status.success() => Ok(String::from_utf8_lossy(&out.stdout)
             .split(['\0', '\n'])
             .filter(|line| !line.is_empty())
