@@ -6,17 +6,19 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
-use std::io::BufReader;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
-use gitd_proto::client::{self, Outcome};
+use gitd_proto::client::Outcome;
 use gitd_proto::env;
 use gitd_proto::frame::Route;
 use gitd_proto::request::Request;
 use gitd_proto::socket;
 use testkit::{Fixture, Repo, assert_git_eq};
+
+mod exchange;
+pub(crate) use exchange::Exchange;
 
 /// What the daemon does with a call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,6 +51,24 @@ struct Daemon {
     // Reuse the first launch's environment even after an idle exit.
     command: Option<Command>,
     child: Option<Child>,
+}
+
+impl Daemon {
+    fn reap_if_exited(&mut self, started_here: bool) -> bool {
+        let Some(child) = &mut self.child else {
+            return false;
+        };
+        let Some(status) = child.try_wait().unwrap() else {
+            return false;
+        };
+        assert!(
+            !started_here,
+            "gitd exited before the first connection: {status}"
+        );
+        assert!(status.success(), "gitd exited abnormally: {status}");
+        self.child = None;
+        true
+    }
 }
 
 impl Drop for Harness {
@@ -133,16 +153,22 @@ impl Harness {
     /// Check the route before the Git oracle can refresh an index.
     pub(crate) fn assert_route(&self, args: &[&str], expect: Expect, oracle: Option<Output>) {
         let conn = self.connect();
-        let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
-        let mut from_daemon = BufReader::new(&conn);
-        let request = self.request(args);
-        let outcome = client::exchange(
-            &mut &conn,
-            &mut from_daemon,
-            &request,
-            &mut stdout,
-            &mut stderr,
-        );
+        self.assert_connected(conn, args, expect, oracle);
+    }
+
+    pub(crate) fn assert_connected(
+        &self,
+        conn: socket::Conn,
+        args: &[&str],
+        expect: Expect,
+        oracle: Option<Output>,
+    ) {
+        let Exchange {
+            outcome,
+            stdout,
+            stderr,
+            ..
+        } = self.exchange(conn, &self.request(args));
         let outcome = outcome.unwrap();
         let git = oracle.unwrap_or_else(|| self.git(args));
         assert_git_eq(
@@ -189,16 +215,7 @@ impl Harness {
         let mut started_here = false;
         loop {
             // The socket can disappear before the idle child's exit is visible.
-            if let Some(child) = &mut daemon.child
-                && let Some(status) = child.try_wait().unwrap()
-            {
-                assert!(
-                    !started_here,
-                    "gitd exited before the first connection: {status}"
-                );
-                assert!(status.success(), "gitd exited abnormally: {status}");
-                daemon.child = None;
-            }
+            daemon.reap_if_exited(started_here);
             match socket::connect(&self.socket) {
                 Ok(conn) => return conn,
                 Err(error) => assert!(Instant::now() < deadline, "no daemon: {error}"),
