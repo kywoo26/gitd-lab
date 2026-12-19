@@ -114,7 +114,9 @@ pub(super) fn parse(args: &[String], utf8_output: bool) -> Option<Log> {
                 // Preserve the single-commit form with a trailing plain branch.
                 let short = arg.strip_prefix("refs/heads/").unwrap_or(arg);
                 if !short.starts_with(|c: char| c.is_ascii_alphabetic())
-                    || !short.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_/".contains(&b))
+                    || !short
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"-_/".contains(&b))
                     || short.ends_with('/')
                     || short.contains("//")
                     || args.next().is_some()
@@ -199,8 +201,10 @@ fn template_parts(template: &str) -> Option<Vec<Part>> {
     let mut rest = template;
     while let Some((literal, tail)) = rest.split_once('%') {
         text.push_str(literal);
-        if let Some((suffix, c)) = TEXT.into_iter()
-            .find_map(|(name, c)| tail.strip_prefix(name).map(|suffix| (suffix, c))) {
+        if let Some((suffix, c)) = TEXT
+            .into_iter()
+            .find_map(|(name, c)| tail.strip_prefix(name).map(|suffix| (suffix, c)))
+        {
             text.push(c);
             rest = suffix;
             continue;

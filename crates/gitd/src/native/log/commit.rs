@@ -79,7 +79,11 @@ pub(super) fn subject(out: &mut Vec<u8>, message: &[u8]) {
         let end = line.iter().rposition(|&b| !space(b)).map_or(0, |i| i + 1);
         &line[..end]
     });
-    for (i, line) in lines.skip_while(|l| l.is_empty()).take_while(|l| !l.is_empty()).enumerate() {
+    for (i, line) in lines
+        .skip_while(|l| l.is_empty())
+        .take_while(|l| !l.is_empty())
+        .enumerate()
+    {
         if i > 0 {
             out.push(b' ');
         }

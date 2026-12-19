@@ -20,7 +20,9 @@ pub(super) fn check_includes(repo: &Repository, refs: &Refs<'_>) -> Option<()> {
         }
         let header = section.header();
         if header.name() == "includeIf"
-            && header.subsection_name().is_some_and(|c| c.starts_with(b"onbranch:"))
+            && header
+                .subsection_name()
+                .is_some_and(|c| c.starts_with(b"onbranch:"))
         {
             // Git tests the resolved branch, gix tests the immediate HEAD target.
             head(repo, refs)?;
@@ -36,7 +38,10 @@ pub(super) fn short<'a>(
     strict: bool,
 ) -> Option<&'a str> {
     for (i, &(prefix, suffix)) in RULES.iter().enumerate().skip(1).rev() {
-        let Some(short) = name.strip_prefix(prefix).and_then(|s| s.strip_suffix(suffix)) else {
+        let Some(short) = name
+            .strip_prefix(prefix)
+            .and_then(|s| s.strip_suffix(suffix))
+        else {
             continue;
         };
         let competing = if strict { RULES } else { &RULES[..i] };
@@ -58,7 +63,11 @@ pub(super) fn short<'a>(
             // resolve outside the exact names in the iterator.
             match repo.git_dir().join(candidate).symlink_metadata() {
                 Ok(m) if m.is_dir() => {}
-                Err(e) if matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory) => {}
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+                    ) => {}
                 _ => return None,
             }
         }

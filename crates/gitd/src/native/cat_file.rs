@@ -36,7 +36,8 @@ pub(super) fn answer(query: &CatFile, repo: &gix::Repository) -> Option<Vec<u8>>
             if decoded.parents().any(|parent| parent == decoded.tree()) {
                 return None;
             }
-            let hash = gix::objs::compute_hash(repo.object_hash(), Kind::Commit, &commit.data).ok()?;
+            let hash =
+                gix::objs::compute_hash(repo.object_hash(), Kind::Commit, &commit.data).ok()?;
             (hash == id).then(Vec::new)
         }
     }

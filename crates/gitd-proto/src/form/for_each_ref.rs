@@ -125,7 +125,13 @@ pub(super) fn objects_example() -> (ForEachRef, &'static [&'static str]) {
 fn adjacent_atoms_and_nuls_keep_their_positions() {
     assert_eq!(
         format("%00%(HEAD)%(refname:short)%00%00"),
-        Some(vec![Atom::Nul, Atom::Head, Atom::RefShort, Atom::Nul, Atom::Nul])
+        Some(vec![
+            Atom::Nul,
+            Atom::Head,
+            Atom::RefShort,
+            Atom::Nul,
+            Atom::Nul
+        ])
     );
     for unknown in ["%(HEAD)%0", "%(refname:lstrip=2)", "%(symref)literal"] {
         assert_eq!(format(unknown), None);

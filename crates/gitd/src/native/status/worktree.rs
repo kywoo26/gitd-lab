@@ -218,7 +218,8 @@ fn check_zero_stat_sizes(workdir: &Path, index: &gix::index::State) -> Option<()
                 return None;
             }
             Ok(_) => {}
-            Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {}
+            Err(error)
+                if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {}
             Err(_) => return None,
         }
     }

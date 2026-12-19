@@ -115,7 +115,12 @@ pub(super) fn branch(repo: &gix::Repository, head: gix::ObjectId) -> Option<Bran
             let gix::refs::TargetRef::Object(theirs) = upstream.target() else {
                 return None;
             };
-            Some(crate::native::history::between(repo, head, theirs.to_owned(), None)?)
+            Some(crate::native::history::between(
+                repo,
+                head,
+                theirs.to_owned(),
+                None,
+            )?)
         }
     };
     Some(Branch {

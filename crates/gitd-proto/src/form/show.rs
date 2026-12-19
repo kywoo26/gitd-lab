@@ -39,7 +39,13 @@ mod tests {
             parsed(&["--textconv", "HEAD:a b-c.txt"]),
             Some(Form::Show(_))
         ));
-        assert!(matches!(parsed(&["HEAD:a"]), Some(Form::Show(Show { textconv: false, .. }))));
+        assert!(matches!(
+            parsed(&["HEAD:a"]),
+            Some(Form::Show(Show {
+                textconv: false,
+                ..
+            }))
+        ));
         for args in [
             &[][..],
             &["--textconv"],

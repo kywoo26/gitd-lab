@@ -37,8 +37,14 @@ mod tests {
             parsed(&["-s", "HEAD:a/b"]),
             Some(Form::CatFile(CatFile::Size(_)))
         ));
-        assert!(matches!(parsed(&["-e", "HEAD:a"]), Some(Form::CatFile(CatFile::Exists(_)))));
-        assert_eq!(parsed(&["-e", "HEAD^{commit}"]), Some(Form::CatFile(CatFile::Commit(Rev::Head))));
+        assert!(matches!(
+            parsed(&["-e", "HEAD:a"]),
+            Some(Form::CatFile(CatFile::Exists(_)))
+        ));
+        assert_eq!(
+            parsed(&["-e", "HEAD^{commit}"]),
+            Some(Form::CatFile(CatFile::Commit(Rev::Head)))
+        );
         for args in [
             &[][..],
             &["-s"],

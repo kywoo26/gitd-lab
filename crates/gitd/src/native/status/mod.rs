@@ -79,7 +79,8 @@ fn listed(
         .is_some_and(|value| value == "copy" || value == "copies");
     let look = submodule::Look {
         // An explicit "none" resets even -uno's ignore-untracked flag.
-        untracked: untracked != Untracked::No || status.ignore_submodules == Some(IgnoreSubmodules::None),
+        untracked: untracked != Untracked::No
+            || status.ignore_submodules == Some(IgnoreSubmodules::None),
         ignore_dirty: status.ignore_submodules == Some(IgnoreSubmodules::Dirty),
         refresh: Some(refresh),
     };

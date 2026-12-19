@@ -40,7 +40,8 @@ fn names(
         let entry = entry.ok()?;
         let name: &[u8] = entry.filename.as_ref();
         let directory = entry.mode.is_tree();
-        if name.is_empty() || name.contains(&b'/')
+        if name.is_empty()
+            || name.contains(&b'/')
             || previous.is_some_and(|(before, is_tree)| {
                 name_order(before, is_tree, name, directory).is_ge()
             })

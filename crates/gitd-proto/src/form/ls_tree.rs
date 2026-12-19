@@ -28,7 +28,10 @@ mod tests {
     #[test]
     fn only_recursive_nul_names_with_no_pathspec() {
         let form = |args: &[&str]| parse(&args.iter().map(|arg| (*arg).into()).collect::<Vec<_>>());
-        assert_eq!(form(&["-z", "HEAD", "-r", "--name-only"]), Some(Form::LsTree));
+        assert_eq!(
+            form(&["-z", "HEAD", "-r", "--name-only"]),
+            Some(Form::LsTree)
+        );
         assert_eq!(form(&["-r", "HEAD", "--name-only"]), None);
         assert_eq!(form(&["-r", "HEAD", "-z", "--name-only", "--", "a"]), None);
     }
