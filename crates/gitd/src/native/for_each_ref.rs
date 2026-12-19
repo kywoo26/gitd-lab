@@ -59,8 +59,7 @@ pub(super) fn answer(form: &ForEachRef, repo: &Repository) -> Option<Vec<u8>> {
     } else {
         ""
     };
-    let strict = shortens
-        && repo.config_snapshot().try_boolean("core.warnAmbiguousRefs").ok()?.unwrap_or(true);
+    let strict = shortens && warn_ambiguous_refs(repo)?;
     let history = super::history::History::new(repo);
     let mut out = Vec::new();
     for (&name, &(id, peeled_hint)) in &direct {
@@ -116,6 +115,15 @@ pub(super) fn answer(form: &ForEachRef, repo: &Repository) -> Option<Vec<u8>> {
         out.push(b'\n');
     }
     Some(out)
+}
+
+fn warn_ambiguous_refs(repo: &Repository) -> Option<bool> {
+    Some(
+        repo.config_snapshot()
+            .try_boolean("core.warnAmbiguousRefs")
+            .ok()?
+            .unwrap_or(true),
+    )
 }
 
 fn check_repository(form: &ForEachRef, repo: &Repository) -> Option<()> {
