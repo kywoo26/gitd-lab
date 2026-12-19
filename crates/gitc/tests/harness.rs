@@ -9,6 +9,26 @@ use testkit::Fixture;
 const HEAD: &[&str] = &["rev-parse", "HEAD"];
 
 #[test]
+fn isolates_checkouts_and_follows_the_running_target() {
+    use std::path::Path;
+
+    use common::binaries::private_target;
+
+    let a = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let b = a.with_file_name("another checkout");
+    let client = a.join("shared target/gitc");
+    let moved = a.join("moved target/gitc");
+    assert!(private_target(a, &b, &client).is_none());
+    assert!(private_target(a, a, Path::new("")).is_none());
+    let first = private_target(a, a, &client).unwrap();
+    let second = private_target(&b, &b, &client).unwrap();
+    assert_ne!(first, second);
+    assert_eq!(first.parent(), client.parent());
+    let after_move = private_target(a, a, &moved).unwrap();
+    assert_eq!(after_move.parent(), moved.parent());
+}
+
+#[test]
 fn requires_one_pair_of_sibling_executables_from_the_build() {
     use common::binaries::from_messages;
 

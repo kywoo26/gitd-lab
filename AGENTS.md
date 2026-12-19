@@ -8,7 +8,7 @@
 
 - 검사는 `cargo xtask <subcommand>`로 돌린다. hook과 같은 명령을 쓰므로 검사 기준이 일치한다. 인자 없이 `cargo xtask`를 실행하면 단계별 검사와 subcommand가 나온다. 새 clone에서는 `cargo xtask setup`으로 hook을 한 번 켠다(worktree는 같은 설정을 쓴다).
 - 편집 중 검사: `cargo xtask quick` (fmt 검사, clippy, library 단위 시험. 수 초 안에 `xtask: quick ok`로 끝난다). compile 확인도 이것으로 한다. hook과 같은 build cache를 쓰기 때문이다. 완료 검사는 Verifying your work에 있다.
-- 시험 하나만: `cargo nextest run -p <crate> <시험_이름>` (doctest는 `cargo test --doc -p <crate> <시험_이름>`). gitc의 데몬 시험은 nextest와 `cargo test -p gitc <시험_이름>` 모두 현재 소스의 gitc와 gitd를 함께 빌드하므로 gitd를 미리 빌드할 필요가 없다. 작업 중에는 고치거나 새로 쓴 시험만 이렇게 돌리고, 전체 시험은 작업을 마칠 때 돌린다. 전체 시험은 진짜 git을 돌리는 통합 시험까지 실행해 시험 하나보다 훨씬 오래 걸린다.
+- 시험 하나만: `cargo nextest run -p <crate> <시험_이름>` (doctest는 `cargo test --doc -p <crate> <시험_이름>`). gitc의 데몬 시험은 nextest와 `cargo test -p gitc <시험_이름>` 모두 현재 소스의 gitc와 gitd를 사본별로 함께 빌드한다. 다른 사본의 시험 실행 파일이 재사용돼 중단되면 `--target-dir .scratch/gitc-target`으로 이 사본 전용 target을 지정한다. 작업 중에는 고치거나 새로 쓴 시험만 이렇게 돌리고, 전체 시험은 작업을 마칠 때 돌린다. 전체 시험은 진짜 git을 돌리는 통합 시험까지 실행해 시험 하나보다 훨씬 오래 걸린다.
 - `config_values`는 기본 실행에서 키와 값마다 form 하나를 순번으로 대조한다. 전체 조합은 별도 Ubuntu CI job이나 `GITD_CONFIG_VALUES_FULL=1 cargo test --locked -p gitd --test config_values`로 돌린다.
 - 시험이나 대조 함수를 바꿔 검증력이 줄지 않았음을 보여야 하면, Linux에서 변경 전후 커밋마다 `python3 bench/test-inventory.py <commit> > .scratch/<이름>.tsv`로 실제 대조 목록을 기록해 `diff`로 비교하고, `python3 bench/test-faults.py <commit>`으로 결함을 넣어 본다. 절차와 이유는 각 스크립트 머리말에 있다. crate 단위 확인은 `cargo xtask mutants <crate>`다.
 - 측정이 아니면 `--release`로 build하거나 시험하지 않는다. release build는 따로 처음부터 compile해 오래 걸리고 hook과 같은 build cache를 쓰지 않는다.
