@@ -1,8 +1,5 @@
 #![cfg(target_os = "linux")]
-#![expect(
-    clippy::as_conversions,
-    reason = "Compare the ABI socket family and repr(u8) wire status"
-)]
+#![expect(clippy::as_conversions, reason = "AF_UNIX fits in sa_family_t")]
 #![expect(
     clippy::expect_used,
     reason = "fixture helpers fail the integration test on setup or protocol errors"
@@ -387,7 +384,7 @@ fn t3_workers_serve_eight_processes() {
             .iter()
             .filter(|row| row["kind"] == "PROC_START")
             .map(|row| {
-                assert_eq!(row["status"], Status::Ok as u8, "{row}");
+                assert_eq!(row["status"], Status::Ok.byte(), "{row}");
                 assert_eq!(row["hit"], false, "{row}");
                 assert!(row["queue_wait_us"].is_u64(), "{row}");
                 row["pid"].as_u64().expect("pid")
