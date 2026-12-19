@@ -4,4 +4,7 @@ allow-expect-in-tests = true
 
 disallowed-methods = [
     { path = "std::process::Command::new", reason = "Only git.rs may launch git in the daemon" },
+    { path = "process_wrap::std::CommandWrap::with_new", reason = "The daemon may only wrap the git command created in git.rs" },
+    { path = "gix::command::prepare", reason = "Commands prepared through gix bypass the git-only launcher in git.rs" },
+    { path = "gitd_proto::launch::connect_or_start", reason = "Only clients may start the daemon" },
 ]

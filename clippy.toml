@@ -1,2 +1,3 @@
+# crates/gitd/clippy.toml overrides this file. Keep its copy of these settings in sync.
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
