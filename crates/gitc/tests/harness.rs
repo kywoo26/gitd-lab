@@ -8,6 +8,34 @@ use testkit::Fixture;
 
 const HEAD: &[&str] = &["rev-parse", "HEAD"];
 
+#[test]
+fn requires_one_pair_of_sibling_executables_from_the_build() {
+    use common::binaries::from_messages;
+
+    let artifact = |dir: &str, name: &str, kind: &str| {
+        serde_json::json!({
+            "reason": "compiler-artifact",
+            "target": {"kind": [kind], "name": name},
+            "executable": format!("{dir}/{name}{}", std::env::consts::EXE_SUFFIX),
+        })
+    };
+    let client = artifact("test dir", "gitc", "bin");
+    let daemon = artifact("test dir", "gitd", "bin");
+    let library = artifact("test dir", "gitd", "lib");
+    let other = artifact("elsewhere", "gitd", "bin");
+    assert!(from_messages(format!("{library}\n{daemon}\n{client}").as_bytes()).is_some());
+    for invalid in [
+        format!("{client}\n{library}"),
+        format!("{daemon}"),
+        format!("{client}\n{other}"),
+        format!("{client}\n{daemon}\n{other}"),
+        format!("{other}\n{client}\n{daemon}"),
+        format!("{client}\n{client}\n{daemon}"),
+    ] {
+        assert!(from_messages(invalid.as_bytes()).is_none(), "{invalid}");
+    }
+}
+
 fn wait_for_idle(h: &mut Harness) -> std::io::Result<()> {
     use std::time::{Duration, Instant};
 

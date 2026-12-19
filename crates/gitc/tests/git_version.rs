@@ -16,8 +16,10 @@ use gitd_proto::request::Request;
 use gitd_proto::socket::{self, Conn};
 use testkit::{Fixture, Repo, assert_git_eq};
 
+#[path = "common/binaries.rs"]
+mod binaries;
+
 const ARGS: &[&str] = &["rev-parse", "HEAD"];
-const GITC: &str = env!("CARGO_BIN_EXE_gitc");
 
 fn main() -> ExitCode {
     let args: Vec<_> = std::env::args().skip(1).collect();
@@ -61,6 +63,7 @@ fn fake_git(args: &[String], version: &str) -> ExitCode {
 }
 
 fn check_versions() {
+    let binaries = binaries::get();
     let repo = Repo::new(Fixture::Clean).unwrap();
     let dir = repo.path().parent().unwrap();
     // A cargo-mutants copy can put the fixture beyond the Unix socket path limit.
@@ -76,7 +79,6 @@ fn check_versions() {
     .unwrap();
     let head = repo.git(ARGS).unwrap();
     assert!(head.status.success());
-    let gitd = Path::new(GITC).with_file_name(format!("gitd{}", std::env::consts::EXE_SUFFIX));
 
     for (index, (version, native)) in [
         (Some("2.43.0"), false),
@@ -110,13 +112,13 @@ fn check_versions() {
                 .env_remove("GITD_DISABLE");
             cmd
         };
-        let stdio = command(&gitd);
+        let stdio = command(&binaries.gitd);
         let request = request(&stdio);
         let expected = native.then_some(head.stdout.as_slice());
         let stdio_time = check_stdio(stdio, &request, expected, version, &probes);
 
         let start = Instant::now();
-        let mut daemon = command(&gitd).spawn().unwrap();
+        let mut daemon = command(&binaries.gitd).spawn().unwrap();
         let conn = connect(&socket);
         let reader = BufReader::new(&conn);
         check_route("socket", &conn, reader, &request, expected, version);
@@ -135,7 +137,7 @@ fn check_versions() {
         }
 
         if !native {
-            let called = command(Path::new(GITC))
+            let called = command(&binaries.gitc)
                 .env("GITC_FORCE_DAEMON", "1")
                 .env_remove("GITC_PROBE_ROUTE")
                 .args(ARGS)

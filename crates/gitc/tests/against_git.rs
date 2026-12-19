@@ -2,8 +2,7 @@
 //! same stdout, same stderr, same exit code.
 //!
 //! Every harness has its own socket, so `gitc` starts a daemon of its own.
-//! That daemon is the `gitd` next to `gitc`; `cargo test --workspace` builds
-//! both.
+//! That daemon is the `gitd` built alongside the client for this test.
 
 #![expect(clippy::unwrap_used, reason = "test helpers fail by panicking")]
 
@@ -14,11 +13,15 @@ use std::process::{Command, Output};
 use gitd_proto::socket;
 use testkit::{Fixture, Repo, assert_git_eq};
 
+#[path = "common/binaries.rs"]
+mod binaries;
+
 /// How long the daemons started here linger after their last request.
 const IDLE_MS: &str = "5000";
 
 struct Harness {
     name: &'static str,
+    client: &'static Path,
     repo: Repo,
     socket: PathBuf,
     _socket_dir: tempfile::TempDir,
@@ -27,6 +30,8 @@ struct Harness {
 impl Harness {
     /// A clean repository plus a second commit holding a file over 1 MiB.
     fn new(name: &'static str) -> Self {
+        // Build before a stand-in listener starts its connection deadline.
+        let client = &binaries::get().gitc;
         let socket_dir = tempfile::tempdir().unwrap();
         let socket = if cfg!(windows) {
             PathBuf::from(format!(r"\\.\pipe\gitc-{}-{name}", std::process::id()))
@@ -45,6 +50,7 @@ impl Harness {
         }
         Self {
             name,
+            client,
             repo,
             socket,
             _socket_dir: socket_dir,
@@ -53,11 +59,7 @@ impl Harness {
 
     /// `gitc` with git's test environment, made to use this harness's daemon.
     fn gitc(&self, args: &[&str]) -> Command {
-        let gitc = Path::new(env!("CARGO_BIN_EXE_gitc"));
-        let daemon = gitc.with_file_name(format!("gitd{}", std::env::consts::EXE_SUFFIX));
-        let missing = format!("{} is missing: build the gitd crate", daemon.display());
-        assert!(daemon.exists(), "{missing}");
-        let mut command = self.repo.command(gitc);
+        let mut command = self.repo.command(self.client);
         command.env("GITC_FORCE_DAEMON", "1");
         // The daemon `gitc` starts inherits this: it runs git for what it
         // does not answer in-process, so the transport sees large output.
@@ -292,7 +294,7 @@ with socket.socket(socket.AF_UNIX) as server:
     assert!(String::from_utf8_lossy(&forced.stderr).contains("peer UID"));
 
     // Leave the request eligible once the normal daemon route handles rev-parse.
-    let command = |program: &str| {
+    let command = |program: &Path| {
         let mut command = harness.repo.command(program);
         command
             .env("HOME", harness.socket.parent().unwrap())
@@ -304,8 +306,8 @@ with socket.socket(socket.AF_UNIX) as server:
             .args(args);
         command
     };
-    let git = command("git").output().unwrap();
-    let normal = command(env!("CARGO_BIN_EXE_gitc")).output().unwrap();
+    let git = command(Path::new("git")).output().unwrap();
+    let normal = command(harness.client).output().unwrap();
     assert_git_eq("gitc", harness.name, &args, &git, &normal);
     assert!(server.wait().unwrap().success());
 }
