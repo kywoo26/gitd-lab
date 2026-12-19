@@ -3,7 +3,7 @@
 
 #![expect(clippy::unwrap_used, reason = "test helpers fail by panicking")]
 
-use std::cell::OnceCell;
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 use std::io::BufReader;
@@ -28,26 +28,32 @@ pub(crate) enum Expect {
 /// How long the daemons started here linger after their last request.
 const IDLE_MS: &str = "5000";
 
-/// A fixture with a socket of its own, so that its daemon is started by a
-/// `gitc` with this harness's environment. Every command runs in `cwd`
-/// with the fixture's environment and `env` on top.
+/// A fixture with a socket of its own. Callers run in `cwd` with the
+/// fixture's environment and `env` on top.
 pub(crate) struct Harness {
     pub(crate) name: String,
     /// A state transition within the same fixture, also while a probe borrows it.
-    pub(crate) case: std::cell::RefCell<String>,
+    pub(crate) case: RefCell<String>,
     pub(crate) repo: Repo,
     pub(crate) cwd: PathBuf,
-    /// Variables on top of the fixture's, for every command and so for
-    /// the daemon `gitc` starts.
+    /// Extra variables for each caller and for the daemon at first launch.
     pub(crate) env: Vec<(String, String)>,
     socket: PathBuf,
     _socket_dir: tempfile::TempDir,
-    daemon: OnceCell<Child>,
+    daemon: RefCell<Daemon>,
+}
+
+#[derive(Default)]
+struct Daemon {
+    // Some tests change the caller's environment after starting the daemon.
+    // Reuse the first launch's environment even after an idle exit.
+    command: Option<Command>,
+    child: Option<Child>,
 }
 
 impl Drop for Harness {
     fn drop(&mut self) {
-        if let Some(daemon) = self.daemon.get_mut() {
+        if let Some(daemon) = self.daemon_child() {
             let _ = daemon.kill();
             let _ = daemon.wait();
         }
@@ -68,13 +74,13 @@ impl Harness {
         let repo = Repo::new(fixture).unwrap();
         Self {
             name: format!("{fixture:?}"),
-            case: std::cell::RefCell::default(),
+            case: RefCell::default(),
             cwd: repo.path().to_owned(),
             repo,
             env: Vec::new(),
             socket,
             _socket_dir: socket_dir,
-            daemon: OnceCell::new(),
+            daemon: RefCell::default(),
         }
     }
 
@@ -170,25 +176,45 @@ impl Harness {
 }
 
 impl Harness {
-    /// Connects to this harness's daemon. If `gitc` has not started one, as
-    /// for calls it keeps to itself, starts it with this harness's
-    /// environment.
+    /// Only the child started by this harness, never one started by `gitc`.
+    pub(crate) fn daemon_child(&mut self) -> Option<&mut Child> {
+        self.daemon.get_mut().child.as_mut()
+    }
+
+    /// Use an existing listener first. Start at most one child per connection
+    /// attempt, including when our previous daemon has exited normally.
     pub(crate) fn connect(&self) -> socket::Conn {
-        if let Ok(conn) = socket::connect(&self.socket) {
-            return conn;
-        }
-        self.daemon.get_or_init(|| {
-            let mut daemon = self.command(gitd());
-            daemon.stdin(Stdio::null()).stdout(Stdio::null());
-            daemon.spawn().unwrap()
-        });
+        let mut daemon = self.daemon.borrow_mut();
         let deadline = Instant::now() + Duration::from_secs(10);
+        let mut started_here = false;
         loop {
+            // The socket can disappear before the idle child's exit is visible.
+            if let Some(child) = &mut daemon.child
+                && let Some(status) = child.try_wait().unwrap()
+            {
+                assert!(
+                    !started_here,
+                    "gitd exited before the first connection: {status}"
+                );
+                assert!(status.success(), "gitd exited abnormally: {status}");
+                daemon.child = None;
+            }
             match socket::connect(&self.socket) {
                 Ok(conn) => return conn,
                 Err(error) => assert!(Instant::now() < deadline, "no daemon: {error}"),
             }
-            std::thread::sleep(Duration::from_millis(5));
+            if daemon.child.is_none() {
+                let command = daemon.command.get_or_insert_with(|| {
+                    let mut command = self.command(gitd());
+                    command.stdin(Stdio::null()).stdout(Stdio::null());
+                    command
+                });
+                // The fixture may have moved or removed the first directory.
+                daemon.child = Some(command.current_dir(&self.cwd).spawn().unwrap());
+                started_here = true;
+            } else {
+                std::thread::sleep(Duration::from_millis(5));
+            }
         }
     }
 }
