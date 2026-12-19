@@ -42,7 +42,8 @@ pub(super) fn answer(form: &ForEachRef, repo: &Repository) -> Option<Vec<u8>> {
     let has_upstream = form.atoms.iter().copied().any(Atom::is_upstream);
     let upstream_short = form.atoms.contains(&Atom::UpstreamShort);
     let tracking = form.atoms.contains(&Atom::Track);
-    let shortens = upstream_short || form.atoms.contains(&Atom::RefShort)
+    let shortens = upstream_short
+        || form.atoms.contains(&Atom::RefShort)
         || form.atoms.contains(&Atom::SymShort);
     if shortens || has_upstream {
         names::check_includes(repo, &refs)?;
@@ -59,8 +60,7 @@ pub(super) fn answer(form: &ForEachRef, repo: &Repository) -> Option<Vec<u8>> {
     } else {
         ""
     };
-    let strict = shortens
-        && repo.config_snapshot().try_boolean("core.warnAmbiguousRefs").ok()?.unwrap_or(true);
+    let strict = shortens && warn_ambiguous_refs(repo)?;
     let history = super::history::History::new(repo);
     let mut out = Vec::new();
     for (&name, &(id, peeled_hint)) in &direct {
@@ -73,7 +73,12 @@ pub(super) fn answer(form: &ForEachRef, repo: &Repository) -> Option<Vec<u8>> {
             upstream::Mapping::Unconfigured
         };
         let (mut short, mut track, mut remote_name, mut remote_ref) = ("", String::new(), "", "");
-        if let upstream::Mapping::Configured { remote, merge, dest } = &mapping {
+        if let upstream::Mapping::Configured {
+            remote,
+            merge,
+            dest,
+        } = &mapping
+        {
             (remote_name, remote_ref) = (remote, merge);
             if upstream_short {
                 short = names::short(repo, &refs, dest, strict)?;
@@ -118,6 +123,15 @@ pub(super) fn answer(form: &ForEachRef, repo: &Repository) -> Option<Vec<u8>> {
     Some(out)
 }
 
+fn warn_ambiguous_refs(repo: &Repository) -> Option<bool> {
+    Some(
+        repo.config_snapshot()
+            .try_boolean("core.warnAmbiguousRefs")
+            .ok()?
+            .unwrap_or(true),
+    )
+}
+
 fn check_repository(form: &ForEachRef, repo: &Repository) -> Option<()> {
     let dir = repo.common_dir();
     if cfg!(target_os = "macos") && form.patterns.iter().any(|pattern| !pattern.is_ascii())
@@ -134,7 +148,9 @@ fn check_repository(form: &ForEachRef, repo: &Repository) -> Option<()> {
         return None;
     }
     // gix applies precomposeUnicode even where Git ignores it.
-    if !cfg!(target_os = "macos") && repo.config_snapshot().boolean("core.precomposeUnicode") == Some(true) {
+    if !cfg!(target_os = "macos")
+        && repo.config_snapshot().boolean("core.precomposeUnicode") == Some(true)
+    {
         return None;
     }
     check_loose_refs(&dir.join("refs"), "refs")

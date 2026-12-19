@@ -22,32 +22,52 @@ pub(in crate::native) fn answer(repo: &gix::Repository, cwd: &Path) -> Option<Ve
     let index = super::index::read(repo)?;
     index.verify_entries().ok()?;
     if index.entries().iter().any(|entry| {
-        entry.flags.intersects(Flags::SKIP_WORKTREE | Flags::ASSUME_VALID)
+        entry
+            .flags
+            .intersects(Flags::SKIP_WORKTREE | Flags::ASSUME_VALID)
     }) {
         return None;
     }
     let tracked = index.entries().iter().map(|entry| entry.path(&index));
     // ls-files does not use the index copy of a missing ignore file.
-    for path in tracked.clone().filter(|path| path.rsplit(|&b| b == b'/').next() == Some(b".gitignore")) {
+    for path in tracked
+        .clone()
+        .filter(|path| path.rsplit(|&b| b == b'/').next() == Some(b".gitignore"))
+    {
         let file = cwd.join(gix::path::from_bstr(path).ok()?);
         if !file.symlink_metadata().ok()?.is_file() {
             return None;
         }
     }
 
-    let options = repo.dirwalk_options().ok()?
+    let options = repo
+        .dirwalk_options()
+        .ok()?
         .emit_untracked(EmissionMode::Matching)
         .emit_ignored(Some(EmissionMode::Matching))
         .emit_empty_directories(true);
     let mut collected = Collect::default();
-    let walk = repo.dirwalk(&index, std::iter::empty::<&BStr>(), &AtomicBool::new(false),
-        options, &mut collected).ok()?;
+    let walk = repo
+        .dirwalk(
+            &index,
+            std::iter::empty::<&BStr>(),
+            &AtomicBool::new(false),
+            options,
+            &mut collected,
+        )
+        .ok()?;
     if walk.dirwalk.read_dir_errors != 0 {
         return None;
     }
-    rules::ignore_files_quiet(repo, tracked.chain(
-        collected.unorded_entries.iter().map(|(entry, _)| entry.rela_path.as_bstr()),
-    ))?;
+    rules::ignore_files_quiet(
+        repo,
+        tracked.chain(
+            collected
+                .unorded_entries
+                .iter()
+                .map(|(entry, _)| entry.rela_path.as_bstr()),
+        ),
+    )?;
     let mut found = Vec::new();
     for (entry, _) in collected.unorded_entries {
         match (entry.status, entry.disk_kind) {

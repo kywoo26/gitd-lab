@@ -39,7 +39,6 @@ fn count(history: &History<'_>, revs: &[String; 2]) -> Option<Vec<u8>> {
     Some(format!("{count}\n").into_bytes())
 }
 
-
 fn parents(history: &History<'_>, revs: &[String; 2]) -> Option<Vec<u8>> {
     let mut out = Vec::new();
     for (id, commit) in history.ordered_range(revs, usize::MAX)? {

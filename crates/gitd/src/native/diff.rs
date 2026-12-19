@@ -10,7 +10,10 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use gitd_proto::{form::{DiffNames, DiffOutput, DiffTarget}, request::Request};
+use gitd_proto::{
+    form::{DiffNames, DiffOutput, DiffTarget},
+    request::Request,
+};
 use gix::bstr::BString;
 
 use super::status::{collect, staged};
@@ -77,24 +80,34 @@ pub(super) fn names(
     let index = super::ls_files::index::read(repo)?;
     collect::plain(&index).then_some(())?;
     let staged = staged::staged(repo, &tree, &index, None)?;
-    let mut paths: BTreeMap<BString, u8> = staged.into_iter().map(|(path, entry)| {
-        let letter = match (entry.head, entry.index) {
-            (None, _) => b'A',
-            (_, None) => b'D',
-            (Some((old, _)), Some((new, _))) => collect::change(old, new),
-        };
-        (path, letter)
-    }).collect();
+    let mut paths: BTreeMap<BString, u8> = staged
+        .into_iter()
+        .map(|(path, entry)| {
+            let letter = match (entry.head, entry.index) {
+                (None, _) => b'A',
+                (_, None) => b'D',
+                (Some((old, _)), Some((new, _))) => collect::change(old, new),
+            };
+            (path, letter)
+        })
+        .collect();
     if compare_worktree {
-        for (path, letter) in collect::unstaged_index(repo, &index, super::status::refreshes(request))? {
+        for (path, letter) in
+            collect::unstaged_index(repo, &index, super::status::refreshes(request))?
+        {
             // Git opens the old blob when ruling out a stat-only change.
             if letter == b'M' && !paths.contains_key(&path) {
-                repo.find_blob(index.entry_by_path(path.as_ref())?.id).ok()?;
+                repo.find_blob(index.entry_by_path(path.as_ref())?.id)
+                    .ok()?;
             }
             match (paths.get(&path), letter) {
-                (Some(b'A'), b'D') => { paths.remove(&path); }
+                (Some(b'A'), b'D') => {
+                    paths.remove(&path);
+                }
                 (Some(b'A'), _) => {}
-                (None, _) | (_, b'D') => { paths.insert(path, letter); }
+                (None, _) | (_, b'D') => {
+                    paths.insert(path, letter);
+                }
                 // An edit over a staged change may restore the base. The
                 // worktree comparison only knows whether it equals the index.
                 _ => return None,
@@ -103,7 +116,9 @@ pub(super) fn names(
     }
     let added = paths.values().any(|&letter| letter == b'A');
     let deleted = paths.values().any(|&letter| letter == b'D');
-    let copies = config.string("diff.renames").is_some_and(|value| value == "copy" || value == "copies");
+    let copies = config
+        .string("diff.renames")
+        .is_some_and(|value| value == "copy" || value == "copies");
     let renames = !form.no_renames && config.boolean("diff.renames") != Some(false);
     if renames && added && (deleted || copies && paths.len() > 1) {
         return None;

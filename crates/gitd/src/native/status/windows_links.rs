@@ -88,8 +88,9 @@ fn plain_target(
         .take(260)
         .read_to_end(&mut bytes)
         .ok()?;
-    (bytes.len() == usize::try_from(size).ok()? && !bytes.iter().any(|b| matches!(b, b'\r' | b'\n')))
-        .then(|| bytes.into())
+    (bytes.len() == usize::try_from(size).ok()?
+        && !bytes.iter().any(|b| matches!(b, b'\r' | b'\n')))
+    .then(|| bytes.into())
 }
 
 fn link_stat(path: &Path, symlinks: bool) -> Option<(Stat, Option<PathBuf>)> {

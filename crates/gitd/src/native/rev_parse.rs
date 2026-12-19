@@ -56,13 +56,13 @@ fn canonical_spelling(path: &Path) -> Option<bool> {
     {
         let path = path.to_str()?;
         let canonical = canonical.to_str()?.strip_prefix(r"\\?\")?;
-        if path.as_bytes().get(1) != Some(&b':')
-            || path.encode_utf16().count() >= 260
-        {
+        if path.as_bytes().get(1) != Some(&b':') || path.encode_utf16().count() >= 260 {
             return None;
         }
-        Some(canonical.get(..2)?.eq_ignore_ascii_case(path.get(..2)?)
-            && Path::new(canonical.get(2..)?) == Path::new(path.get(2..)?))
+        Some(
+            canonical.get(..2)?.eq_ignore_ascii_case(path.get(..2)?)
+                && Path::new(canonical.get(2..)?) == Path::new(path.get(2..)?),
+        )
     }
     #[cfg(unix)]
     Some(canonical.as_os_str() == path.as_os_str())

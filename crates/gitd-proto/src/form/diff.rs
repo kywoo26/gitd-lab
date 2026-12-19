@@ -47,7 +47,11 @@ fn tree_diff(args: &[String], separator: bool) -> Option<Form> {
     }
     Some(Form::DiffNames(DiffNames {
         base: base?,
-        target: if cached { DiffTarget::Index } else { DiffTarget::Worktree },
+        target: if cached {
+            DiffTarget::Index
+        } else {
+            DiffTarget::Worktree
+        },
         output: output?,
         nul,
         no_renames,
@@ -58,7 +62,9 @@ fn tree_diff(args: &[String], separator: bool) -> Option<Form> {
 fn local_branch(name: &str) -> bool {
     let name = name.strip_prefix("refs/heads/").unwrap_or(name);
     name.starts_with(|c: char| c.is_ascii_alphabetic())
-        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_/".contains(&b))
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_/".contains(&b))
         && !name.ends_with('/')
         && !name.contains("//")
 }

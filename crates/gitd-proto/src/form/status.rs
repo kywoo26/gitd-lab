@@ -45,9 +45,15 @@ pub(super) fn parse(args: &[String]) -> Option<Status> {
     for arg in args {
         let fresh = match arg.as_str() {
             "--porcelain=v2" | "--porcelain=2" => format.replace(Format::V2).is_none(),
-            "--porcelain" | "--porcelain=v1" | "--porcelain=1" => format.replace(Format::V1).is_none(),
-            "--ignore-submodules=none" => ignore_submodules.replace(IgnoreSubmodules::None).is_none(),
-            "--ignore-submodules=dirty" => ignore_submodules.replace(IgnoreSubmodules::Dirty).is_none(),
+            "--porcelain" | "--porcelain=v1" | "--porcelain=1" => {
+                format.replace(Format::V1).is_none()
+            }
+            "--ignore-submodules=none" => {
+                ignore_submodules.replace(IgnoreSubmodules::None).is_none()
+            }
+            "--ignore-submodules=dirty" => {
+                ignore_submodules.replace(IgnoreSubmodules::Dirty).is_none()
+            }
             "-b" | "--branch" => branch.replace(()).is_none(),
             "-z" => nul.replace(()).is_none(),
             _ => {
@@ -186,7 +192,11 @@ mod tests {
             &["-z", "--long"],
             &["-z", "--"],
             &["--porcelain", "-b"],
-            &["--porcelain", "--ignore-submodules=dirty", "--ignore-submodules=none"],
+            &[
+                "--porcelain",
+                "--ignore-submodules=dirty",
+                "--ignore-submodules=none",
+            ],
             &["--porcelain", "--ignore-submodules=all"],
             &["--null"],
             &["--porcelain=V2"],

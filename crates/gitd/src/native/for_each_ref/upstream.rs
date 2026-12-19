@@ -88,11 +88,7 @@ pub(super) enum Mapping {
     },
 }
 
-pub(super) fn mapping(
-    repo: &Repository,
-    refs: &Refs<'_>,
-    name: &str,
-) -> Option<Mapping> {
+pub(super) fn mapping(repo: &Repository, refs: &Refs<'_>, name: &str) -> Option<Mapping> {
     let empty = || Some(Mapping::Unconfigured);
     let Some(branch) = name.strip_prefix("refs/heads/") else {
         return empty();
