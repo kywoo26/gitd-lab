@@ -8,6 +8,54 @@ use testkit::Fixture;
 
 const HEAD: &[&str] = &["rev-parse", "HEAD"];
 
+#[test]
+fn isolates_checkouts_and_follows_the_running_target() {
+    use std::path::Path;
+
+    use common::binaries::private_target;
+
+    let a = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let b = a.with_file_name("another checkout");
+    let client = a.join("shared target/gitc");
+    let moved = a.join("moved target/gitc");
+    assert!(private_target(a, &b, &client).is_none());
+    assert!(private_target(a, a, Path::new("")).is_none());
+    let first = private_target(a, a, &client).unwrap();
+    let second = private_target(&b, &b, &client).unwrap();
+    assert_ne!(first, second);
+    assert_eq!(first.parent(), client.parent());
+    let after_move = private_target(a, a, &moved).unwrap();
+    assert_eq!(after_move.parent(), moved.parent());
+}
+
+#[test]
+fn requires_one_pair_of_sibling_executables_from_the_build() {
+    use common::binaries::from_messages;
+
+    let artifact = |dir: &str, name: &str, kind: &str| {
+        serde_json::json!({
+            "reason": "compiler-artifact",
+            "target": {"kind": [kind], "name": name},
+            "executable": format!("{dir}/{name}{}", std::env::consts::EXE_SUFFIX),
+        })
+    };
+    let client = artifact("test dir", "gitc", "bin");
+    let daemon = artifact("test dir", "gitd", "bin");
+    let library = artifact("test dir", "gitd", "lib");
+    let other = artifact("elsewhere", "gitd", "bin");
+    assert!(from_messages(format!("{library}\n{daemon}\n{client}").as_bytes()).is_some());
+    for invalid in [
+        format!("{client}\n{library}"),
+        format!("{daemon}"),
+        format!("{client}\n{other}"),
+        format!("{client}\n{daemon}\n{other}"),
+        format!("{other}\n{client}\n{daemon}"),
+        format!("{client}\n{client}\n{daemon}"),
+    ] {
+        assert!(from_messages(invalid.as_bytes()).is_none(), "{invalid}");
+    }
+}
+
 fn wait_for_idle(h: &mut Harness) -> std::io::Result<()> {
     use std::time::{Duration, Instant};
 

@@ -17,6 +17,7 @@ use gitd_proto::request::Request;
 use gitd_proto::socket;
 use testkit::{Fixture, Repo, assert_git_eq};
 
+pub(crate) mod binaries;
 mod exchange;
 pub(crate) use exchange::Exchange;
 
@@ -33,6 +34,7 @@ const IDLE_MS: &str = "5000";
 /// A fixture with a socket of its own. Callers run in `cwd` with the
 /// fixture's environment and `env` on top.
 pub(crate) struct Harness {
+    pub(crate) client: &'static Path,
     pub(crate) name: String,
     /// A state transition within the same fixture, also while a probe borrows it.
     pub(crate) case: RefCell<String>,
@@ -82,6 +84,8 @@ impl Drop for Harness {
 
 impl Harness {
     pub(crate) fn new(fixture: Fixture) -> Self {
+        // Finish building before any connection or idle deadline starts.
+        let client = &binaries::get().gitc;
         let socket_dir = tempfile::tempdir().unwrap();
         // Tests run at once and may use the same fixture, so the pipe name
         // takes the unique name of this harness's directory.
@@ -93,6 +97,7 @@ impl Harness {
         };
         let repo = Repo::new(fixture).unwrap();
         Self {
+            client,
             name: format!("{fixture:?}"),
             case: RefCell::default(),
             cwd: repo.path().to_owned(),
@@ -128,7 +133,7 @@ impl Harness {
 
     /// `gitc` as a caller would run it: no switches.
     pub(crate) fn gitc(&self, args: &[&str]) -> Output {
-        let mut gitc = self.command(env!("CARGO_BIN_EXE_gitc"));
+        let mut gitc = self.command(self.client);
         gitc.arg("--no-pager").args(args).output().unwrap()
     }
 
@@ -248,14 +253,6 @@ fn environment(command: &Command) -> Vec<(OsString, OsString)> {
     vars.into_iter().collect()
 }
 
-/// The `gitd` next to `gitc`; `cargo test --workspace` builds both.
-pub(crate) fn gitd() -> PathBuf {
-    let client = Path::new(env!("CARGO_BIN_EXE_gitc"));
-    let daemon = client.with_file_name(format!("gitd{}", std::env::consts::EXE_SUFFIX));
-    assert!(
-        daemon.exists(),
-        "{} is missing: build the gitd crate",
-        daemon.display()
-    );
-    daemon
+pub(crate) fn gitd() -> &'static Path {
+    &binaries::get().gitd
 }

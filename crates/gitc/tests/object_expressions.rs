@@ -66,7 +66,7 @@ fn generated_object_expressions_match_git() {
 #[cfg(unix)]
 #[test]
 fn non_utf8_path_arguments_reach_git_intact() {
-    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt, path::Path};
     let h = Harness::new(Fixture::Clean);
     let path = OsStr::from_bytes(b"bad-\xff");
     std::fs::write(h.cwd.join(path), [0, 0xff]).unwrap();
@@ -74,15 +74,15 @@ fn non_utf8_path_arguments_reach_git_intact() {
     git(&h, &["commit", "-qm", "path"]);
     let expr = OsStr::from_bytes(b"HEAD:bad-\xff");
     for args in [&["cat-file", "-e"][..], &["show"]] {
-        let run = |program| h.command(program).args(args).arg(expr).output().unwrap();
-        let expected = run("git");
+        let run = |program: &Path| h.command(program).args(args).arg(expr).output().unwrap();
+        let expected = run(Path::new("git"));
         assert!(expected.status.success());
         testkit::assert_git_eq(
             ("gitc", expr),
             "non-UTF-8 path",
             args,
             &expected,
-            &run(env!("CARGO_BIN_EXE_gitc")),
+            &run(h.client),
         );
     }
 }
