@@ -1,5 +1,7 @@
 //! 검사 하나하나의 명령. hook, `check`, `quick`이 이 이름으로 부른다.
 
+mod format;
+
 use std::env;
 use std::ffi::OsString;
 use std::io::{self, Write as _};
@@ -272,17 +274,27 @@ pub(crate) fn manual(tool: &str, args: &[&str]) -> ExitCode {
 }
 
 fn run(name: &str, cmd: &[&str], dir: &Path) -> Outcome {
-    match prepare(name, cmd)?.current_dir(dir).output() {
+    let mut check = prepare(name, cmd)?;
+    let label = if cmd.starts_with(&["cargo", "fmt"]) {
+        format::add_modules(&mut check, dir).map_err(|err| {
+            eprintln!("failed {name}: could not locate command modules: {err}");
+        })?;
+        // cargo fmt만 다시 실행하면 추가 경로가 빠진다.
+        format!("cargo xtask {name}")
+    } else {
+        cmd.join(" ")
+    };
+    match check.current_dir(dir).output() {
         Ok(out) if out.status.success() => Ok(()),
         Ok(out) => {
             // 출력 실패는 무시한다. 검사 결과는 아래 줄과 exit code가 말한다.
             let _ = io::stdout().write_all(&out.stdout);
             let _ = io::stderr().write_all(&out.stderr);
-            eprintln!("failed {name}: {}", cmd.join(" "));
+            eprintln!("failed {name}: {label}");
             Err(())
         }
         Err(err) => {
-            eprintln!("failed {name}: could not run {}: {err}", cmd.join(" "));
+            eprintln!("failed {name}: could not run {label}: {err}");
             Err(())
         }
     }
