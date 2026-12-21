@@ -20,10 +20,21 @@ fn quote_path_is_accepted_before_every_registered_form() {
 #[test]
 fn quote_path_overrides_the_repository_for_one_request() {
     let h = Harness::new(Fixture::Clean);
-    write(&h, "한.txt", "staged\n");
-    git(&h, &["add", "한.txt"]);
+    for path in [
+        "한.txt",
+        // Without -z, Git escapes quotes and tabs even with quotePath=false.
+        // Windows disallows both in names.
+        #[cfg(unix)]
+        "한\"줄.txt",
+        #[cfg(unix)]
+        "한\t줄.txt",
+    ] {
+        write(&h, path, "staged\n");
+        git(&h, &["add", path]);
+    }
     write(&h, "새 파일.txt", "untracked\n");
     let forms: &[&[&str]] = &[
+        &["status", "--porcelain=v1"],
         &[
             "status",
             "--porcelain=v1",
@@ -66,6 +77,10 @@ fn quote_path_does_not_hide_unsupported_settings() {
     let h = Harness::new(Fixture::Clean);
     for prefix in [
         &["-c", "core.quotepath=bogus"][..],
+        &["-c", "core.quotepath=FALSE"],
+        &["-c", "core.quotepath=off"],
+        &["-c", "core.quotepath=0"],
+        &["-c", "core.quotepath=no"],
         &["-c", "core.quotepath=true", "-c", "core.quotepath=false"],
         &["-c", "core.quotepath=false", "-c", "status.showStash=true"],
     ] {

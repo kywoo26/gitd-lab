@@ -53,7 +53,9 @@ native git 2.56.0 기준선([R5](research/R5-target-repos-baseline.md))에서 �
 
 명령 이름, 파서, `Form` 변형, 응답 함수는 `gitd-proto/src/form/commands.rs`의 같은 행에 등록한다. 이 표로 클라이언트·데몬 공용 파서와 데몬의 빠짐없는 분기를 만든다. 기존 명령의 옵션이나 atom은 그 명령의 인자 타입과 응답 모듈에서 확장한다. 새 명령을 맡은 PR은 등록 행과 대표 argv를 추가하고, 그 명령이 읽는 설정과 작업 트리 조건도 확인한다.
 
-명령 앞의 `-c core.quotepath=false` 또는 `-c core.quotepath=true`는 한 번만 받는다. 키는 대소문자를 구분하지 않는다. 저장소를 열 때 이 요청에만 설정을 적용해 `status`·`diff`·`ls-files`의 경로 인용과 `config --get core.quotePath`에 반영한다. `-z`를 쓰면 경로 바이트를 그대로 내보낸다. 함께 쓸 수 있는 다른 `-c`는 `log`와 `show` 앞의 `-c i18n.logOutputEncoding=UTF-8`뿐이다.
+명령 앞의 `-c core.quotepath=false` 또는 `-c core.quotepath=true`는 한 번만 받는다. 키는 대소문자를 구분하지 않고 명령행 값은 소문자 `true`와 `false`만 받는다. `-c`에 `FALSE`, `off`, `0`, `no` 같은 다른 표기를 쓰면 출력 전에 fallback한다. 설정 파일의 `core.quotePath`는 불리언 규칙에 따라 `yes`·`no`, `on`·`off`, `1`·`0`도 허용한다. 함께 쓸 수 있는 다른 `-c`는 `log`와 `show` 앞의 `-c i18n.logOutputEncoding=UTF-8`뿐이다.
+
+저장소를 열 때 명령행 설정을 이 요청에만 적용해 `status`·`diff`·`ls-files`의 경로 인용과 `config --get core.quotePath`에 반영한다. `false`여도 큰따옴표와 탭은 이스케이프한다. `-z`를 쓰면 경로 바이트를 그대로 내보낸다.
 
 미지원 조각 하나, 모호한 리비전, 재현할 수 없는 진단 중 하나라도 만나면 요청 전체를 fallback한다. 엔진은 결과를 메모리에 모으고 전송은 모든 검사가 성공한 뒤 시작한다. 뒤쪽 레코드에서 실패해도 첫 프레임은 [규약](PROTOCOL.md)의 fallback이다. 엔진을 확장하는 PR은 허용·미지원 조각을 고정된 순서로 조합해 route를 검사하고, native인 경우 git 2.44와 2.56의 stdout·stderr·종료 코드와 대조한다.
 
