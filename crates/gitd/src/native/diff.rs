@@ -77,12 +77,12 @@ pub(super) fn names(
         super::local_ref::resolve(repo, Some(&form.base))?
     };
     let commit = if super::revision::oid(&form.base) {
-        let commit = super::revision_walk::checked_commit(repo, base)?;
-        super::log::parse(&commit.data)?;
-        commit
+        super::revision_walk::checked_commit(repo, base)?
     } else {
         repo.find_commit(base).ok()?
     };
+    // Git rejects malformed parent lines even when only the tree is needed.
+    super::log::parse(&commit.data)?;
     let tree = commit.tree_id().ok()?;
     let index = super::ls_files::index::read(repo)?;
     collect::plain(&index).then_some(())?;
