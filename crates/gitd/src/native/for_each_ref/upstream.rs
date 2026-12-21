@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 use gix::{ObjectId, Repository, bstr::ByteSlice};
 
-use super::super::history::History;
+use super::super::{history::History, revision::candidates};
 use super::{Refs, names::loose_alias, valid_name};
 
 pub(in crate::native) fn check_remotes(repo: &Repository) -> Option<()> {
@@ -177,17 +177,9 @@ pub(super) fn tracking(
 }
 
 fn ambiguous(repo: &Repository, refs: &Refs<'_>, name: &str, dest: &str) -> bool {
-    for prefix in ["", "refs/", "refs/tags/", "refs/heads/", "refs/remotes/"] {
-        let candidate = format!("{prefix}{name}");
-        if candidate == dest {
-            continue;
-        }
-        if refs.contains_key(candidate.as_str()) || loose_alias(repo, &candidate) {
-            return true;
-        }
-    }
-    let head = format!("refs/remotes/{name}/HEAD");
-    head != dest && (refs.contains_key(head.as_str()) || loose_alias(repo, &head))
+    candidates(name).any(|candidate| {
+        candidate != dest && (refs.contains_key(&candidate) || loose_alias(repo, &candidate))
+    })
 }
 
 fn track(history: &History<'_>, ours: ObjectId, theirs: Option<ObjectId>) -> Option<String> {

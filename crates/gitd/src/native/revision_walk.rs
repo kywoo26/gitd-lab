@@ -1,12 +1,13 @@
 //! Reachability over the parent edges of commits.
 
-use std::{collections::HashMap, io::ErrorKind, path::Path};
+use std::collections::HashMap;
 
 use gix::{ObjectId, Repository};
 
 use super::{
     commit_graph,
     log::{Commit, walk},
+    revision::{absent, candidates},
 };
 
 pub(super) struct History<'repo> {
@@ -171,14 +172,7 @@ fn resolve(repo: &Repository, name: &str) -> Option<ObjectId> {
         return None;
     }
     let mut found = None;
-    for candidate in [
-        name.to_owned(),
-        format!("refs/{name}"),
-        format!("refs/tags/{name}"),
-        format!("refs/heads/{name}"),
-        format!("refs/remotes/{name}"),
-        format!("refs/remotes/{name}/HEAD"),
-    ] {
+    for candidate in candidates(name) {
         if candidate.starts_with("refs/")
             && let Some(reference) = repo.try_find_reference(candidate.as_str()).ok()?
             && reference.name().as_bstr() == candidate.as_bytes()
@@ -202,9 +196,4 @@ pub(super) fn no_loose_replace_refs(repo: &Repository) -> Option<bool> {
     // that Git follows or diagnoses.
     let loose = repo.common_dir().join("refs/replace");
     Some(absent(&loose) || loose.read_dir().ok()?.next().is_none())
-}
-
-pub(super) fn absent(path: &Path) -> bool {
-    path.symlink_metadata()
-        .is_err_and(|error| matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory))
 }

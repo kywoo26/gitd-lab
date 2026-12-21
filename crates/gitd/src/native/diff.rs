@@ -66,7 +66,7 @@ pub(super) fn names(
         || config.string("core.maxTreeDepth").is_some()
         || config.boolean("core.fsmonitor") == Some(true)
         || compare_worktree && config.boolean("diff.autoRefreshIndex") == Some(false)
-        || !form.separator && !super::revision_walk::absent(&cwd.join(&form.base))
+        || !form.separator && !super::revision::absent(&cwd.join(&form.base))
     {
         return None;
     }
