@@ -47,7 +47,7 @@ native git 2.56.0 기준선([R5](research/R5-target-repos-baseline.md))에서 �
 | 리비전 표현 | 이름·타입 접미사·트리 경로·범위 끝점 → 객체 또는 경로 | #115가 `rev_parse`, `symbolic_ref`와 공용 이름 해석을 맡는다. #116은 `tree_path`, `cat_file`, `show`에서 객체 존재와 blob 읽기를 맡는다. |
 | 리비전 순회 | 시작·제외 커밋, 개수·방향 → 도달 여부, 개수, 순서 있는 커밋 | #120이 `merge_base`, `rev_list`와 공용 순회를 맡는다. #125가 이를 써서 `rev_list`와 `log`의 범위·역순을 확장한다. |
 | 커밋 포맷 | 커밋과 자리표시자·리터럴의 열 → 메시지 바이트 | #119가 `form/log.rs`와 `native/log/`의 포맷 해석과 출력을 맡는다. #125는 이 포맷에 순회 결과를 넘긴다. |
-| ref 포맷 | ref 접두사와 atom 열 → 선택한 ref별 바이트 | #117이 `for_each_ref`의 접두사·이름·symref·HEAD를, #126이 같은 모듈의 upstream atom을 맡는다. |
+| ref 포맷 | ref 접두사와 atom 열 → 선택한 ref별 바이트 | #117이 `for_each_ref`의 접두사·이름·symref·HEAD를, #126이 같은 모듈의 upstream atom을 맡는다. #227로 linked worktree에서도 공통 ref와 작업 트리별 HEAD·전용 ref를 구분한다. |
 | 작업 트리 상태 | porcelain 버전·종결자·미추적·서브모듈 옵션 → 상태 레코드 | #118이 `status`를 맡는다. #83의 디렉터리 열거는 상태 검사 내부에서 한 요청 동안 공유한다. |
 | 나열 | 트리·index·비교 대상과 경로 조건 → 정렬한 이름·stage·변경 종류 | #123이 `ls_tree`, `ls_files`를, #124가 `diff`의 이름 출력을 맡는다. |
 

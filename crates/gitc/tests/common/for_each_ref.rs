@@ -32,7 +32,7 @@ fn upstream_format_through_gitc_and_daemon() {
         (Fixture::PackedRefsCrlf, Fallback),
         (Fixture::DetachedHead, Native),
         (Fixture::Unborn, Native),
-        (Fixture::LinkedWorktree, Fallback),
+        (Fixture::LinkedWorktree, Native),
         (Fixture::Reftable, Fallback),
         (Fixture::Replaced, Fallback),
     ] {

@@ -59,16 +59,8 @@ pub(super) fn short<'a>(
                 ambiguous = true;
                 break;
             }
-            // A loose root ref or a case-insensitive filesystem alias can
-            // resolve outside the exact names in the iterator.
-            match repo.git_dir().join(candidate).symlink_metadata() {
-                Ok(m) if m.is_dir() => {}
-                Err(e)
-                    if matches!(
-                        e.kind(),
-                        std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
-                    ) => {}
-                _ => return None,
+            if loose_alias(repo, &candidate) {
+                return None;
             }
         }
         if !ambiguous {
@@ -76,6 +68,26 @@ pub(super) fn short<'a>(
         }
     }
     Some(name)
+}
+
+// A loose root ref or a case-insensitive filesystem alias can resolve
+// outside the exact names in the iterator. Root names can use either dir.
+pub(super) fn loose_alias(repo: &Repository, name: &str) -> bool {
+    let dir = if super::private_ref(name) {
+        repo.git_dir()
+    } else {
+        repo.common_dir()
+    };
+    let other = (!name.starts_with("refs/") && repo.git_dir() != dir).then_some(repo.git_dir());
+    std::iter::once(dir)
+        .chain(other)
+        .any(|base| match base.join(name).symlink_metadata() {
+            Ok(m) => !m.is_dir(),
+            Err(e) => !matches!(
+                e.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+            ),
+        })
 }
 
 pub(super) fn head<'a>(repo: &Repository, refs: &'a Refs<'_>) -> Option<&'a str> {
@@ -86,7 +98,7 @@ pub(super) fn head<'a>(repo: &Repository, refs: &'a Refs<'_>) -> Option<&'a str>
     let target = target.as_bstr().to_str().ok()?;
     let Some((name, reference)) = refs.get_key_value(target) else {
         // A missing branch is unborn. Delegate alternate filesystem spellings.
-        return (!repo.git_dir().join(target).exists()).then_some("");
+        return (!loose_alias(repo, target)).then_some("");
     };
     reference.target().try_id()?;
     Some(name)
