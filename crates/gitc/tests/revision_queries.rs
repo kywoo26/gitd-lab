@@ -263,13 +263,15 @@ fn diff_checks_parent_lines_for_full_commit_id_branch_and_head() {
     let tree = git(&h, &["rev-parse", "HEAD^{tree}"]);
     let parent = git(&h, &["rev-parse", "HEAD"]);
     let head = h.cwd.join(".git/HEAD");
-    for (parent, route, code) in [
+    for (parents, route, code) in [
         (parent.as_str(), Expect::Native, 0),
         ("zzzz", Expect::Fallback, 128),
+        (tree.as_str(), Expect::Fallback, 128),
+        (&format!("{parent}\nparent {tree}"), Expect::Fallback, 128),
     ] {
         let identity = "A <a@example.com> 1700000000 +0000";
         let raw = format!(
-            "tree {tree}\nparent {parent}\nauthor {identity}\ncommitter {identity}\n\ntest\n"
+            "tree {tree}\nparent {parents}\nauthor {identity}\ncommitter {identity}\n\ntest\n"
         );
         fs::write(h.cwd.join("commit"), raw).unwrap();
         let id = git(

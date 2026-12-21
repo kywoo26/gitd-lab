@@ -81,9 +81,12 @@ pub(super) fn names(
     } else {
         repo.find_commit(base).ok()?
     };
-    // Git rejects malformed parent lines even when only the tree is needed.
-    super::log::parse(&commit.data)?;
-    let tree = commit.tree_id().ok()?;
+    let tree = commit.tree_id().ok()?.detach();
+    // Git's parse_commit_buffer registers the tree before parsing parents.
+    // It rejects that ID as a parent without opening the parent objects.
+    if super::log::parse(&commit.data)?.parents.contains(&tree) {
+        return None;
+    }
     let index = super::ls_files::index::read(repo)?;
     collect::plain(&index).then_some(())?;
     let staged = staged::staged(repo, &tree, &index, None)?;
