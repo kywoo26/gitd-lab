@@ -154,3 +154,105 @@ fn symbolic_head_leaves_worktree_qualified_names_to_git() {
         h.assert_route(&SYMBOLIC, Expect::Fallback, Some(expected));
     }
 }
+
+#[expect(clippy::unwrap_used, reason = "fixture setup must return UTF-8 output")]
+fn git(h: &Harness, args: &[&str]) -> String {
+    let output = h.git(args);
+    assert!(output.status.success(), "{args:?}: {output:?}");
+    String::from_utf8(output.stdout).unwrap().trim().to_owned()
+}
+
+fn check_single_commit(h: &Harness, name: &str, expect: Expect) {
+    h.assert(
+        &["diff", "--name-status", "--no-renames", "-z", name],
+        expect,
+    );
+    h.assert(
+        &["log", "-1", "--format=%H%x00%s%x00%P", name, "--"],
+        expect,
+    );
+}
+
+#[test]
+fn full_commit_id_in_diff() {
+    let h = Harness::new(Fixture::Staged);
+    let base = git(&h, &["rev-parse", "HEAD"]);
+    git(&h, &["commit", "-m", "second"]);
+    let head = git(&h, &["rev-parse", "HEAD"]);
+    for name in [&base, &head] {
+        for args in [
+            ["diff", "--name-status", "--no-renames", "-z", name],
+            ["diff", "--cached", "--name-only", name, "--"],
+        ] {
+            h.assert(&args, Expect::Native);
+        }
+    }
+    fs::write(h.cwd.join(&base), "ambiguous path").unwrap();
+    h.assert(&["diff", "--name-only", &base], Expect::Fallback);
+    h.assert(&["diff", "--name-only", &base, "--"], Expect::Native);
+}
+
+#[test]
+fn full_commit_id_in_log() {
+    let h = Harness::new(Fixture::Staged);
+    let base = git(&h, &["rev-parse", "HEAD"]);
+    git(&h, &["commit", "-m", "second"]);
+    let head = git(&h, &["rev-parse", "HEAD"]);
+    for name in [&base, &head] {
+        h.assert(
+            &["log", "-1", "--format=%H%x00%s%x00%P", name, "--"],
+            Expect::Native,
+        );
+    }
+    git(&h, &["repack", "-ad"]);
+    git(&h, &["commit-graph", "write", "--reachable"]);
+    check_single_commit(&h, &base, Expect::Native);
+    check_single_commit(&h, &head, Expect::Native);
+}
+
+#[test]
+fn full_commit_id_excludes_non_commits_and_ambiguous_names() {
+    let h = Harness::new(Fixture::Staged);
+    git(&h, &["commit", "-m", "second"]);
+    let head = git(&h, &["rev-parse", "HEAD"]);
+    for name in [
+        head.to_ascii_uppercase(),
+        format!("{head:.12}"),
+        "1".repeat(40),
+        git(&h, &["rev-parse", "HEAD^{tree}"]),
+        git(&h, &["rev-parse", "HEAD:tracked.txt"]),
+    ] {
+        check_single_commit(&h, &name, Expect::Fallback);
+    }
+    git(&h, &["update-ref", &format!("refs/heads/{head}"), "HEAD^"]);
+    check_single_commit(&h, &head, Expect::Fallback);
+    git(&h, &["pack-refs", "--all", "--prune"]);
+    check_single_commit(&h, &head, Expect::Fallback);
+}
+
+#[test]
+fn full_commit_id_leaves_history_overrides_to_git() {
+    for fixture in [Fixture::Shallow, Fixture::Replaced] {
+        let h = Harness::new(fixture);
+        let head = git(&h, &["rev-parse", "HEAD"]);
+        check_single_commit(&h, &head, Expect::Fallback);
+    }
+}
+
+#[test]
+fn full_commit_id_checks_the_object_even_with_a_commit_graph() {
+    let h = Harness::new(Fixture::Clean);
+    let head = git(&h, &["rev-parse", "HEAD"]);
+    git(&h, &["commit-graph", "write", "--reachable"]);
+    let log = ["log", "-1", "--format=%H", &head, "--"];
+    h.assert(&log, Expect::Native);
+    let (dir, file) = head.split_at(2);
+    let loose = h.cwd.join(".git/objects").join(dir).join(file);
+    let saved = loose.with_extension("original");
+    fs::rename(&loose, &saved).unwrap();
+    h.assert(&log, Expect::Fallback);
+    let mut corrupt = fs::read(saved).unwrap();
+    corrupt.extend(b"trailing bytes");
+    fs::write(loose, corrupt).unwrap();
+    check_single_commit(&h, &head, Expect::Fallback);
+}

@@ -14,6 +14,17 @@ pub(super) struct History<'repo> {
     graph: Option<gix::commitgraph::Graph>,
 }
 
+/// Check the object itself, including the loose framing and its identity.
+pub(super) fn checked_commit(repo: &Repository, id: ObjectId) -> Option<gix::Commit<'_>> {
+    let loose = super::loose_commit::open(repo, id).ok()?;
+    let commit = repo.find_commit(id).ok()?;
+    if let Some(file) = loose {
+        super::loose_commit::check(file, &commit.data)?;
+    }
+    let actual = gix::objs::compute_hash(id.kind(), gix::objs::Kind::Commit, &commit.data).ok()?;
+    (actual == id).then_some(commit)
+}
+
 impl<'repo> History<'repo> {
     pub(super) fn new(repo: &'repo Repository) -> Option<Self> {
         if !absent(&repo.shallow_file().ok()?)
@@ -39,14 +50,7 @@ impl<'repo> History<'repo> {
     }
 
     fn commit(&self, id: ObjectId) -> Option<Commit<ObjectId>> {
-        let loose = super::loose_commit::open(self.repo, id).ok()?;
-        let commit = self.repo.find_commit(id).ok()?;
-        if let Some(file) = loose {
-            super::loose_commit::check(file, &commit.data)?;
-        }
-        let actual =
-            gix::objs::compute_hash(id.kind(), gix::objs::Kind::Commit, &commit.data).ok()?;
-        (actual == id).then(|| super::log::parse(&commit.data))?
+        super::log::parse(&checked_commit(self.repo, id)?.data)
     }
 
     /// Validate both sides before relying on set subtraction. Without
