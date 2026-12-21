@@ -20,15 +20,12 @@ fn quote_path_is_accepted_before_every_registered_form() {
 #[test]
 fn quote_path_overrides_the_repository_for_one_request() {
     let h = Harness::new(Fixture::Clean);
-    for path in [
-        "한.txt",
-        // Without -z, Git escapes quotes and tabs even with quotePath=false.
-        // Windows disallows both in names.
-        #[cfg(unix)]
-        "한\"줄.txt",
-        #[cfg(unix)]
-        "한\t줄.txt",
-    ] {
+    write(&h, "한.txt", "staged\n");
+    git(&h, &["add", "한.txt"]);
+    // Without -z, Git escapes quotes and tabs even with quotePath=false.
+    // Windows disallows both in names.
+    #[cfg(unix)]
+    for path in ["한\"줄.txt", "한\t줄.txt"] {
         write(&h, path, "staged\n");
         git(&h, &["add", path]);
     }
