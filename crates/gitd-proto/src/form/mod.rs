@@ -45,18 +45,26 @@ pub use show::Show;
 pub use status::{Format, IgnoreSubmodules, Status, Untracked};
 pub use tree_path::{Rev, TreePath};
 
+/// The command and the override to apply when opening its repository.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Call {
+    pub form: Form,
+    pub quote_path: Option<bool>,
+}
+
 /// Recognizes `argv`, the arguments after `git`. `None` means the call is
 /// not one the daemon answers; the real git has to run.
 ///
-/// A leading `--no-pager` is accepted: requests never go to a terminal, so
-/// it changes nothing. So is `--no-optional-locks`: it keeps git from
-/// writing the index it refreshed, which the daemon never does. So is
-/// `-c i18n.logOutputEncoding=UTF-8` before `log` or `show`, which has no
-/// effect on what `show` prints of a blob; before any other command it is
-/// not accepted.
-pub fn parse(argv: &[String]) -> Option<Form> {
+/// All commands accept leading `--no-pager` and `--no-optional-locks`.
+/// The daemon never writes to a terminal or updates the index.
+/// Each setting is accepted once. `-c core.quotePath=false` or
+/// `-c core.quotePath=true` applies to every command. Only `log` and
+/// `show` accept `-c i18n.logOutputEncoding=UTF-8`, which has no effect
+/// on the blob bytes `show` prints.
+pub fn parse(argv: &[String]) -> Option<Call> {
     let mut rest = argv;
     let mut encoding = false;
+    let mut quote_path = None;
     loop {
         match rest {
             [flag, tail @ ..] if flag == "--no-pager" || flag == "--no-optional-locks" => {
@@ -68,6 +76,12 @@ pub fn parse(argv: &[String]) -> Option<Form> {
                 encoding = true;
                 rest = tail;
             }
+            [flag, setting, tail @ ..] if flag == "-c" && quote_path.is_none() => {
+                let (key, value) = setting.split_once('=')?;
+                key.eq_ignore_ascii_case("core.quotePath").then_some(())?;
+                quote_path = Some(value.parse().ok()?);
+                rest = tail;
+            }
             _ => break,
         }
     }
@@ -75,7 +89,10 @@ pub fn parse(argv: &[String]) -> Option<Form> {
     if encoding && !matches!(command.as_str(), "show" | "log") {
         return None;
     }
-    parse_command(command, rest, encoding)
+    Some(Call {
+        form: parse_command(command, rest, encoding)?,
+        quote_path,
+    })
 }
 
 /// One call for every form, with the form it must parse to. Tests use it to
@@ -242,9 +259,39 @@ fn status_example_args(status: &Status) -> &'static [&'static str] {
 mod tests {
     use super::*;
 
-    fn form(argv: &[&str]) -> Option<Form> {
+    fn call(argv: &[&str]) -> Option<Call> {
         let argv: Vec<String> = argv.iter().map(|&arg| arg.to_owned()).collect();
         parse(&argv)
+    }
+
+    fn form(argv: &[&str]) -> Option<Form> {
+        let call = call(argv)?;
+        assert_eq!(call.quote_path, None, "{argv:?}");
+        Some(call.form)
+    }
+
+    #[test]
+    fn quote_path_is_a_global_option_once_per_call() {
+        for (expected, argv) in examples() {
+            for (setting, value) in [
+                ("core.quotepath=false", false),
+                ("Core.QuotePath=true", true),
+            ] {
+                let prefix = &["-c", setting, "--no-optional-locks"][..];
+                let parsed = call(&[prefix, argv].concat()).unwrap();
+                assert_eq!(parsed.form, expected, "{argv:?}");
+                assert_eq!(parsed.quote_path, Some(value));
+                assert_eq!(call(&[prefix, prefix, argv].concat()), None, "{argv:?}");
+            }
+        }
+        for setting in [
+            "core.quotepath",
+            "core.quotepath=",
+            "core.quotepath=0",
+            "x.quotepath=false",
+        ] {
+            assert_eq!(call(&["-c", setting, "rev-parse", "HEAD"]), None);
+        }
     }
 
     #[test]
