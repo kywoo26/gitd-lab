@@ -82,6 +82,26 @@ fn intermediate_file_or_directory_and_private_ref() {
         let h = Harness::new(fixture);
         let name = "worktree/topic";
         git(&h, &["branch", "-m", name]);
+        if matches!(fixture, Fixture::LinkedWorktree) {
+            // Git looks up the unprefixed worktree/topic in the common dir.
+            let common = PathBuf::from(git(
+                &h,
+                &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+            ));
+            let parent = common.join("worktree");
+            h.case.replace("common intermediate file".into());
+            fs::write(&parent, "file").unwrap();
+            check(&h, name, [Native; 4]);
+            fs::remove_file(&parent).unwrap();
+            h.case.replace("common intermediate directory".into());
+            fs::create_dir(&parent).unwrap();
+            check(&h, name, [Native; 4]);
+            h.case.replace("invalid common root ref".into());
+            fs::write(common.join(name), "invalid\n").unwrap();
+            check(&h, name, [Fallback; 4]);
+            fs::remove_file(common.join(name)).unwrap();
+            fs::remove_dir(&parent).unwrap();
+        }
         let parent = PathBuf::from(git(&h, &["rev-parse", "--absolute-git-dir"])).join("worktree");
         h.case.replace("intermediate file".into());
         fs::write(&parent, "file").unwrap();
