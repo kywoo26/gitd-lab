@@ -1,33 +1,68 @@
 //! Name resolution shared by the revision, symbolic-ref and tree queries.
 
-use std::io::ErrorKind;
+use std::{io::ErrorKind, path::Path};
 
 use gix::{ObjectId, Repository};
 
 use super::gitdir;
 
+/// Git's `ref_rev_parse_rules`, also used in reverse to shorten ref names.
+pub(super) const REF_RULES: &[(&str, &str)] = &[
+    ("", ""),
+    ("refs/", ""),
+    ("refs/tags/", ""),
+    ("refs/heads/", ""),
+    ("refs/remotes/", ""),
+    ("refs/remotes/", "/HEAD"),
+];
+
+pub(super) fn candidates(name: &str) -> impl Iterator<Item = String> {
+    REF_RULES
+        .iter()
+        .map(move |(prefix, suffix)| format!("{prefix}{name}{suffix}"))
+}
+
+fn missing(kind: ErrorKind) -> bool {
+    matches!(kind, ErrorKind::NotFound | ErrorKind::NotADirectory)
+}
+
+/// Require confirmed absence. A dangling symlink still counts as present.
+pub(super) fn absent(path: &Path) -> bool {
+    path.symlink_metadata()
+        .is_err_and(|error| missing(error.kind()))
+}
+
+/// A directory cannot itself be a loose ref, even if it holds other refs.
+pub(super) fn absent_or_directory(path: &Path) -> bool {
+    match path.symlink_metadata() {
+        Ok(meta) => meta.is_dir(),
+        Err(error) => missing(error.kind()),
+    }
+}
+
 /// Reject ambiguous DWIM names and loose entries Git might diagnose.
 pub(super) fn unambiguous(repo: &Repository, name: &str, selected: &str) -> Option<()> {
-    for candidate in [
-        name.to_owned(),
-        format!("refs/{name}"),
-        format!("refs/tags/{name}"),
-        format!("refs/heads/{name}"),
-        format!("refs/remotes/{name}"),
-        format!("refs/remotes/{name}/HEAD"),
-    ] {
+    let current = repo.git_dir();
+    let common = repo.common_dir();
+    check_alternatives(repo, name, selected, |other| {
+        absent_or_directory(&current.join(other))
+            && (common == current || absent_or_directory(&common.join(other)))
+    })
+}
+
+/// Check the caller's loose paths first, then let gix find packed alternatives.
+pub(super) fn check_alternatives(
+    repo: &Repository,
+    name: &str,
+    selected: &str,
+    loose_clear: impl Fn(&str) -> bool,
+) -> Option<()> {
+    for candidate in candidates(name) {
         if candidate == selected {
             continue;
         }
-        let common = repo.common_dir();
-        let distinct_common = (common != repo.git_dir()).then_some(common);
-        for dir in std::iter::once(repo.git_dir()).chain(distinct_common) {
-            match dir.join(&candidate).symlink_metadata() {
-                Ok(meta) if meta.is_dir() => {}
-                Err(err)
-                    if matches!(err.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {}
-                _ => return None,
-            }
+        if !loose_clear(&candidate) {
+            return None;
         }
         if candidate.starts_with("refs/")
             && repo.try_find_reference(candidate.as_str()).ok()?.is_some()
@@ -71,4 +106,22 @@ pub(super) fn direct_head(repo: &Repository) -> Option<ObjectId> {
     let name = head.strip_prefix("ref: ")?;
     let tip = repo.find_reference(name).ok()?;
     (tip.name().as_bstr() == name).then_some(tip.try_id()?.detach())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn candidates_follow_git_lookup_order() {
+        assert_eq!(
+            super::candidates("team/topic").collect::<Vec<_>>(),
+            [
+                "team/topic",
+                "refs/team/topic",
+                "refs/tags/team/topic",
+                "refs/heads/team/topic",
+                "refs/remotes/team/topic",
+                "refs/remotes/team/topic/HEAD",
+            ]
+        );
+    }
 }

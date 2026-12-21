@@ -13,6 +13,8 @@ mod common;
 mod for_each_ref;
 #[path = "common/log_replace.rs"]
 mod log_replace;
+#[path = "common/ref_collisions.rs"]
+mod ref_collisions;
 #[path = "common/revision_walk.rs"]
 mod revision_walk;
 mod submodule_status;

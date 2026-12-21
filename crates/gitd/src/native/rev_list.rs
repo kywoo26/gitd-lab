@@ -4,7 +4,7 @@ use std::{io::Write as _, path::Path};
 
 use gitd_proto::form::RevList;
 
-use super::revision_walk::{History, absent};
+use super::{revision::absent, revision_walk::History};
 
 pub(super) fn answer(list: &RevList, repo: &gix::Repository, cwd: &Path) -> Option<Vec<u8>> {
     let (range, explicit) = match list {
