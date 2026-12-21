@@ -2,8 +2,9 @@
 //!
 //! 1. arguments: `form::ConfigGet`, the key as git reads it.
 //! 2. repository: the configuration `super::open` accepted. Values come
-//!    from the files git reads, in git's order, which gix keeps except
-//!    when one `include` or `includeIf` section names more than one file:
+//!    from the files git reads and the caller's `-c` setting, in git's
+//!    order, which gix keeps except when one `include` or `includeIf`
+//!    section names more than one file:
 //!    gix reads those in reverse. Then every key stays with git. The value
 //!    that wins must be written plainly (`plain`).
 //! 3. output: the value and a newline, or nothing and exit code 1 if the
@@ -55,8 +56,8 @@ pub(super) fn answer(key: &ConfigGet, repo: &gix::Repository) -> Option<Reply> {
     Some(Reply { stdout, code: 0 })
 }
 
-/// The configuration files git reads. gix adds values of its own from the
-/// environment and its API, which git does not see.
+/// The configuration files git reads and the caller's `-c` setting.
+/// gix also adds environment and API values which git does not see.
 fn read_by_git(source: Source) -> bool {
     matches!(
         source,
@@ -66,6 +67,7 @@ fn read_by_git(source: Source) -> bool {
             | Source::User
             | Source::Local
             | Source::Worktree
+            | Source::Cli
     )
 }
 

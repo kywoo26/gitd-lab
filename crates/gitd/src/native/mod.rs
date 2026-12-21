@@ -30,7 +30,7 @@ use std::path::Path;
 use std::sync::OnceLock;
 
 use gitd_proto::env::{self, Env};
-use gitd_proto::form::{self, Form};
+use gitd_proto::form::{self, Call, Form};
 use gitd_proto::request::Request;
 
 use revision::head;
@@ -80,15 +80,16 @@ pub(crate) fn answer(request: &Request) -> Answer {
     request_form(request).map_or(Answer::Fallback, |form| answer_form(request, &form))
 }
 
-pub(crate) fn request_form(request: &Request) -> Option<Form> {
+pub(crate) fn request_form(request: &Request) -> Option<Call> {
     same_environment(request)
         .then(|| form::parse(&request.argv))
         .flatten()
 }
 
-pub(crate) fn answer_form(request: &Request, form: &Form) -> Answer {
+pub(crate) fn answer_form(request: &Request, call: &Call) -> Answer {
     let cwd = Path::new(&request.cwd);
-    let reply = open(cwd, form).and_then(|repo| {
+    let form = &call.form;
+    let reply = open(cwd, form, call.quote_path).and_then(|repo| {
         if needs_work_tree(form) && in_git_directory(cwd, repo.workdir()?) {
             return None;
         }
@@ -117,9 +118,18 @@ fn same_environment(request: &Request) -> bool {
 /// files refs (gix cannot read reftable), no alternates (git reports a
 /// missing one on stderr), configuration git accepts (`config`), read
 /// from the files git reads (`config_files`).
-fn open(cwd: &Path, form: &Form) -> Option<gix::Repository> {
+fn open(cwd: &Path, form: &Form, quote_path: Option<bool>) -> Option<gix::Repository> {
     let _span = gix::trace::coarse!("gitd.open");
-    let repo = gix::discover(cwd).ok()?;
+    // Keep discovery's trust defaults and every file value for validation.
+    // Only this request's repository sees the additional CLI setting.
+    let overrides = quote_path.map(|value| format!("core.quotePath={value}"));
+    let search = gix::discover::upwards::Options::default();
+    let repo: gix::Repository =
+        gix::ThreadSafeRepository::discover_opts(cwd, search, |options, _| {
+            options.cli_overrides(overrides)
+        })
+        .ok()?
+        .into();
     let config = repo.config_snapshot();
     let files_refs = config
         .string("extensions.refStorage")
