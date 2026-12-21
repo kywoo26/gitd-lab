@@ -256,3 +256,45 @@ fn full_commit_id_checks_the_object_even_with_a_commit_graph() {
     fs::write(loose, corrupt).unwrap();
     check_single_commit(&h, &head, Expect::Fallback);
 }
+
+#[test]
+fn diff_checks_parent_lines_for_full_commit_id_branch_and_head() {
+    let h = Harness::new(Fixture::Clean);
+    let tree = git(&h, &["rev-parse", "HEAD^{tree}"]);
+    let parent = git(&h, &["rev-parse", "HEAD"]);
+    let head = h.cwd.join(".git/HEAD");
+    for (parents, route, code) in [
+        (parent.as_str(), Expect::Native, 0),
+        ("zzzz", Expect::Fallback, 128),
+        (tree.as_str(), Expect::Fallback, 128),
+        (&format!("{parent}\nparent {tree}"), Expect::Fallback, 128),
+    ] {
+        let identity = "A <a@example.com> 1700000000 +0000";
+        let raw = format!(
+            "tree {tree}\nparent {parents}\nauthor {identity}\ncommitter {identity}\n\ntest\n"
+        );
+        fs::write(h.cwd.join("commit"), raw).unwrap();
+        let id = git(
+            &h,
+            &["hash-object", "-t", "commit", "-w", "--literally", "commit"],
+        );
+        let check = |name: &str| {
+            for prefix in [
+                &["diff", "--name-only"][..],
+                &["diff", "--cached", "--name-status", "-z", "--no-renames"],
+            ] {
+                let args = [prefix, &[name, "--"]].concat();
+                let output = h.git(&args);
+                assert_eq!(output.status.code(), Some(code), "{args:?} {output:?}");
+                h.assert_route(&args, route, Some(output));
+            }
+        };
+        check(&id);
+        fs::write(h.cwd.join(".git/refs/heads/badp"), format!("{id}\n")).unwrap();
+        fs::write(&head, "ref: refs/heads/badp\n").unwrap();
+        check("badp");
+        check("HEAD");
+        fs::write(&head, format!("{id}\n")).unwrap();
+        check("HEAD");
+    }
+}
