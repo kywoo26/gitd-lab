@@ -5,6 +5,110 @@
 use super::{Fallback, Fixture, Harness, Native, compare_stdio, git_ok};
 
 #[test]
+fn shared_refs_and_worktree_heads_match_git() {
+    let mut harness = Harness::new(Fixture::LinkedWorktree);
+    let linked = harness.repo.path().to_owned();
+    let main = linked.parent().unwrap().join("repo");
+    for args in [
+        &["remote", "add", "origin", "../unused.git"][..],
+        &["update-ref", "refs/remotes/origin/main", "main"],
+        &[
+            "symbolic-ref",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/main",
+        ],
+        &["branch", "topic"],
+        &["branch", "--set-upstream-to=origin/main", "topic"],
+        &["config", "extensions.worktreeConfig", "true"],
+        &["config", "--worktree", "branch.linked.remote", "origin"],
+        &[
+            "config",
+            "--worktree",
+            "branch.linked.merge",
+            "refs/heads/main",
+        ],
+    ] {
+        git_ok(&harness, args);
+    }
+    for namespace in ["worktree", "bisect", "rewritten"] {
+        let name = format!("refs/{namespace}/linked");
+        git_ok(&harness, &["update-ref", &name, "HEAD"]);
+        let name = format!("refs/{namespace}/main");
+        git_ok(&harness, &["-C", "../repo", "update-ref", &name, "HEAD"]);
+    }
+    let cases: &[(&[&str], _)] = &[
+        (
+            &["for-each-ref", "--format=%(refname:short)", "refs/heads"],
+            Some(Native),
+        ),
+        (
+            &[
+                "for-each-ref",
+                "--format=%(refname)%00%(symref)%00%(HEAD)",
+                "refs/heads",
+                "refs/remotes/origin",
+            ],
+            Some(Native),
+        ),
+        (
+            &[
+                "for-each-ref",
+                "--format=%(upstream:remotename)%00%(upstream:remoteref)",
+                "refs/heads/topic",
+            ],
+            Some(Native),
+        ),
+        (&["for-each-ref", "--format", super::TRACK], Some(Native)),
+    ];
+    for packed in [false, true] {
+        if packed {
+            git_ok(&harness, &["pack-refs", "--all"]);
+        }
+        for cwd in [&main, &linked] {
+            harness.cwd.clone_from(cwd);
+            harness.case.replace(format!("{cwd:?} packed={packed}"));
+            compare_stdio(&harness, cases);
+        }
+    }
+    git_ok(&harness, &["checkout", "--detach", "-q"]);
+    compare_stdio(&harness, cases);
+}
+
+#[test]
+fn linked_ref_conflicts_and_corruption_delegate_before_output() {
+    use std::fs;
+
+    let harness = Harness::new(Fixture::LinkedWorktree);
+    let common = harness.repo.path().parent().unwrap().join("repo/.git");
+    let git_dir = common.join("worktrees/linked");
+    let id = fs::read(common.join("refs/heads/linked")).unwrap();
+    let args = ["for-each-ref", "--format=%(refname:short)", "refs/heads"];
+    git_ok(&harness, &["branch", "SAVED_HEAD"]);
+    compare_stdio(&harness, &[(&args, Some(Native))]);
+    for (path, contents) in [
+        (common.join("main"), &id[..]),
+        (git_dir.join("SAVED_HEAD"), &id),
+        (git_dir.join("refs/heads/main"), &id),
+        (git_dir.join("refs/worktree/broken"), b"bad\n"),
+        (common.join("refs/tags/broken"), b"bad\n"),
+    ] {
+        harness.case.replace(format!("{path:?}"));
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, contents).unwrap();
+        compare_stdio(&harness, &[(&args, Some(Fallback))]);
+        fs::remove_file(path).unwrap();
+        compare_stdio(&harness, &[(&args, Some(Native))]);
+    }
+    #[cfg(unix)]
+    {
+        let refs = git_dir.join("refs");
+        fs::rename(&refs, git_dir.join("saved-refs")).unwrap();
+        std::os::unix::fs::symlink("saved-refs", refs).unwrap();
+        compare_stdio(&harness, &[(&args, Some(Fallback))]);
+    }
+}
+
+#[test]
 fn generated_ref_name_formats() {
     let harness = Harness::new(Fixture::Clean);
     git_ok(&harness, &["tag", "main"]);

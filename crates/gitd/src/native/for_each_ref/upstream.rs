@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use gix::{ObjectId, Repository, bstr::ByteSlice};
 
 use super::super::history::History;
-use super::{Refs, valid_name};
+use super::{Refs, names::loose_alias, valid_name};
 
 pub(in crate::native) fn check_remotes(repo: &Repository) -> Option<()> {
     let config = repo.config_snapshot();
@@ -163,7 +163,7 @@ pub(super) fn tracking(
     dest: &str,
     theirs: Option<ObjectId>,
 ) -> Option<String> {
-    if theirs.is_none() && repo.git_dir().join(dest).is_file() {
+    if theirs.is_none() && loose_alias(repo, dest) {
         return None;
     }
     if theirs.is_some_and(|other| other != id) {
@@ -182,12 +182,12 @@ fn ambiguous(repo: &Repository, refs: &Refs<'_>, name: &str, dest: &str) -> bool
         if candidate == dest {
             continue;
         }
-        if refs.contains_key(candidate.as_str()) || repo.git_dir().join(candidate).is_file() {
+        if refs.contains_key(candidate.as_str()) || loose_alias(repo, &candidate) {
             return true;
         }
     }
     let head = format!("refs/remotes/{name}/HEAD");
-    head != dest && refs.contains_key(head.as_str())
+    head != dest && (refs.contains_key(head.as_str()) || loose_alias(repo, &head))
 }
 
 fn track(history: &History<'_>, ours: ObjectId, theirs: Option<ObjectId>) -> Option<String> {

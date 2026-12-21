@@ -135,15 +135,10 @@ fn warn_ambiguous_refs(repo: &Repository) -> Option<bool> {
 fn check_repository(form: &ForEachRef, repo: &Repository) -> Option<()> {
     let dir = repo.common_dir();
     if cfg!(target_os = "macos") && form.patterns.iter().any(|pattern| !pattern.is_ascii())
-        || repo.git_dir() != dir
         || repo.is_shallow().ok()?
         || ["info/grafts", "objects/info/http-alternates"]
             .iter()
             .any(|p| dir.join(p).exists())
-        || dir
-            .join("refs")
-            .symlink_metadata()
-            .is_ok_and(|m| m.is_symlink())
     {
         return None;
     }
@@ -153,7 +148,21 @@ fn check_repository(form: &ForEachRef, repo: &Repository) -> Option<()> {
     {
         return None;
     }
-    check_loose_refs(&dir.join("refs"), "refs")
+    let linked = (repo.git_dir() != dir).then_some(repo.git_dir());
+    for base in std::iter::once(dir).chain(linked) {
+        let refs = base.join("refs");
+        if refs.symlink_metadata().is_ok_and(|m| m.is_symlink()) {
+            return None;
+        }
+        check_loose_refs(&refs, "refs", base != dir)?;
+    }
+    Some(())
+}
+
+fn private_ref(name: &str) -> bool {
+    ["refs/bisect/", "refs/rewritten/", "refs/worktree/"]
+        .iter()
+        .any(|prefix| name.starts_with(prefix))
 }
 
 fn check_kind(repo: &Repository, id: ObjectId, kind: Kind) -> Option<()> {
@@ -182,7 +191,7 @@ fn valid_name(name: &str) -> bool {
     clippy::case_sensitive_file_extension_comparisons,
     reason = "Git ignores only the literal .lock suffix"
 )]
-fn check_loose_refs(dir: &Path, prefix: &str) -> Option<()> {
+fn check_loose_refs(dir: &Path, prefix: &str, linked: bool) -> Option<()> {
     let entries = match std::fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(err) if prefix == "refs" && err.kind() == ErrorKind::NotFound => return Some(()),
@@ -201,8 +210,13 @@ fn check_loose_refs(dir: &Path, prefix: &str) -> Option<()> {
             return None;
         }
         if kind.is_dir() {
-            check_loose_refs(&entry.path(), &name)?;
+            check_loose_refs(&entry.path(), &name, linked)?;
         } else if kind.is_file() {
+            // gix overlays every linked loose ref on the common ones. Git
+            // consults the linked directory only for worktree-private refs.
+            if linked && !private_ref(&name) {
+                return None;
+            }
             // gix accepts trailing garbage after a hex id and reads only the
             // first line of a symref. Limit loose refs to Git's own spellings.
             let raw = std::fs::read(entry.path()).ok()?;
