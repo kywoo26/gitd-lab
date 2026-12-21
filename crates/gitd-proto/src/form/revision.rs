@@ -1,4 +1,19 @@
-//! The plain revision names the reachability commands take.
+//! The plain revision names used by single-commit and reachability queries.
+
+/// A single diff base or log starting point. Bare hex names can compete
+/// with abbreviated object IDs. Only take a full lower-case ID.
+pub(super) fn single(name: &str) -> bool {
+    if name.len() >= 4 && name.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return name.len() == 40 && !name.bytes().any(|b| b.is_ascii_uppercase());
+    }
+    let branch = name.strip_prefix("refs/heads/").unwrap_or(name);
+    branch.starts_with(|c: char| c.is_ascii_alphabetic())
+        && branch
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_/".contains(&b))
+        && !branch.ends_with('/')
+        && !branch.contains("//")
+}
 
 pub(super) fn operands<'a>(
     args: &'a [String],
@@ -38,4 +53,33 @@ pub(super) fn pair(left: &str, right: &str) -> Option<[String; 2]> {
                 })
         })
         .then(|| [left.to_owned(), right.to_owned()])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::single;
+
+    #[test]
+    fn single_commit_ids_and_local_names() {
+        for name in [
+            "HEAD",
+            "main",
+            "refs/heads/deadbeef",
+            &"1".repeat(40),
+            &"a".repeat(40),
+        ] {
+            assert!(single(name), "{name}");
+        }
+        for name in [
+            "deadbeef",
+            "1topic",
+            "refs/heads/1topic",
+            "topic//x",
+            &"A".repeat(40),
+            &"1".repeat(39),
+            &"a".repeat(41),
+        ] {
+            assert!(!single(name), "{name}");
+        }
+    }
 }

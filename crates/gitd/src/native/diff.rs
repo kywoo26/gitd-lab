@@ -76,7 +76,14 @@ pub(super) fn names(
     } else {
         super::local_ref::resolve(repo, Some(&form.base))?
     };
-    let tree = repo.find_commit(base).ok()?.tree_id().ok()?;
+    let commit = if super::revision::oid(&form.base) {
+        let commit = super::revision_walk::checked_commit(repo, base)?;
+        super::log::parse(&commit.data)?;
+        commit
+    } else {
+        repo.find_commit(base).ok()?
+    };
+    let tree = commit.tree_id().ok()?;
     let index = super::ls_files::index::read(repo)?;
     collect::plain(&index).then_some(())?;
     let staged = staged::staged(repo, &tree, &index, None)?;

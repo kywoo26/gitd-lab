@@ -56,15 +56,23 @@ pub(super) fn answer(log: &Log, repo: &gix::Repository) -> Option<Vec<u8>> {
     });
     let mut parents = HashMap::new();
     let mut raw = HashMap::new();
+    // An explicit ID must name an existing commit even if a stale graph
+    // still has a record for it.
+    let by_id = log.reference.as_deref().is_some_and(super::revision::oid);
     let read = |id: &ObjectId| {
         let commit = if let Some((graph, commit)) = graph
             .as_ref()
+            .filter(|_| !by_id)
             .and_then(|graph| Some((graph, graph.commit_by_id(*id)?)))
         {
             super::commit_graph::walk_record(graph, commit)?
         } else {
             check_packs()?;
-            let mut object = repo.find_commit(*id).ok()?;
+            let mut object = if by_id {
+                super::revision_walk::checked_commit(repo, *id)?
+            } else {
+                repo.find_commit(*id).ok()?
+            };
             let commit = walk::parse(&object.data)?;
             if wants_text {
                 raw.insert(*id, object.take_data());

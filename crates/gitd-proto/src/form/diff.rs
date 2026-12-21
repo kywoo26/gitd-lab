@@ -41,7 +41,7 @@ fn tree_diff(args: &[String], separator: bool) -> Option<Form> {
             "--no-renames" if !no_renames => no_renames = true,
             "--name-status" if output.is_none() => output = Some(DiffOutput::NameStatus),
             "--name-only" if output.is_none() => output = Some(DiffOutput::NameOnly),
-            name if base.is_none() && local_branch(name) => base = Some(arg.clone()),
+            name if base.is_none() && super::revision::single(name) => base = Some(arg.clone()),
             _ => return None,
         }
     }
@@ -57,16 +57,6 @@ fn tree_diff(args: &[String], separator: bool) -> Option<Form> {
         no_renames,
         separator,
     }))
-}
-
-fn local_branch(name: &str) -> bool {
-    let name = name.strip_prefix("refs/heads/").unwrap_or(name);
-    name.starts_with(|c: char| c.is_ascii_alphabetic())
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"-_/".contains(&b))
-        && !name.ends_with('/')
-        && !name.contains("//")
 }
 
 /// The three options once each, in any order, with or without a `--` at

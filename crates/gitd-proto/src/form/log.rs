@@ -1,5 +1,5 @@
 //! `git log -n <N> --format=<template> [-z]`: the first N commits from
-//! HEAD, a single commit from an explicit ref, or a two-dot range.
+//! HEAD, a single commit from an explicit ref or ID, or a two-dot range.
 
 /// How the commits are put together.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,7 +38,7 @@ pub enum Part {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Log {
-    /// Explicit starting ref for a single commit followed by `--`.
+    /// Explicit starting ref or full ID for a single commit followed by `--`.
     pub reference: Option<String>,
     /// Explicit two-dot range followed by `--`.
     pub range: Option<[String; 2]>,
@@ -111,16 +111,7 @@ pub(super) fn parse(args: &[String], utf8_output: bool) -> Option<Log> {
             if let Some(pair) = super::revision::range(arg) {
                 range.replace(pair).is_none().then_some(())?;
             } else {
-                // Preserve the single-commit form with a trailing plain branch.
-                let short = arg.strip_prefix("refs/heads/").unwrap_or(arg);
-                if !short.starts_with(|c: char| c.is_ascii_alphabetic())
-                    || !short
-                        .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || b"-_/".contains(&b))
-                    || short.ends_with('/')
-                    || short.contains("//")
-                    || args.next().is_some()
-                {
+                if !super::revision::single(arg) || args.next().is_some() {
                     return None;
                 }
                 reference = Some(arg.to_owned());

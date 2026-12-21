@@ -1,5 +1,5 @@
-//! The single-commit form takes HEAD or a plain local branch. Check the
-//! other spellings Git tries before accepting a short branch name.
+//! Single-commit queries take HEAD, a plain local branch or a full ID.
+//! Check the other spellings Git tries before accepting a name.
 use std::io::ErrorKind;
 
 use gix::{ObjectId, Repository};
@@ -8,12 +8,13 @@ pub(super) fn resolve(repo: &Repository, name: Option<&str>) -> Option<ObjectId>
     let Some(name) = name.filter(|name| *name != "HEAD") else {
         return super::head(repo);
     };
+    if super::revision::oid(name) {
+        // Git warns even when it prefers the object to a ref of the same name.
+        super::revision::unambiguous(repo, name, "")?;
+        return ObjectId::from_hex(name.as_bytes()).ok();
+    }
     let branch = name.strip_prefix("refs/heads/").unwrap_or(name);
     let full = format!("refs/heads/{branch}");
-    // A hex argument can also be a full or abbreviated object id.
-    if name.len() >= 4 && name.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return None;
-    }
     let common = repo.common_dir();
     for other in [
         name.to_owned(),
