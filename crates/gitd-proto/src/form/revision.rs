@@ -1,5 +1,11 @@
 //! The plain revision names used by single-commit and reachability queries.
 
+// Git은 같은 이름의 브랜치보다 작업 트리 전용 ref를 먼저 찾는다.
+// refs/heads/를 명시한 이름은 이 표기와 구분한다.
+fn worktree_qualified(name: &str) -> bool {
+    name.starts_with("main-worktree/") || name.starts_with("worktrees/")
+}
+
 /// A single diff base or log starting point. Bare hex names can compete
 /// with abbreviated object IDs. Only take a full lower-case ID.
 pub(super) fn single(name: &str) -> bool {
@@ -7,7 +13,8 @@ pub(super) fn single(name: &str) -> bool {
         return name.len() == 40 && !name.bytes().any(|b| b.is_ascii_uppercase());
     }
     let branch = name.strip_prefix("refs/heads/").unwrap_or(name);
-    branch.starts_with(|c: char| c.is_ascii_alphabetic())
+    !worktree_qualified(name)
+        && branch.starts_with(|c: char| c.is_ascii_alphabetic())
         && branch
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"-_/".contains(&b))
@@ -39,10 +46,7 @@ pub(super) fn pair(left: &str, right: &str) -> Option<[String; 2]> {
             if (4..=40).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_hexdigit()) {
                 return name.len() == 40 && !name.bytes().any(|b| b.is_ascii_uppercase());
             }
-            // Git resolves these prefixes in a worktree's ref store before
-            // considering a branch with the same spelling.
-            !name.starts_with("main-worktree/")
-                && !name.starts_with("worktrees/")
+            !worktree_qualified(name)
                 && !name.contains("..")
                 && name.split('/').all(|part| {
                     part.starts_with(|ch: char| ch.is_ascii_alphanumeric() || ch == '_')
@@ -65,6 +69,9 @@ mod tests {
             "HEAD",
             "main",
             "refs/heads/deadbeef",
+            "refs/heads/main-worktree/HEAD",
+            "refs/heads/worktrees/linked/HEAD",
+            "worktrees-old/topic",
             &"1".repeat(40),
             &"a".repeat(40),
         ] {
@@ -75,6 +82,9 @@ mod tests {
             "1topic",
             "refs/heads/1topic",
             "topic//x",
+            "main-worktree/HEAD",
+            "main-worktree/ORIG_HEAD",
+            "worktrees/linked/HEAD",
             &"A".repeat(40),
             &"1".repeat(39),
             &"a".repeat(41),
