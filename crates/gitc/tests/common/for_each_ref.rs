@@ -561,6 +561,9 @@ fn object_format_uses_common_packed_checks_but_not_tracking_config() {
     compare_stdio(&broken, &[(&args, Some(Fallback))]);
 }
 
+#[path = "ref_casing.rs"]
+mod ref_casing;
+
 #[path = "ref_names.rs"]
 mod ref_names;
 
