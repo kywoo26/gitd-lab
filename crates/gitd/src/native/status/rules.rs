@@ -125,6 +125,7 @@ pub(super) fn attribute_files_quiet(
                 None => continue,
                 Some(entry) if entry.mode == Mode::SYMLINK => return None,
                 Some(entry) => {
+                    super::super::objects::Objects::new(repo)?;
                     super::super::pack_index::check(repo)?;
                     let size = repo.find_header(entry.id).ok()?.size();
                     (size < MAX_FILE).then_some(())?;

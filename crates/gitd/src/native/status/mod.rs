@@ -28,6 +28,8 @@ use std::path::Path;
 use gitd_proto::form::{Format, IgnoreSubmodules, Status, Untracked};
 use gitd_proto::request::Request;
 
+use super::objects::Objects;
+
 pub(super) fn answer(
     status: &Status,
     repo: &gix::Repository,
@@ -42,11 +44,12 @@ pub(super) fn answer(
         quote_high: config.boolean("core.quotePath").unwrap_or(true),
         prefix: &prefix,
     };
-    let (head, changes) = listed(status, repo, refreshes(request)?)?;
+    let objects = Objects::new(repo)?;
+    let (head, changes) = listed(status, objects, refreshes(request)?)?;
     let mut out = Vec::new();
     if status.branch {
         let branch =
-            gix::trace::coarse!("gitd.branch").into_scope(|| branch::branch(repo, head))?;
+            gix::trace::coarse!("gitd.branch").into_scope(|| branch::branch(objects, head))?;
         v2::header(head, &branch, layout, &mut out);
     }
     let _span = gix::trace::coarse!("gitd.output");
@@ -60,9 +63,10 @@ pub(super) fn answer(
 /// HEAD and what `status` lists as changed in `repo`.
 fn listed(
     status: &Status,
-    repo: &gix::Repository,
+    objects: Objects<'_>,
     refresh: bool,
 ) -> Option<(gix::ObjectId, collect::Changes)> {
+    let repo = objects.repo();
     let config = repo.config_snapshot();
     let untracked = gix::trace::coarse!("gitd.status_checks")
         .into_scope(|| supported(status, repo, &config))?;
@@ -71,7 +75,7 @@ fn listed(
     let (head, head_tree) = gix::trace::coarse!("gitd.head").into_scope(|| {
         super::commit_graph::load(repo).ok()?;
         let head = super::head(repo)?;
-        Some((head, repo.find_commit(head).ok()?.tree_id().ok()?.detach()))
+        Some((head, objects.commit(head)?.tree_id().ok()?.detach()))
     })?;
     let copies = ["status.renames", "diff.renames"]
         .into_iter()
@@ -91,7 +95,7 @@ fn listed(
 /// What the `status` git runs inside the submodule `repo` lists, under
 /// the conditions of that form asked at the top of its work tree.
 fn inside(status: &Status, repo: &gix::Repository, refresh: bool) -> Option<collect::Changes> {
-    Some(listed(status, repo, refresh)?.1)
+    Some(listed(status, Objects::new(repo)?, refresh)?.1)
 }
 
 /// The index against the work tree for `git diff`, asked by `request`.

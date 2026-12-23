@@ -7,14 +7,17 @@ use gix::ObjectId;
 use gix::object::Kind;
 use gix::objs::{TreeRefIter, tree::name_order};
 
+use super::objects::Objects;
+
 pub(super) fn answer(repo: &gix::Repository, cwd: &Path) -> Option<Vec<u8>> {
     // Git can emit earlier names before exceeding a configured tree depth.
     if repo.workdir()? != cwd || repo.config_snapshot().string("core.maxTreeDepth").is_some() {
         return None;
     }
     super::commit_graph::load(repo).ok()?;
-    let head = super::tree_path::revision(repo, &Rev::Head)?;
-    let tree = super::tree_path::tree_of(repo, head)?;
+    let objects = Objects::new(repo)?;
+    let head = objects.commit(super::tree_path::revision(objects, &Rev::Head)?)?;
+    let tree = head.tree_id().ok()?.detach();
     let mut out = Vec::new();
     names(repo, tree, &mut Vec::new(), &mut out, 0)?;
     Some(out)

@@ -17,21 +17,21 @@ mod names;
 mod objects;
 mod upstream;
 
+use super::objects::Objects;
+
 pub(super) use upstream::check_remotes;
 
 type Refs<'repo> = BTreeMap<String, gix::Reference<'repo>>;
 
 pub(super) fn answer(form: &ForEachRef, repo: &Repository) -> Option<Vec<u8>> {
     check_repository(form, repo)?;
+    let odb = Objects::new(repo)?;
     let platform = repo.references().ok()?;
     let mut refs = Refs::new();
     for reference in platform.all().ok()? {
         let reference = reference.ok()?;
         let name = reference.name().as_bstr().to_str().ok()?;
-        if name.starts_with("refs/replace/")
-            || !valid_name(name)
-            || refs.insert(name.to_owned(), reference).is_some()
-        {
+        if !valid_name(name) || refs.insert(name.to_owned(), reference).is_some() {
             return None;
         }
     }
@@ -61,7 +61,7 @@ pub(super) fn answer(form: &ForEachRef, repo: &Repository) -> Option<Vec<u8>> {
         ""
     };
     let strict = shortens && warn_ambiguous_refs(repo)?;
-    let history = super::history::History::new(repo);
+    let history = super::history::History::new(odb);
     let mut out = Vec::new();
     for (&name, &(id, peeled_hint)) in &direct {
         if !form.patterns.is_empty() && !form.patterns.iter().any(|p| matches(p, name)) {
@@ -136,9 +136,7 @@ fn check_repository(form: &ForEachRef, repo: &Repository) -> Option<()> {
     let dir = repo.common_dir();
     if cfg!(target_os = "macos") && form.patterns.iter().any(|pattern| !pattern.is_ascii())
         || repo.is_shallow().ok()?
-        || ["info/grafts", "objects/info/http-alternates"]
-            .iter()
-            .any(|p| dir.join(p).exists())
+        || dir.join("objects/info/http-alternates").exists()
     {
         return None;
     }

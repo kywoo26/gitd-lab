@@ -1,0 +1,247 @@
+//! Every example form against repositories whose objects git does not read as
+//! they were written, or complains of. A new form or state joins every other.
+
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::PathBuf;
+use std::{fs, str};
+
+use gitd_proto::form::{self, Form};
+use testkit::Fixture;
+
+use super::common::{Expect, Harness};
+use super::git;
+
+/// What a state leaves to git. Each kind includes the ones before it.
+#[derive(Clone, Copy, PartialEq, PartialOrd)]
+enum Left {
+    Nothing,
+    /// The forms a shallow file concerns.
+    History,
+    /// And the others that read HEAD's commit.
+    Head,
+    /// And the comparison of files that changed in the work tree.
+    Files,
+}
+use Left::{Files, Head, History, Nothing};
+
+fn route(form: &Form, left: Left) -> Expect {
+    let since = match form {
+        Form::RevParseHead
+        | Form::RevParse(_)
+        | Form::SymbolicRef
+        | Form::ConfigGet(_)
+        | Form::LsFilesStage(_)
+        | Form::LsFilesOthers
+        | Form::SubmoduleStatus => return Expect::Native,
+        Form::DiffNameStatus => Files,
+        Form::CatFile(_) | Form::LsTree => Head,
+        Form::Status(status) if !status.branch => Head,
+        Form::Status(_)
+        | Form::Show(_)
+        | Form::Log(_)
+        | Form::MergeBase(_)
+        | Form::RevList(_)
+        | Form::ForEachRef(_)
+        | Form::DiffNames(_) => History,
+    };
+    if left >= since {
+        Expect::Fallback
+    } else {
+        Expect::Native
+    }
+}
+
+/// The same for a state of the submodule `module`, seen from above it.
+fn route_above(form: &Form, left: Left) -> Expect {
+    match form {
+        Form::Status(_) | Form::SubmoduleStatus | Form::DiffNameStatus if left >= Head => {
+            Expect::Fallback
+        }
+        _ => Expect::Native,
+    }
+}
+
+/// The repository a state is put in.
+struct Lab {
+    h: Harness,
+    /// Its work tree, below the caller's.
+    at: &'static str,
+    dir: PathBuf,
+}
+
+impl Lab {
+    fn git(&self, args: &[&str]) -> String {
+        git(&self.h, &[&["-C", self.at], args].concat())
+    }
+
+    fn id(&self, name: &str) -> String {
+        self.git(&["rev-parse", name])
+    }
+
+    fn write(&self, name: &str, text: &str) -> PathBuf {
+        let path = self.dir.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, text).unwrap();
+        path
+    }
+
+    fn object(&self, kind: &str, text: &str) -> String {
+        let raw = self.write("raw", text);
+        let args = ["hash-object", "-t", kind, "-w", "--literally"];
+        self.git(&[&args[..], &[raw.to_str().unwrap()]].concat())
+    }
+
+    /// `main` at a commit of HEAD's tree with these `parent` lines.
+    fn commit(&self, parents: &str) {
+        let (tree, who) = (self.id("HEAD^{tree}"), "A <a@example.com> 1700000000 +0000");
+        let raw = format!("tree {tree}\n{parents}author {who}\ncommitter {who}\n\nodd\n");
+        self.write("refs/heads/main", &(self.object("commit", &raw) + "\n"));
+    }
+
+    /// Another object for git to read in place of `name`, as the ref with
+    /// its id in the directory `refs`.
+    fn replace(&self, name: &str, refs: &str) -> PathBuf {
+        let new = match name {
+            "HEAD" => self.git(&["commit-tree", EMPTY_TREE, "-m", "other"]),
+            "HEAD^{tree}" => EMPTY_TREE.to_owned(),
+            _ => self.object("blob", OTHER),
+        };
+        self.write(&format!("{refs}/{}", self.id(name)), &(new + "\n"))
+    }
+
+    #[cfg(unix)]
+    fn replace_by_link(&self, name: &str) {
+        let target = self.replace(name, "elsewhere");
+        let refs = self.dir.join("refs/replace");
+        fs::create_dir(&refs).unwrap();
+        std::os::unix::fs::symlink(&target, refs.join(target.file_name().unwrap())).unwrap();
+    }
+}
+
+const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+const OTHER: &str = "other content\n";
+
+type State = (&'static str, Left, fn(&Lab));
+
+const HEALTHY: &[State] = &[
+    ("clean", Nothing, |_| {}),
+    ("commit graph", Nothing, |lab| {
+        lab.git(&["commit-graph", "write", "--reachable"]);
+    }),
+    ("empty replace directory", Nothing, |lab| {
+        fs::create_dir(lab.dir.join("refs/replace")).unwrap();
+    }),
+    ("shallow", History, |lab| {
+        lab.write("shallow", &(lab.id("HEAD") + "\n"));
+    }),
+];
+
+const REPLACED: &[State] = &[
+    ("blob", Files, |lab| {
+        lab.replace("HEAD:tracked.txt", "refs/replace");
+        // git reads the same for the index, and drops the file from a diff.
+        fs::write(lab.h.cwd.join(lab.at).join("tracked.txt"), OTHER).unwrap();
+    }),
+    ("tree, packed", Head, |lab| {
+        let loose = lab.replace("HEAD^{tree}", "refs/replace");
+        lab.git(&["pack-refs", "--all", "--prune"]);
+        assert!(!loose.exists());
+    }),
+    ("commit, one directory down", Head, |lab| {
+        lab.replace("HEAD", "refs/replace/more");
+    }),
+    ("name that is no id", Head, |lab| {
+        lab.write("refs/replace/not-an-id", &(lab.id("HEAD") + "\n"));
+    }),
+    ("broken value", Head, |lab| {
+        fs::write(lab.replace("HEAD", "refs/replace"), "garbage\n").unwrap();
+    }),
+    ("grafts", Head, |lab| {
+        lab.write("info/grafts", &(lab.id("HEAD") + "\n"));
+    }),
+];
+
+#[cfg(unix)]
+const LINKED: &[State] = &[
+    ("symlink for a blob", Head, |lab| {
+        lab.replace_by_link("HEAD:tracked.txt");
+    }),
+    ("symlink for a tree", Head, |lab| {
+        lab.replace_by_link("HEAD^{tree}");
+    }),
+    ("symlink for a commit", Head, |lab| {
+        lab.replace_by_link("HEAD");
+    }),
+    ("symlinked directory", Head, |lab| {
+        lab.replace("HEAD", "elsewhere");
+        std::os::unix::fs::symlink("../elsewhere", lab.dir.join("refs/replace")).unwrap();
+    }),
+];
+
+const HEADERS: &[State] = &[
+    ("own tree as a parent", Head, |lab| {
+        lab.commit(&format!("parent {}\n", lab.id("HEAD^{tree}")));
+    }),
+    ("short parent", Head, |lab| lab.commit("parent 1234\n")),
+    ("no parents", Nothing, |lab| lab.commit("")),
+];
+
+/// Both in the caller's repository and in a submodule of it. Names every
+/// call that went wrong.
+fn check(states: &[State]) {
+    let mut wrong = Vec::new();
+    for &(name, left, set) in states {
+        for (fixture, at, dir) in [
+            (Fixture::AheadBehind, ".", ".git"),
+            (Fixture::SubmoduleClean, "module", ".git/modules/module"),
+        ] {
+            let mut h = Harness::new(fixture);
+            h.name = format!("{name} in {at}");
+            let dir = h.cwd.join(dir);
+            let lab = Lab { h, at, dir };
+            set(&lab);
+            for (form, argv) in form::examples() {
+                let expected = if at == "." { route } else { route_above }(&form, left);
+                let assert = AssertUnwindSafe(|| lab.h.assert(argv, expected));
+                if catch_unwind(assert).is_err() {
+                    wrong.push(format!("{}: {argv:?}", lab.h.name));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn healthy_and_shallow_repositories_stay_native() {
+    check(HEALTHY);
+}
+
+#[test]
+fn replace_refs_and_grafts_are_left_to_git() {
+    check(REPLACED);
+}
+
+#[cfg(unix)]
+#[test]
+fn symlinked_replace_refs_are_left_to_git() {
+    check(LINKED);
+}
+
+#[test]
+fn commit_headers_git_refuses_are_left_to_git() {
+    check(HEADERS);
+}
+
+/// git reads the common directory only, while gix also replaces objects by
+/// what the worktree's own directory holds.
+#[test]
+fn replace_refs_of_a_linked_worktree_alone_are_left_to_git() {
+    let h = Harness::new(Fixture::LinkedWorktree);
+    let dir = h.cwd.join("../repo/.git/worktrees/linked");
+    let lab = Lab { h, at: ".", dir };
+    lab.replace("HEAD", "refs/replace");
+    for (form, argv) in form::examples() {
+        lab.h.assert(argv, route(&form, Head));
+    }
+}

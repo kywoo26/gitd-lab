@@ -4,38 +4,30 @@
 use gitd_proto::form::CatFile;
 use gix::object::Kind;
 
-use super::tree_path;
+use super::{objects::Objects, tree_path};
 
 pub(super) fn answer(query: &CatFile, repo: &gix::Repository) -> Option<Vec<u8>> {
+    let objects = Objects::new(repo)?;
     match query {
         CatFile::Size(path) => {
-            let id = tree_path::blob(repo, path)?;
+            let id = tree_path::blob(objects, path)?;
             let header = repo.find_header(id).ok()?;
             (header.kind() == Kind::Blob).then(|| format!("{}\n", header.size()).into_bytes())
         }
         CatFile::Exists(path) => {
-            let (_, id) = tree_path::lookup(repo, path)?;
+            let (_, id) = tree_path::lookup(objects, path)?;
             repo.find_header(id).ok()?;
             Some(Vec::new())
         }
         CatFile::Commit(rev) => {
-            let id = tree_path::revision(repo, rev)?;
-            if repo.common_dir().join("info/grafts").try_exists().ok()?
-                || repo.is_shallow().ok()?
+            let id = tree_path::revision(objects, rev)?;
+            if repo.is_shallow().ok()?
                 || super::commit_graph::load(repo).ok()?.is_some()
+                || repo.find_header(id).ok()?.size() > 16 << 20
             {
                 return None;
             }
-            let header = repo.find_header(id).ok()?;
-            if header.kind() != Kind::Commit || header.size() > 16 << 20 {
-                return None;
-            }
-            let commit = repo.find_object(id).ok()?.try_into_commit().ok()?;
-            // Git interns the tree and parents in the same object table.
-            let decoded = commit.decode().ok()?;
-            if decoded.parents().any(|parent| parent == decoded.tree()) {
-                return None;
-            }
+            let commit = objects.commit(id)?;
             let hash =
                 gix::objs::compute_hash(repo.object_hash(), Kind::Commit, &commit.data).ok()?;
             (hash == id).then(Vec::new)

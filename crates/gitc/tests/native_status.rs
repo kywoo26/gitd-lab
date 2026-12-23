@@ -44,7 +44,8 @@ const FIXTURES: &[(Fixture, Expect)] = &[
     (Fixture::LinkedWorktree, Native),
     // No upstream, so history is not walked.
     (Fixture::Shallow, Native),
-    (Fixture::Replaced, Native),
+    // git reads HEAD's commit and tree through the replace refs.
+    (Fixture::Replaced, Fallback),
     // git looks for renames when something is added and something deleted.
     (Fixture::Renamed, Fallback),
     (Fixture::Unborn, Fallback),

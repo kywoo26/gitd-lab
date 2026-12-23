@@ -51,6 +51,7 @@ pub(super) fn checked<'a>(
                 None => plain_target(repo, index, name, path, now.size)?,
             };
             if !checked_packs {
+                crate::native::objects::Objects::new(repo)?;
                 crate::native::pack_index::check(repo)?;
                 checked_packs = true;
             }

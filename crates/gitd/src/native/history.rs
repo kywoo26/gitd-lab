@@ -9,49 +9,49 @@ use std::collections::hash_map::Entry;
 use std::collections::{BinaryHeap, HashMap};
 use std::hash::Hash;
 
-use gix::{ObjectId, Repository, objs::Kind, odb::Header as _};
+use gix::{ObjectId, objs::Kind, odb::Header as _};
+
+use super::objects::Objects;
 
 pub(super) struct History<'repo> {
-    repo: &'repo Repository,
+    objects: Objects<'repo>,
     storage: OnceCell<Option<()>>,
 }
 
 impl<'repo> History<'repo> {
-    pub(super) fn new(repo: &'repo Repository) -> Self {
+    pub(super) fn new(objects: Objects<'repo>) -> Self {
         Self {
-            repo,
+            objects,
             storage: OnceCell::new(),
         }
     }
 
     pub(super) fn counts(&self, ours: ObjectId, theirs: ObjectId) -> Option<(usize, usize)> {
         (*self.storage.get_or_init(|| {
-            super::commit_graph::load(self.repo).ok()?;
-            super::pack_index::check(self.repo)
+            let repo = self.objects.repo();
+            super::commit_graph::load(repo).ok()?;
+            super::pack_index::check(repo)
         }))?;
-        let counts = between(self.repo, ours, theirs, Some(16_384))?;
+        let counts = between(self.objects, ours, theirs, Some(16_384))?;
         (counts.0 + counts.1 <= 4096).then_some(counts)
     }
 }
 
 /// Commits only `ours` reaches and commits only `theirs` reaches, or
-/// `None` if history is not what the objects say (shallow, grafts, replace
-/// refs) or the count is not plain (`ahead_behind`).
+/// `None` if history is not what the objects say (shallow) or the count is
+/// not plain (`ahead_behind`).
 pub(super) fn between(
-    repo: &gix::Repository,
+    objects: Objects<'_>,
     ours: gix::ObjectId,
     theirs: gix::ObjectId,
     budget: Option<usize>,
 ) -> Option<(usize, usize)> {
-    let replaced = repo.references().ok()?;
-    let replaced = replaced.prefixed("refs/replace/").ok()?.next().is_some();
-    let grafts = repo.common_dir().join("info").join("grafts");
-    if replaced || repo.is_shallow().ok()? || grafts.exists() {
+    let repo = objects.repo();
+    if repo.is_shallow().ok()? {
         return None;
     }
     ahead_behind(ours, theirs, budget, |id| {
-        let object = repo.try_find_object(*id).ok()??;
-        let commit = object.try_into_commit().ok()?;
+        let commit = objects.commit(*id)?;
         let parsed = super::log::parse(&commit.data)?;
         let tree = commit.tree_id().ok()?.detach();
         let kind =

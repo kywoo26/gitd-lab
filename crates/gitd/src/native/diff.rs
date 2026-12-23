@@ -16,6 +16,7 @@ use gitd_proto::{
 };
 use gix::bstr::BString;
 
+use super::objects::Objects;
 use super::status::{collect, staged};
 
 /// Between the index and the work tree a file is modified (`M`), deleted
@@ -70,23 +71,19 @@ pub(super) fn names(
     {
         return None;
     }
-    super::revision_walk::History::new(repo)?;
+    let objects = Objects::new(repo)?;
+    super::revision_walk::History::new(objects)?;
     let base = if form.base == "HEAD" {
         super::revision::direct_head(repo)?
     } else {
         super::local_ref::resolve(repo, Some(&form.base))?
     };
     let commit = if super::revision::oid(&form.base) {
-        super::revision_walk::checked_commit(repo, base)?
+        super::revision_walk::checked_commit(objects, base)?
     } else {
-        repo.find_commit(base).ok()?
+        objects.commit(base)?
     };
     let tree = commit.tree_id().ok()?.detach();
-    // Git's parse_commit_buffer registers the tree before parsing parents.
-    // It rejects that ID as a parent without opening the parent objects.
-    if super::log::parse(&commit.data)?.parents.contains(&tree) {
-        return None;
-    }
     let index = super::ls_files::index::read(repo)?;
     collect::plain(&index).then_some(())?;
     let staged = staged::staged(repo, &tree, &index, None)?;

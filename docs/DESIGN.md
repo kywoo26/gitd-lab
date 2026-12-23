@@ -59,6 +59,13 @@ native git 2.56.0 기준선([R5](research/R5-target-repos-baseline.md))에서 �
 
 미지원 조각 하나, 모호한 리비전, 재현할 수 없는 진단 중 하나라도 만나면 요청 전체를 fallback한다. 엔진은 결과를 메모리에 모으고 전송은 모든 검사가 성공한 뒤 시작한다. 뒤쪽 레코드에서 실패해도 첫 프레임은 [규약](PROTOCOL.md)의 fallback이다. 엔진을 확장하는 PR은 허용·미지원 조각을 고정된 순서로 조합해 route를 검사하고, native인 경우 git 2.44와 2.56의 stdout·stderr·종료 코드와 대조한다.
 
+객체를 읽는 명령은 `native/objects.rs`의 공용 판정을 거친다. Git은 객체를 읽을 때마다 `refs/replace/`를, 커밋을 해석할 때마다 `info/grafts`를 적용하고 경고도 내므로, 둘 중 하나라도 있으면 출력 전에 fallback한다. 새 명령이 지킬 규칙은 다음과 같다.
+
+- 객체를 읽기 전에 `Objects::new`를 부른다. index가 가리키는 blob을 읽거나 gix가 안에서 트리를 읽는 경우도 같다. 이 판정은 심볼릭 링크, ID가 아닌 이름, 하위 폴더에 있는 replace ref까지 본다. ref 이름이나 index만 읽는 명령은 부르지 않는다.
+- 커밋은 `Objects::commit`으로 읽는다. 헤더 검사(`objects::header`)가 그 안에 있어, 부모 줄의 형식이 틀리거나 어느 부모든 그 커밋의 트리와 ID가 같으면 fallback한다. Git은 트리의 종류를 이미 알고 있어 그 ID를 부모로 받아들이지 않는다. 이 검사에 부모 객체를 따로 열 필요는 없다.
+- shallow 파일은 이 판정에 넣지 않는다. 커밋의 부모를 따라가는 명령만 따로 확인하고, 나머지는 shallow 저장소에서도 직접 처리한다.
+- `crates/gitc/tests/common/object_states.rs`가 모든 대표 argv를 저장소 상태 표와 교차한다. 명령을 더하면 `route`에서 분류하고, 상태를 더하면 표에 한 줄을 더한다.
+
 ### 프로토콜
 
 Node, pwsh, zsh가 의존성 없이 말할 수 있게 단순하게 둔다. 아래는 요약이고, 원본은 [`PROTOCOL.md`](PROTOCOL.md)다. 소켓 이름, 버전, 오류, 연결이 끊겼을 때의 규칙은 그 문서에 있다.
@@ -151,7 +158,6 @@ C1u는 같은 Node 재생 벤치에서 Windows 파이프 비용을 따로 측정
 ## 단일 커밋과 범위 순회 직접 처리
 
 - `diff [--cached] --name-only`와 `--name-status`의 단일 기준, `log -1 --format=<템플릿> <기준> --`의 기준은 HEAD·로컬 브랜치·40자리 소문자 16진수 커밋 ID다. ID와 이름이 같은 ref가 있거나 커밋을 확인할 수 없으면 출력 전에 fallback한다. `diff`에서 마지막 `--`를 생략하면 같은 이름의 작업 트리 경로가 있어도 fallback한다.
-- `diff`는 세 기준 모두에서 커밋 헤더를 검사한다. 부모 ID 형식이 잘못됐거나 어느 부모든 그 커밋의 트리와 ID가 같으면 출력 전에 fallback한다. Git은 트리의 종류를 이미 알고 있어 그 ID를 부모로 받아들이지 않는다. 이 검사에 부모 객체를 따로 열 필요는 없다.
 - `rev-list --parents A..B [--]`는 기본 날짜순으로 커밋 ID와 원래 부모 ID를 출력한다. 범위 밖의 부모도 출력한다. `--parents`는 범위 앞뒤에 둘 수 있다. `--`를 생략하면 같은 이름의 작업 트리 경로가 있는 요청은 fallback한다.
 - `log [--reverse] [<개수 제한>] --format=<템플릿> [-z] A..B --`는 기존 포맷 조각과 개수 표기, `--pretty=` 별칭을 조합한다. 옵션과 범위는 마지막 `--` 앞에서 순서를 바꿀 수 있다. 개수 제한은 역순으로 바꾸기 전에 적용한다. 기존의 개수 제한이 있는 HEAD 및 단건 ref 요청도 `--reverse`를 쓸 수 있다.
 - 두 점 범위의 양 끝은 #120에서 허용한 단순 ref 이름이나 전체 커밋 ID다. 생략한 끝점, 세 점 범위, 축약 ID, revision 연산자, 모호한 이름, 경로 필터, 순서·이력 필터와 `rev-list --parents`에 덧붙인 다른 옵션은 fallback한다. 저장소의 shallow 경계, graft, replace ref, 검증에 실패한 객체, 부모가 자식보다 최신인 커밋 시각도 범위 순회에서는 fallback한다. 범위 순회에서 읽은 commit-graph의 부모나 시각이 커밋 객체와 다르면 fallback한다.

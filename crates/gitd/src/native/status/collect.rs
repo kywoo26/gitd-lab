@@ -144,6 +144,7 @@ pub(in crate::native) fn unstaged_index(
             .iter()
             .any(|(_, mode, _, state)| *state == Worktree::Changed(*mode));
     if sizes_read || seen.blob_read {
+        super::super::objects::Objects::new(repo)?;
         super::super::pack_index::check(repo)?;
     }
     let mut changed: Vec<(BString, u8)> = seen

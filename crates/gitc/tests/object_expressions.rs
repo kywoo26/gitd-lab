@@ -6,6 +6,8 @@
 #![expect(clippy::unwrap_used, reason = "fixture setup must succeed")]
 
 mod common;
+#[path = "common/object_states.rs"]
+mod object_states;
 
 use Expect::{Fallback, Native};
 use common::{Expect, Harness};

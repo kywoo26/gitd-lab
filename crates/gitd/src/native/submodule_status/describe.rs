@@ -2,20 +2,14 @@ use std::collections::HashSet;
 
 use gix::{ObjectId, Repository};
 
-use super::metadata;
+use super::super::objects::{Objects, header};
 
 /// Exact single tag, or (without tags) first exact ref in Git's name order.
 /// For an abbreviated OID, prove that no ref is reachable from HEAD.
 pub(super) fn label(repo: &Repository, id: ObjectId) -> Option<String> {
-    if metadata(&repo.common_dir().join("info/grafts"))
-        .ok()?
-        .is_some()
-    {
-        return None;
-    }
+    let objects = Objects::new(repo)?;
     super::super::pack_index::check(repo)?;
-    let commit = repo.find_commit(id).ok()?;
-    commit.decode().ok()?;
+    let commit = objects.commit(id)?;
     let refs = repo.references().ok()?;
     let mut other_tips = HashSet::new();
     let (mut exact, mut tag) = (None::<String>, None);
@@ -78,8 +72,7 @@ pub(super) fn label(repo: &Repository, id: ObjectId) -> Option<String> {
                 .as_ref()
                 .is_none_or(|ids| ids.binary_search(&current).is_err())
             {
-                let commit = repo.find_commit(current).ok()?;
-                todo.extend(commit.decode().ok()?.parents());
+                todo.extend(header(&objects.commit(current)?.data)?.parents);
             }
         }
     }

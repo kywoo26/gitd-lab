@@ -30,10 +30,14 @@ use gix::ObjectId;
 use decorations::Decorations;
 use mailmap::Mailmap;
 
-use super::mailmap_files;
+use super::{mailmap_files, objects::Objects};
 
 pub(super) fn answer(log: &Log, repo: &gix::Repository) -> Option<Vec<u8>> {
-    plain_history(repo, log.range.is_none())?;
+    // A range checks the shallow file with the rest of its history.
+    if set(repo, "log.showSignature") || log.range.is_none() && repo.is_shallow().ok()? {
+        return None;
+    }
+    let objects = Objects::new(repo)?;
     let graph = super::commit_graph::load(repo).ok()?;
     let packs = OnceCell::new();
     let check_packs = || *packs.get_or_init(|| super::pack_index::check(repo));
@@ -69,9 +73,9 @@ pub(super) fn answer(log: &Log, repo: &gix::Repository) -> Option<Vec<u8>> {
         } else {
             check_packs()?;
             let mut object = if by_id {
-                super::revision_walk::checked_commit(repo, *id)?
+                super::revision_walk::checked_commit(objects, *id)?
             } else {
-                repo.find_commit(*id).ok()?
+                objects.commit(*id)?
             };
             let commit = walk::parse(&object.data)?;
             if wants_text {
@@ -85,7 +89,7 @@ pub(super) fn answer(log: &Log, repo: &gix::Repository) -> Option<Vec<u8>> {
         Some(commit)
     };
     let mut ids = if let Some(range) = &log.range {
-        let history = super::revision_walk::History::new(repo)?;
+        let history = super::revision_walk::History::new(objects)?;
         let mut ids = Vec::new();
         for (id, commit) in history.ordered_range(range, max_count)? {
             if wants_parents {
@@ -109,7 +113,7 @@ pub(super) fn answer(log: &Log, repo: &gix::Repository) -> Option<Vec<u8>> {
         }
         let object = if wants_text && !raw.contains_key(id) {
             check_packs()?;
-            Some(repo.find_commit(*id).ok()?)
+            Some(objects.commit(*id)?)
         } else {
             None
         };
@@ -130,24 +134,6 @@ pub(super) fn answer(log: &Log, repo: &gix::Repository) -> Option<Vec<u8>> {
         }
     }
     Some(out)
-}
-
-fn plain_history(repo: &gix::Repository, single_ref: bool) -> Option<()> {
-    // History::new checks the loose directory for range requests.
-    if single_ref && !super::revision_walk::no_loose_replace_refs(repo)? {
-        return None;
-    }
-    let replace_refs = repo.references().ok()?;
-    let replaced = replace_refs
-        .prefixed("refs/replace/")
-        .ok()?
-        .next()
-        .is_some();
-    let grafts = repo.common_dir().join("info").join("grafts");
-    if replaced || repo.is_shallow().ok()? || grafts.exists() || set(repo, "log.showSignature") {
-        return None;
-    }
-    Some(())
 }
 
 /// Whether `key` has a value in any configuration file, with `=` or
