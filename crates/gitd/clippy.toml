@@ -12,9 +12,9 @@ disallowed-methods = [
     # repository to read from. Of a type that does nothing but read, such as a
     # graph, only what creates it is here. So is what follows an object to
     # another one that may be a commit, since that has not passed
-    # `objects::header`. Not here: the attribute and ignore stacks and what
-    # walks a work tree with them (`attributes_only`, `dirwalk`), which read
-    # only a file that is in the index and not in the work tree.
+    # `objects::header`. Not here: what a repository has to look up attributes
+    # and ignore rules or to walk its work tree (`attributes_only`, `dirwalk`),
+    # which reads only a file that is in the index and not in the work tree.
     { path = "gix::Repository::find_object", reason = "Read objects through native/objects.rs" },
     { path = "gix::Repository::try_find_object", reason = "Read objects through native/objects.rs" },
     { path = "gix::Repository::find_header", reason = "Read objects through native/objects.rs" },
@@ -50,6 +50,7 @@ disallowed-methods = [
     { path = "gix::Id::header", reason = "Read objects through native/objects.rs" },
     { path = "gix::Id::try_header", reason = "Read objects through native/objects.rs" },
     { path = "gix::Id::ancestors", reason = "Read objects through native/objects.rs" },
+    { path = "gix::prelude::ObjectIdExt::ancestors", reason = "Read objects through native/objects.rs" },
     { path = "gix::Object::peel_to_kind", reason = "Read objects through native/objects.rs" },
     { path = "gix::Object::peel_to_commit", reason = "Read objects through native/objects.rs" },
     { path = "gix::Object::peel_to_tree", reason = "Read objects through native/objects.rs" },
@@ -71,6 +72,7 @@ disallowed-methods = [
     { path = "gix::refs::file::ReferenceExt::peel_to_id", reason = "Read objects through native/objects.rs" },
     { path = "gix::refs::file::ReferenceExt::peel_to_id_packed", reason = "Read objects through native/objects.rs" },
     { path = "gix::refs::file::ReferenceExt::peel_to_id_packed_with_buffer", reason = "Read objects through native/objects.rs" },
+    { path = "gix::refs::file::Transaction::packed_refs", reason = "Read objects through native/objects.rs" },
     { path = "gix::Head::into_peeled_id", reason = "Read objects through native/objects.rs" },
     { path = "gix::Head::into_peeled_object", reason = "Read objects through native/objects.rs" },
     { path = "gix::Head::try_into_peeled_id", reason = "Read objects through native/objects.rs" },
@@ -90,6 +92,7 @@ disallowed-methods = [
     { path = "gix::objs::FindHeader::try_header", reason = "Read objects through native/objects.rs" },
     { path = "gix::objs::TreeRefIter::lookup_entry", reason = "Read objects through native/objects.rs" },
     { path = "gix::objs::TreeRefIter::lookup_entry_by_path", reason = "Read objects through native/objects.rs" },
+    { path = "gix::prelude::TreeIterExt::traverse", reason = "Read objects through native/objects.rs" },
     { path = "gix::objs::tree::Editor::new", reason = "Read objects through native/objects.rs" },
     { path = "gix::odb::at", reason = "Read objects through native/objects.rs" },
     { path = "gix::odb::at_opts", reason = "Read objects through native/objects.rs" },
@@ -109,11 +112,17 @@ disallowed-methods = [
     { path = "gix::index::extension::Tree::verify", reason = "Read objects through native/objects.rs" },
     { path = "gix::diff::tree", reason = "Read objects through native/objects.rs" },
     { path = "gix::diff::tree_with_rewrites", reason = "Read objects through native/objects.rs" },
+    { path = "gix::diff::index", reason = "Read objects through native/objects.rs" },
     { path = "gix::diff::blob::Platform::set_resource", reason = "Read objects through native/objects.rs" },
+    { path = "gix::diff::blob::Platform::set_resource_by_change", reason = "Read objects through native/objects.rs" },
     { path = "gix::diff::blob::Pipeline::convert_to_diffable", reason = "Read objects through native/objects.rs" },
     { path = "gix::diff::rewrites::Tracker::emit", reason = "Read objects through native/objects.rs" },
     { path = "gix::status::plumbing::index_as_worktree", reason = "Read objects through native/objects.rs" },
     { path = "gix::status::plumbing::index_as_worktree_with_renames", reason = "Read objects through native/objects.rs" },
+    { path = "gix::status::index_worktree::BuiltinSubmoduleStatus::new", reason = "Read objects through native/objects.rs" },
+    { path = "gix::worktree::Stack::at_entry", reason = "Read objects through native/objects.rs" },
+    { path = "gix::worktree::Stack::at_path", reason = "Read objects through native/objects.rs" },
+    { path = "gix::dir::walk", reason = "Read objects through native/objects.rs" },
     { path = "gix::filter::Pipeline::new", reason = "Read objects through native/objects.rs" },
 ]
 

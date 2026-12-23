@@ -14,7 +14,6 @@ use crate::native::objects::Objects;
 /// HEAD against the index, or `None` where git would look for renames.
 /// A submodule is compared by its commit alone, whatever is configured
 /// (`wt-status.c`, `wt_status_collect_changes_index`).
-#[expect(clippy::disallowed_methods, reason = "`objects` was judged")]
 pub(in crate::native) fn staged(
     objects: Objects<'_>,
     head_tree: &gix::hash::oid,
@@ -26,6 +25,7 @@ pub(in crate::native) fn staged(
     let mut tracked = BTreeMap::new();
     let (mut added, mut deleted, mut refused) = (false, false, false);
     let side = |mode: Mode, id: &gix::hash::oid| Some((mode, id.to_owned()));
+    #[expect(clippy::disallowed_methods, reason = "`objects` was judged")]
     repo.tree_index_status(
         head_tree,
         index,

@@ -154,11 +154,11 @@ impl gix::odb::pack::cache::Object for Counter {
 }
 
 /// Whether `argv` is answered, and then as git does, and the commits read.
-#[expect(clippy::disallowed_fields, reason = "sets a cache that only counts")]
 fn reads(repo: &Repo, argv: &[&str]) -> (bool, usize) {
     let mut opened = gix::open(repo.path()).unwrap();
     let count = Arc::<AtomicUsize>::default();
     let counter = Arc::clone(&count);
+    #[expect(clippy::disallowed_fields, reason = "sets a cache that only counts")]
     opened
         .objects
         .set_object_cache(move || Box::new(Counter(counter.clone())));

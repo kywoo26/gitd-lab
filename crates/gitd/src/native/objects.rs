@@ -139,7 +139,6 @@ pub(super) struct Judged<'repo> {
 }
 
 impl<'repo> Judged<'repo> {
-    #[expect(clippy::disallowed_fields, reason = "sets the cache that judges")]
     pub(super) fn when_read(repo: &Repository) -> Self {
         let mut repo = repo.clone();
         let verdict = Arc::<OnceLock<bool>>::default();
@@ -149,6 +148,7 @@ impl<'repo> Judged<'repo> {
         };
         // Clones of the repository and the threads gix compares files in
         // get such a cache as well.
+        #[expect(clippy::disallowed_fields, reason = "sets the cache that judges")]
         repo.objects
             .set_object_cache(move || Box::new(judge.clone()));
         Self {
