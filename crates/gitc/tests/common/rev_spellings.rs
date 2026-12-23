@@ -30,8 +30,13 @@ fn every_command_takes_the_same_spellings_loose_and_packed() {
     let id = git(&h, &["rev-parse", "HEAD"]);
     let short = git(&h, &["rev-parse", "--short=10", "HEAD"]);
     let main = "refs/remotes/origin/main";
+    // Longer than an ID, so git does not take it for an abbreviated one.
+    let long_hex = "a".repeat(41);
+    let full_hex = format!("refs/heads/{long_hex}");
     for args in [
         &["branch", "feat.x"][..],
+        &["branch", "team/-topic"],
+        &["branch", &long_hex],
         &["tag", "light"],
         &["tag", "-a", "annotated", "-m", "tag"],
         &["update-ref", main, "HEAD^"],
@@ -58,6 +63,9 @@ fn every_command_takes_the_same_spellings_loose_and_packed() {
             // The branch refs/heads/heads/main would be the local one.
             ("heads/main", [Fallback, Fallback, Fallback, Native]),
             ("feat.x", [Fallback, Fallback, Fallback, Native]),
+            ("team/-topic", [Fallback, Fallback, Native, Fallback]),
+            (&long_hex, [Fallback, Fallback, Fallback, Native]),
+            (&full_hex, [Fallback, Fallback, Native, Native]),
             ("light", [Fallback, Fallback, Fallback, Native]),
             ("origin/main", [Fallback, Fallback, Fallback, Native]),
             ("annotated", [Fallback; 4]),
@@ -86,6 +94,8 @@ fn a_symbolic_ref_behind_head() {
         h.assert(&["rev-parse", "HEAD"], direct);
         h.assert(&["diff", "--name-only", "HEAD", "--"], direct);
         h.assert(&["log", "-1", "--format=%H"], Native);
+        h.assert(&["log", "-1", "--format=%H", "HEAD", "--"], Native);
+        h.assert(&["status", "-z"], Native);
         h.assert(&["cat-file", "-e", "HEAD:tracked.txt"], Native);
         h.assert(&["rev-list", "--count", "HEAD..main"], Native);
     };
@@ -96,4 +106,19 @@ fn a_symbolic_ref_behind_head() {
         git(&h, &["symbolic-ref", "HEAD", target]);
         check(Fallback);
     }
+}
+
+/// Git takes any white space after the ID. A branch by name is only read as
+/// git writes it.
+#[test]
+fn a_branch_file_that_ends_in_crlf() {
+    let h = Harness::new(Fixture::Clean);
+    let id = git(&h, &["rev-parse", "HEAD"]);
+    std::fs::write(h.cwd.join(".git/refs/heads/main"), format!("{id}\r\n")).unwrap();
+    for (rev, single) in [("HEAD", Native), ("main", Fallback)] {
+        h.assert(&["log", "-1", "--format=%H", rev, "--"], single);
+        h.assert(&["diff", "--name-only", rev, "--"], single);
+        h.assert(&["rev-list", "--count", &format!("{rev}..{id}")], Native);
+    }
+    h.assert(&["rev-parse", "HEAD"], Native);
 }

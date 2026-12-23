@@ -85,6 +85,8 @@ pub(super) fn oid(hex: &str) -> bool {
 
 /// What a caller takes so far. Whatever else `rev` might name is left to git.
 /// These are the differences #234 found and kept, and #246 is to remove them.
+///
+/// An ID is its own answer, so no variant takes one that a ref has as a name.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Take {
     /// `rev-parse` and `diff`: as `Branch`, but HEAD must hold an ID or name a
@@ -94,9 +96,11 @@ pub(super) enum Take {
     /// loose file is as git writes it, and nothing else on disk may have the
     /// name, not even a directory. A directory does not matter to an ID.
     Branch,
-    /// The ends of a range: the one direct ref gix finds, whatever its kind.
-    /// Only the name as written is looked for on disk, so a symbolic link that
-    /// gix does not follow goes unnoticed (#253).
+    /// The ends of a range. HEAD is as for `Branch`. A name is that of the one
+    /// ref gix finds, of any kind, if it holds an ID. For a name and an ID,
+    /// only the path outside `refs/` is looked for on disk, where a directory
+    /// counts too, so a symbolic link that gix does not follow goes unnoticed
+    /// (#253).
     AnyRef,
 }
 

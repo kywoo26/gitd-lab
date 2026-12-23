@@ -228,10 +228,22 @@ fn full_commit_id_excludes_non_commits_and_ambiguous_names() {
     ] {
         check_single_commit(&h, &name, Expect::Fallback);
     }
-    git(&h, &["update-ref", &format!("refs/heads/{head}"), "HEAD^"]);
-    check_single_commit(&h, &head, Expect::Fallback);
-    git(&h, &["pack-refs", "--all", "--prune"]);
-    check_single_commit(&h, &head, Expect::Fallback);
+    let check = |expect| {
+        check_single_commit(&h, &head, expect);
+        h.assert(&["cat-file", "-e", &format!("{head}^{{commit}}")], expect);
+        h.assert(&["rev-list", "--count", &format!("{head}..main")], expect);
+        h.assert(&["merge-base", "--is-ancestor", "main", &head], expect);
+    };
+    check(Expect::Native);
+    for kind in ["heads", "tags"] {
+        let same_name = format!("refs/{kind}/{head}");
+        h.case.replace(same_name.clone());
+        git(&h, &["update-ref", &same_name, "HEAD^"]);
+        check(Expect::Fallback);
+        git(&h, &["pack-refs", "--all", "--prune"]);
+        check(Expect::Fallback);
+        git(&h, &["update-ref", "-d", &same_name]);
+    }
 }
 
 #[test]
