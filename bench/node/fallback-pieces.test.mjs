@@ -47,6 +47,13 @@ const unknown = [
   'blame --incremental -w HEAD -- a.txt', 'blame -f -t --line-porcelain -- a.txt', 'blame -f -t --incremental -- a.txt',
   'reflog exists refs/heads/topic', 'log -g --format=%H HEAD -- a.txt', 'worktree list --porcelain -v', 'stash list --no-patch', 'stash show --name-status', 'branch --list',
   'for-each-ref --merged main', 'describe --tags', 'log --stdin -n1 --format=%H', '--literal-pathspecs status --porcelain',
+  // More revisions, names or patterns than the form takes.
+  'log -g --format=%H main topic', 'log -g --format=%H main..topic', 'log -n2 --format=%H topic ^main --', 'log -n2 --format=%H main topic --',
+  'log --format=%H --all ^main', 'log --format=%H --branches main..topic', 'log --format=%H main topic -- a.txt', 'show -s --format=%H main topic',
+  'reflog show --format=%H main topic', 'stash list --format=%H topic', 'diff --name-status main topic HEAD', 'diff --name-status topic ^main',
+  'diff --name-status main..topic HEAD', 'diff-tree -r --name-status topic ^main', 'stash show stash@{0} --name-status main',
+  'merge-base main topic HEAD', 'merge-base main -- topic HEAD', 'symbolic-ref HEAD refs/heads/main', 'cat-file -s HEAD:a.txt HEAD:b.txt',
+  'config --get-regexp ^user\\. kim', 'config --get-all user.name kim', 'branch -l --format=%(refname) topic', 'tag -l --format=%(refname) v*',
 ];
 for (const call of unknown) test(`refuses: ${call}`, () => assert.throws(() => rewrite(words(call)), /unknown/));
 
@@ -58,6 +65,7 @@ const companions = {
   'stash show -u': ['stash show', 'diff A B (두 커밋)'],
   'diff A...B (공통 조상 기준)': ['diff A B (두 커밋)'],
   'diff --raw의 전체 객체 ID': ['diff --raw'],
+  'config --name-only': ['config --get-regexp'],
   'log --follow': ['log -- <경로>'],
   'log --raw의 전체 객체 ID': ['log 커밋별 파일 목록(--raw/--name-status)'],
   'log 이름 바꿈 탐지(-M/-C/--no-renames)': ['log 커밋별 파일 목록(--raw/--name-status)', '줄 수(--numstat)'],

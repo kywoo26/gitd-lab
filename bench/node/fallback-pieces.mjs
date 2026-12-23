@@ -39,31 +39,31 @@ const refs = text => text.split(' ').map(name => `ref %(${name})`);
 // Pieces that make sense as one change, in the order the ranking recommends.
 export const bundles = {
   '앞의 -c 설정': [lead],
-  '커밋 확인과 심볼릭 ref': ['rev-parse --verify [-q]', 'rev-parse --end-of-options', '<리비전>^{commit}', 'symbolic-ref (--short 없이)',
-    'symbolic-ref (-q 없이)', 'symbolic-ref refs/remotes/<원격>/HEAD', 'branch --show-current'],
   '저장소 위치': fields('rev-parse', '--git-dir --git-common-dir --show-superproject-working-tree --is-inside-work-tree --is-bare-repository --show-cdup --show-prefix --path-format=absolute'),
   '객체와 경로 표기': ['cat-file -s <객체 ID>', 'cat-file -e <리비전>^{tree}', 'ls-tree -l <리비전> -- <경로>', 'ls-tree <리비전> (한 단계)',
     'ls-files --others (끝의 -- 없이)', 'ls-files --others (-z 없이)', '경로의 :(literal)', 'show <리비전>:./<경로>', 'show <리비전>:<경로> --',
     'submodule status --'],
+  '커밋 확인과 심볼릭 ref': ['rev-parse --verify [-q]', 'rev-parse --end-of-options', '<리비전>^{commit}', 'symbolic-ref (--short 없이)',
+    'symbolic-ref (-q 없이)', 'symbolic-ref refs/remotes/<원격>/HEAD', 'branch --show-current'],
   '환경 변수 조건': fields('환경 변수', 'GIT_EXEC_PATH GIT_TEST_DISALLOW_ABBREVIATED_OPTIONS'),
+  'config 조회': fields('config', '-z --local --get-all --get-regexp --name-only -l --show-origin <키>'),
   '공통 조상과 개수': ['merge-base A B', 'merge-base --', 'rev-list --left-right --count A...B', 'rev-list --left-right A...B',
     'rev-list --count의 끝 --', 'rev-list --end-of-options', 'rev-list A..B (ID만)', 'rev-list A ^B', 'rev-list --max-parents=0 <커밋>'],
-  'config 조회': fields('config', '-z --local --get-all --get-regexp -l --show-origin <키>'),
-  'remote 목록': ['remote', 'remote -v', 'remote get-url', 'ls-remote --get-url'],
   'status 표기와 v1 브랜치 줄': ['status (-u 값 없이)', ...fields('status', '-s --null --find-renames --no-renames --no-ahead-behind --'),
     'status -b (v1)', 'status -- <경로>'],
+  'remote 목록': ['remote', 'remote -v', 'remote get-url', 'ls-remote --get-url'],
   'ref의 커밋 필드와 정렬': ['ref 포맷의 글자와 %xx', 'for-each-ref --sort', 'for-each-ref --contains',
     ...refs('parent authorname subject contents:subject committerdate:unix upstream refname:lstrip=2')],
-  '-C 디렉터리': ['-C <디렉터리>'],
+  'worktree list': ['worktree list --porcelain [-z]'],
   '두 커밋의 파일 목록': ['diff A B (두 커밋)', 'diff A...B (공통 조상 기준)', 'diff <빈 트리>', 'diff --raw', 'diff --raw의 전체 객체 ID',
     'diff 이름 목록과 무관한 옵션', 'diff --end-of-options', 'stash show', 'stash show -u', 'diff --diff-filter (리비전 비교)',
     'diff 이름 바꿈 탐지(-M/-C)', 'diff -- <경로>', 'diff-index', 'diff-tree'],
-  '줄 수': [lines, 'diff 인덱스와 작업 트리', 'diff --cached (HEAD 생략)', 'diff --summary'],
-  'worktree list': ['worktree list --porcelain [-z]'],
-  'upstream 이름': ['<브랜치>@{upstream}', ...fields('rev-parse', '--abbrev-ref --symbolic-full-name --revs-only')],
+  '줄 수': [lines, 'diff 인덱스와 작업 트리', 'diff --cached (HEAD 생략)', 'diff --summary', 'diff --ignore-submodules=dirty'],
+  '-C 디렉터리': ['-C <디렉터리>'],
   'reflog': ['reflog [show]', 'log -g (reflog 순회)', 'log 출력을 안 바꾸는 옵션', 'log %xNN(%x00 밖)', 'log --pretty=oneline',
     ...fields('log', '%gD %gs %T')],
   'stash list': ['stash list', 'log %gd'],
+  'upstream 이름': ['<브랜치>@{upstream}', ...fields('rev-parse', '--abbrev-ref --symbolic-full-name --revs-only')],
   'ref의 나머지 필드와 tag': ['branch -l --format', 'tag -l', 'show-ref', ...refs('push push:track worktreepath upstream:trackshort committerdate:iso8601'),
     ...refs('authordate:iso8601 creatordate:iso8601 creatordate:unix contents:body objecttype taggername taggeremail:trim')],
   '커밋 필드와 로그 표기': ['show <커밋>', 'log <커밋> 뒤의 옵션', 'log -1 <커밋> (끝의 -- 없이)', 'log <시작 커밋>', 'log -- (경로 없이)',
@@ -83,6 +83,7 @@ const together = {
   'log 이름 바꿈 탐지(-M/-C/--no-renames)': ['log 커밋별 파일 목록(--raw/--name-status)', lines],
   'log --raw의 전체 객체 ID': ['log 커밋별 파일 목록(--raw/--name-status)'],
   'diff --raw의 전체 객체 ID': ['diff --raw'],
+  'config --name-only': ['config --get-regexp'],
 };
 
 // The options of each command: [spelling, piece, replacement]. A null piece is
@@ -104,6 +105,7 @@ const tables = {
   submodule: [],
   show: [['--textconv', null]],
   config: [['--get', null], [/^(?:-z|--null)$/, 'config -z'], ['--local', 'config --local'], ['--show-origin', 'config --show-origin'],
+    ['--name-only', 'config --name-only'],
     ['--get-all', 'config --get-all', '--get'], [/^--get-regexp?$/, 'config --get-regexp', '--get'], [/^(?:-l|--list)$/, 'config -l', '--get']],
   status: [[/^(?:--porcelain(?:=v?[12])?|-z|-u(?:all|no|normal)|--untracked-files=(?:all|no|normal)|--ignore-submodules=(?:none|dirty))$/, null],
     [/^(?:-b|--branch)$/, null], ['--null', 'status --null', '-z'], [/^(?:-s|--short)$/, 'status -s', '--porcelain'], ['-u', 'status (-u 값 없이)', '-uall'],
@@ -122,11 +124,11 @@ const tables = {
     [/^--(?:grep=.*|regexp-ignore-case)$/, 'log --grep [-i]'], [/^(?:-p|--patch-with-raw)$/, patch],
     [/^--(?:cc|show-signature|no-notes|parents|grep-reflog=.*)$/, human]],
   diff: [[/^(?:--name-(?:only|status)|-z|--cached)$/, null], [/^--no-(?:ext-diff|textconv|color)$/, 'diff 이름 목록과 무관한 옵션'],
-    ['--submodule', 'diff 이름 목록과 무관한 옵션'], ['--raw', 'diff --raw'], [/^--(?:no-abbrev|abbrev=\d+)$/, 'diff --raw의 전체 객체 ID'],
-    ['--numstat', lines], ['--summary', 'diff --summary'], [/^--(?:shortstat|stat(?:=\d+)?)$/, human],
+    [/^--submodule(?:=short)?$/, 'diff 이름 목록과 무관한 옵션'], ['--raw', 'diff --raw'], [/^--(?:no-abbrev|abbrev=\d+)$/, 'diff --raw의 전체 객체 ID'],
+    ['--numstat', lines], ['--summary', 'diff --summary'], ['--ignore-submodules=dirty', 'diff --ignore-submodules=dirty'], [/^--(?:shortstat|stat(?:=\d+)?)$/, human],
     ['--end-of-options', 'diff --end-of-options'], [/^(?:-M|-C|--find-renames(?:=.*)?)$/, 'diff 이름 바꿈 탐지(-M/-C)'], ['--no-renames', null],
     [/^--diff-filter=/, 'diff --diff-filter (리비전 비교)'], ['--merge-base', 'diff A...B (공통 조상 기준)'],
-    [/^(?:--patch|--patch-with-raw|--full-index|--minimal|--unified=\d+|-U\d+|--color=always)$/, patch], ['--staged', patch, '--cached']],
+    [/^(?:--patch|--patch-with-raw|--full-index|--minimal|--unified=\d+|-U\d+|--color(?:=always)?)$/, patch], ['--staged', patch, '--cached']],
 };
 
 // Commands gitd has no form for: the piece, and the arguments it covers.
@@ -146,6 +148,10 @@ const whole = [
   ['show-ref', /^show-ref(?: --tags)? -d$/],
   [batch, /^cat-file --batch(?:-check=\S+)?$/],
 ];
+
+// How many revisions or names the code below is written for. It would leave a
+// further one out, or read the call as another form, without counting it.
+const most = { 'symbolic-ref': 1, 'merge-base': 2, 'cat-file': 1, config: 1, log: 1, diff: 2 };
 
 const diffOutput = /^--(?:name-only|name-status|raw|numstat|shortstat|stat.*|patch.*|summary)$/;
 
@@ -217,7 +223,8 @@ export function rewrite(argv, input, skip) {
     }
     if (command === 'branch' || command === 'tag') {
       const known = command === 'tag' ? ['-l'] : ['-l', '--all', '-v'];
-      if (!has('-l') || !formatted) throw new Error(`unknown form: ${command} ${args.join(' ')}`);
+      const pattern = args.some((arg, at) => !arg.startsWith('-') && !/^--(?:sort|contains)$/.test(args[at - 1]));
+      if (!has('-l') || !formatted || pattern) throw new Error(`unknown form: ${command} ${args.join(' ')}`);
       const inner = ['for-each-ref', ...args.filter(arg => !known.includes(arg)), command === 'tag' ? 'refs/tags' : 'refs/heads'];
       return alias(command === 'tag' ? 'tag -l' : 'branch -l --format', inner, rest => [command, '-l', ...rest.filter(arg => !/^refs\/(?:tags|heads)$/.test(arg))]);
     }
@@ -231,6 +238,12 @@ export function rewrite(argv, input, skip) {
     const table = tables[command];
     if (!table) throw new Error(`unknown form: ${command} ${args.join(' ')}`);
     const { options, revs, paths, end } = split(command, args, table);
+    const names = revs.map(({ text }) => text);
+    // Several starts next to a range, which log and diff would lose, and revisions on both sides of a `--`.
+    const several = command === 'diff' ? names.length > 1 : has('-g') || pieces.has('log 여러 ref에서 시작');
+    const lost = ['log', 'diff'].includes(command) ? names.some(name => name.startsWith('^') || (several && name.includes('..')))
+      : command === 'merge-base' && names.length > 0 && paths.length > 0;
+    if (lost || names.length > (most[command] ?? Infinity)) throw new Error(`unknown form: ${command} ${args.join(' ')}`);
     return [command, ...{ log: logCall, diff: diffCall }[command]?.(options, revs, paths, end) ?? plain(command, options, revs, paths, end)];
   }
 
