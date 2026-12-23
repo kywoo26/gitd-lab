@@ -89,7 +89,7 @@ impl Submodules {
             untracked,
             ignore_submodules: None,
         };
-        let repo = crate::native::open(&dir, &Form::Status(status.clone()), None).ok()?;
+        let (repo, packed) = crate::native::open(&dir, &Form::Status(status.clone()), None).ok()?;
         (repo.workdir() == Some(dir.as_path())).then_some(())?;
         let mut dirty = Dirty {
             new_commits: resolve(&repo, &Rev::Head)? != recorded,
@@ -99,7 +99,7 @@ impl Submodules {
         // the checkout satisfies the same repository conditions as its parent.
         crate::native::pack_index::check(&repo)?;
         if self.look.ignore_dirty {
-            return Some(dirty);
+            return packed.unchanged().then_some(dirty);
         }
         let changes = super::inside(&status, &repo, self.look.refresh?)?;
         dirty.untracked = !changes.untracked.is_empty();
@@ -110,7 +110,7 @@ impl Submodules {
             dirty.untracked |= inner[0] == b'S' && inner[3] == b'U';
             dirty.modified |= inner != *b"S..U";
         }
-        Some(dirty)
+        packed.unchanged().then_some(dirty)
     }
 }
 

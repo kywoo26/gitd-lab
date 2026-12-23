@@ -70,14 +70,19 @@ native git 2.56.0 기준선([R5](research/R5-target-repos-baseline.md))에서 �
 `resolve`는 gix로 ref를 찾지 않고 git의 files backend처럼 ref 파일을 직접 읽는다. gix는 ref로 가는 심볼릭 링크를 따라가지 않고 ID 바로 뒤에 붙은 글자를 넘어가는데, git은 그 링크를 ref로 읽고 그 글자는 깨진 ref로 보아 경고한다.
 
 - git이 이름을 찾는 여섯 자리(`REF_RULES`)를 모두 읽는다. 이름은 ref가 **정확히 하나**일 때, 전체 ID는 **하나도 없을 때** 받는다. 둘 이상이면 git이 경고하거나, 경고를 껐으면(`core.warnAmbiguousRefs=false`) 먼저 찾은 것을 고르므로 넘긴다. 같은 자리의 디렉터리는 ref가 아니다.
-- symbolic ref는 git과 같은 깊이까지 따라간다. 대상이 없거나 더 깊으면 넘긴다. 심볼릭 링크는 다른 ref 파일로 이어질 때 그 파일을 읽고, 대상이 `refs/`로 시작하거나 끊어졌으면 넘긴다.
-- 파일의 내용이 git이 읽는 형식이 아니면 넘긴다. loose 파일이 없을 때만 packed-refs를 본다.
-- `refs/` 밖에서 읽는 파일은 HEAD뿐이다. `.git`에 `ORIG_HEAD`나 `config`처럼 이름이 같은 다른 파일이 있으면 넘긴다.
-- `refs/bisect/`, `refs/worktree/`, `refs/rewritten/`과 HEAD는 그 작업 트리의 git 디렉터리에서, 나머지는 공용 디렉터리에서 읽는다.
+- symbolic ref는 git과 같은 깊이까지 따라간다. 대상이 없거나 더 깊으면 넘긴다. 심볼릭 링크는 다른 ref 파일로 이어질 때 그 파일을 읽고, 링크에 적힌 문자열이 `refs/`로 시작하거나 링크가 끊어졌으면 넘긴다.
+- 파일의 내용이 git이 읽는 형식이 아니면 넘긴다. loose 파일이 없거나 그 자리가 디렉터리일 때만 packed-refs를 본다. 디렉터리로 가는 링크이면 보지 않는다.
+- 요청을 처리하는 동안 packed-refs가 바뀌면 넘긴다(`native/packed_refs.rs`). gix는 mtime이 더 늦어졌을 때만 다시 읽어, 그렇지 않은 새 파일을 놓치고 옛 ID를 낸다. 그래서 검사한 내용이 gix가 읽어 둔 내용과 같은지 처음에 보고, 크기·mtime·inode·ctime(Windows에서는 크기와 mtime)이 그대로인지 끝에 본다. 이 검사는 저장소를 여는 모든 명령에 걸린다.
+- `refs/` 밖에서 읽는 파일은 HEAD뿐이다. `.git`에 `ORIG_HEAD`나 `config`처럼 이름이 같은 다른 파일이 있으면 넘긴다. symbolic ref가 중간에 `ORIG_HEAD` 같은 파일을 거쳐도 넘긴다. git은 따라가지만 직접 읽을 만큼 쓰이는 형태가 아니다.
+- `refs/bisect/`, `refs/worktree/`, `refs/rewritten/`으로 시작하는 이름은 그 작업 트리의 git 디렉터리에서 찾는다. 영문 대문자와 `-`, `_`만으로 된 이름(HEAD, `ORIG_HEAD`, `TOPIC`)도 `refs/`를 붙이지 않은 첫 자리는 거기서 찾는다. 나머지는 공용 디렉터리에서 찾는다.
 
 `resolve`가 준 ID가 커밋이라는 보장은 없다. 태그 객체, 트리, blob을 가리키는 ref와 없는 객체의 ID도 그대로 나온다. `rev-parse`는 git처럼 그 ID를 출력하고, 나머지 명령은 커밋을 읽지 못하면 넘긴다. 주석 태그를 커밋으로 벗기지 않는다.
 
 같은 이름의 파일이 작업 트리에 있을 때는 git의 답이 달라지는 호출만 넘긴다. `--`를 생략한 `diff`와 범위, 인자 전체가 파일 이름인 `show <rev>:<path>`다. `rev-parse`, `ls-tree`, `cat-file`, `merge-base`와 `--`를 붙인 호출은 파일이 있어도 답이 같다.
+
+Windows의 `show <rev>:<path>`는 조건이 다르다. 콜론 앞이 한 글자이면 드라이브 이름으로, 그보다 길면 파일의 스트림을 가리키는 이름으로 읽힐 수 있어서다. 한 글자 이름은 숫자라도 넘긴다. 더 긴 이름은 현재 디렉터리에 그 이름의 파일이나 폴더가 있으면, 스트림이 있는지 보지 않고 넘긴다. HEAD와 전체 ID는 파일을 보지 않고 받는다.
+
+`show`는 인자 말고도 기본 notes ref를 이름으로 찾는다. git은 `refs/notes/commits`도 여섯 자리에서 찾으므로, `refs/tags/refs/notes/commits`처럼 어느 자리에든 ref가 있으면 넘긴다.
 
 표기, 명령, ref의 상태를 더하면 `crates/gitc/tests/common/rev_spellings.rs`의 표에 한 줄을 더한다. 표기 한 줄은 모든 명령에 걸린다.
 

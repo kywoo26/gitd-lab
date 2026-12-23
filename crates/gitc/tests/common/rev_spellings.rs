@@ -57,12 +57,13 @@ const PLACES: [&str; 6] = [
 /// link leads.
 enum Ref {
     File(&'static str),
+    Directory,
     #[cfg(unix)]
     Link(&'static str),
 }
-use Ref::File;
 #[cfg(unix)]
 use Ref::Link;
+use Ref::{Directory, File};
 
 struct Lab {
     h: Harness,
@@ -110,6 +111,7 @@ impl Lab {
         drop(fs::remove_file(&path).or_else(|_| fs::remove_dir(&path)));
         match content {
             File(text) => fs::write(&path, text.replace("{}", &self.old)).unwrap(),
+            Directory => fs::create_dir(&path).unwrap(),
             #[cfg(unix)]
             Link(target) => std::os::unix::fs::symlink(target, &path).unwrap(),
         }
@@ -148,6 +150,10 @@ fn check_spellings(fixture: Fixture) {
         }
         for (rev, _) in lab.spellings() {
             lab.assert_all(rev, Native);
+        }
+        // HEAD without its name.
+        for command in [&["status", "-z"][..], &["log", "-1", "--format=%H"]] {
+            lab.h.assert(command, Native);
         }
     }
     lab.h.case.replace("what git alone resolves".into());
@@ -238,9 +244,14 @@ fn a_ref_is_read_as_git_reads_it() {
         (File("ref: refs/heads/deep4\n"), LEFT),
         (File("ref: refs/heads/none\n"), LEFT),
         (File("ref: refs/heads/old\nmore\n"), LEFT),
+        (File("ref: ORIG_HEAD\n"), LEFT),
         (File("{}Z\n"), LEFT),
         (File(" {}\n"), LEFT),
         (File(""), LEFT),
+        // The packed ref is what git takes then, but not behind a link.
+        (Directory, TAKEN),
+        #[cfg(unix)]
+        (Link("../tags"), [Fallback, Fallback, Native]),
         #[cfg(unix)]
         (Link("old"), TAKEN),
         #[cfg(unix)]
@@ -260,6 +271,7 @@ fn a_ref_is_read_as_git_reads_it() {
     }
     // Where a link to refs/heads/old would lead as a path.
     git(&lab.h, &["update-ref", "refs/heads/refs/heads/old", "main"]);
+    git(&lab.h, &["update-ref", "ORIG_HEAD", "main"]);
     // Under every state is a packed ref of another commit.
     git(&lab.h, &["update-ref", "refs/heads/topic", "main"]);
     git(&lab.h, &["pack-refs", "--all", "--no-prune"]);
@@ -287,6 +299,15 @@ fn a_ref_is_read_as_git_reads_it() {
     lab.h.case.replace("no space".into());
     lab.put("refs/heads/topic", &File("ref:refs/heads/old \n"));
     lab.assert_all("topic", Native);
+    #[cfg(unix)]
+    {
+        lab.h
+            .case
+            .replace("link to the tag `refs`, not to refs/".into());
+        git(&lab.h, &["tag", "refs", "old"]);
+        lab.put("refs/tags/linked", &Link("refs"));
+        lab.assert_all("linked", Native);
+    }
 }
 
 /// Only an ID to print needs no commit behind the name.
@@ -298,12 +319,68 @@ fn a_ref_to_another_object() {
         git(&lab.h, &["tag", name, object]);
     }
     let missing = "1".repeat(40);
-    fs::write(lab.h.cwd.join(".git/refs/tags/gone"), &missing).unwrap();
-    for rev in ["annotated", "tree", "blob", "gone", &missing] {
-        for command in COMMANDS {
-            let prints = command[0] == "rev-parse";
-            lab.assert(command, rev, if prints { Native } else { Fallback });
+    for state in ["loose", "packed"] {
+        lab.h.case.replace(state.into());
+        if state == "packed" {
+            git(&lab.h, &["pack-refs", "--all"]);
         }
+        let gone = lab.h.cwd.join(".git/refs/tags/gone");
+        fs::write(&gone, &missing).unwrap();
+        for rev in ["annotated", "tree", "blob", "gone", &missing] {
+            for command in COMMANDS {
+                let prints = command[0] == "rev-parse";
+                lab.assert(command, rev, if prints { Native } else { Fallback });
+            }
+        }
+        fs::remove_file(gone).unwrap();
+    }
+}
+
+/// `git pack-refs` puts a new file in place and then removes the loose refs.
+/// gix does not read it again if its time is not later.
+#[cfg(unix)]
+#[test]
+fn a_ref_packed_while_it_is_read() {
+    let lab = Lab::new(Fixture::Clean);
+    let [packed, topic] =
+        ["packed-refs", "refs/heads/topic"].map(|p| lab.h.cwd.join(".git").join(p));
+    git(&lab.h, &["branch", "topic", "old"]);
+    git(&lab.h, &["pack-refs", "--all"]);
+    let before = fs::read(&packed).unwrap();
+    let time = packed.metadata().unwrap().modified().unwrap();
+    git(&lab.h, &["update-ref", "refs/heads/topic", "main"]);
+    git(&lab.h, &["branch", "pad", "main"]);
+    git(&lab.h, &["pack-refs", "--all", "--no-prune"]);
+    let after = fs::read(&packed).unwrap();
+    let replace = |content: &[u8]| {
+        let new = packed.with_extension("new");
+        fs::write(&new, content).unwrap();
+        let file = fs::File::options().write(true).open(&new).unwrap();
+        file.set_modified(time).unwrap();
+        fs::rename(new, &packed).unwrap();
+    };
+    let args: Vec<_> = ["rev-parse", "old"]
+        .into_iter()
+        .chain(std::iter::repeat_n("pad", 1000))
+        .chain(["topic"])
+        .collect();
+    let request = lab.h.request(&args);
+    for delay in 0..20 {
+        // The branch is at `main` throughout.
+        fs::write(&topic, &lab.id).unwrap();
+        replace(&before);
+        let conn = lab.h.connect();
+        let exchange = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                std::thread::sleep(std::time::Duration::from_millis(delay));
+                replace(&after);
+                fs::remove_file(&topic).unwrap();
+            });
+            lab.h.exchange(conn, &request)
+        });
+        let answer = String::from_utf8(exchange.stdout).unwrap();
+        let last = answer.lines().last().unwrap_or(&lab.id);
+        assert_eq!(last, lab.id, "delay {delay}");
     }
 }
 

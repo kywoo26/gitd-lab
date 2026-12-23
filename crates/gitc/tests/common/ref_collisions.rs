@@ -11,13 +11,19 @@ fn git(h: &Harness, args: &[&str]) -> String {
     String::from_utf8(out.stdout).unwrap().trim().to_owned()
 }
 
+const SYMBOLIC: &[&str] = &["symbolic-ref", "--quiet", "--short", "HEAD"];
+
 fn check(h: &Harness, branch: &str, [revision, symbolic, names]: [Expect; 3]) {
+    check_others(h, branch, [revision, names]);
+    h.assert(SYMBOLIC, symbolic);
+}
+
+fn check_others(h: &Harness, branch: &str, [revision, names]: [Expect; 2]) {
     h.assert(&["log", "-1", "--format=%H", branch, "--"], revision);
     h.assert(
         &["rev-list", "--count", &format!("HEAD..{branch}")],
         revision,
     );
-    h.assert(&["symbolic-ref", "--quiet", "--short", "HEAD"], symbolic);
     h.assert(
         &["for-each-ref", "--format=%(refname:short)", "refs/heads"],
         names,
@@ -99,7 +105,11 @@ fn entries_under_refs() {
 
         h.case.replace("dangling symlink".into());
         symlink("refs/heads/none", &tag).unwrap();
-        check(&h, "main", [Fallback; 3]);
+        check_others(&h, "main", [Fallback; 2]);
+        // Git prints what is left in the buffer of the name, into which it
+        // has read the link (`sb_refname`), so there is nothing to compare.
+        let answer = h.exchange(h.connect(), &h.request(SYMBOLIC));
+        assert!(answer.stdout.is_empty(), "{:?}", h.context());
         fs::remove_file(&tag).unwrap();
         h.case.replace("branch is a symlink".into());
         symlink("main", h.cwd.join(".git/refs/heads/alias")).unwrap();

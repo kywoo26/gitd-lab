@@ -16,6 +16,6 @@ pub(super) fn answer(repo: &gix::Repository) -> Option<Reply> {
     if branch.starts_with("main-worktree/") || branch.starts_with("worktrees/") {
         return None;
     }
-    revision::unambiguous(repo, branch, head.strip_prefix("ref: ")?)?;
+    revision::unambiguous(repo, branch, Some(head.strip_prefix("ref: ")?))?;
     Some(format!("{branch}\n").into_bytes().into())
 }

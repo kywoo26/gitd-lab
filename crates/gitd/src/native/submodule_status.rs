@@ -77,7 +77,7 @@ pub(super) fn answer(repo: &Repository, cwd: &Path) -> Option<Vec<u8>> {
             Some(
                 super::open(&checkout, &Form::RevParseRev(Rev::Head), None)
                     .ok()
-                    .filter(|r| r.workdir() == Some(checkout.as_path()))?,
+                    .filter(|(r, _)| r.workdir() == Some(checkout.as_path()))?,
             )
         } else {
             None
@@ -90,7 +90,7 @@ pub(super) fn answer(repo: &Repository, cwd: &Path) -> Option<Vec<u8>> {
                     .string(format!("submodule.{name}.url").as_str())
                     .is_some()
             });
-        let Some(child) = child.filter(|_| active) else {
+        let Some((child, packed)) = child.filter(|_| active) else {
             writeln!(out, "-{} {display}", entry.id).ok()?;
             continue;
         };
@@ -103,6 +103,7 @@ pub(super) fn answer(repo: &Repository, cwd: &Path) -> Option<Vec<u8>> {
         let id = resolve(&child, &Rev::Head)?;
         let state = if id == entry.id { ' ' } else { '+' };
         let label = describe::label(&child, id)?;
+        packed.unchanged().then_some(())?;
         writeln!(out, "{state}{id} {display} ({label})").ok()?;
     }
     Some(out)

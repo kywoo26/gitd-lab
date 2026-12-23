@@ -2027,6 +2027,7 @@ mod show_reads {
             "--textconv",
             "HEAD:tracked.txt",
         ],
+        &["show", "main:tracked.txt"],
     ];
 
     fn run(name: &str, setup: impl FnOnce(&Repo), expect: Expect) {
@@ -2154,6 +2155,34 @@ mod show_reads {
             },
             Fallback,
         );
+    }
+
+    /// Git looks for it in every place that it looks for a revision in.
+    #[test]
+    fn the_default_notes_ref_is_looked_up_as_a_revision() {
+        for place in [
+            "refs/{}",
+            "refs/tags/{}",
+            "refs/heads/{}",
+            "refs/remotes/{}",
+            "refs/remotes/{}/HEAD",
+        ] {
+            let full = place.replace("{}", "refs/notes/commits");
+            // Git packs no branch that is not a commit.
+            let branch = full.starts_with("refs/heads/");
+            let target = if branch { "HEAD" } else { "HEAD:tracked.txt" };
+            for packed in [false, true] {
+                let setup = |r: &Repo| {
+                    let path = r.path().join(".git").join(&full);
+                    fs::create_dir_all(path.parent().unwrap()).unwrap();
+                    fs::write(path, git(r, &["rev-parse", target])).unwrap();
+                    if packed {
+                        git(r, &["pack-refs", "--all"]);
+                    }
+                };
+                run(&format!("{full}, packed {packed}"), setup, Fallback);
+            }
+        }
     }
 
     /// The mailmap git reads for every `show` unless `log.mailmap` is off:

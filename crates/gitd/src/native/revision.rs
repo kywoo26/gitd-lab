@@ -49,9 +49,9 @@ pub(super) fn absent_or_directory(path: &Path) -> bool {
 }
 
 /// Whether no ref but `selected` has this name, and git warns of none.
-pub(super) fn unambiguous(repo: &Repository, name: &str, selected: &str) -> Option<()> {
+pub(super) fn unambiguous(repo: &Repository, name: &str, selected: Option<&str>) -> Option<()> {
     candidates(name)
-        .filter(|candidate| candidate != selected)
+        .filter(|candidate| Some(candidate.as_str()) != selected)
         .all(|other| matches!(find(repo, other.as_str().into()), Some(Found::Nothing)))
         .then_some(())
 }
@@ -118,8 +118,10 @@ pub(super) fn read(repo: &Repository, full: &BStr) -> Option<Found> {
         meta => meta.ok()?,
     };
     if meta.is_symlink() {
-        // Git reads such a link as a symbolic ref, even if it leads nowhere.
-        (!path.read_link().ok()?.starts_with("refs")).then_some(())?;
+        // Git reads a link to refs/ as a symbolic ref, even if it leads nowhere.
+        let target = gix::path::into_bstr(path.read_link().ok()?).ok()?;
+        let target = gix::path::to_unix_separators_on_windows(target);
+        (!target.starts_with(b"refs/")).then_some(())?;
         meta = path.metadata().ok()?;
         // Not looked up as a packed ref, unlike in place of a directory.
         if meta.is_dir() {

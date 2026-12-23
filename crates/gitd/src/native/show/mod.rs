@@ -22,7 +22,7 @@ use std::path::Path;
 use gitd_proto::form::{Rev, Show};
 use gix::object::Kind;
 
-use super::revision::absent;
+use super::revision::{absent, unambiguous};
 
 /// The largest blob answered. A larger one is read from the object
 /// database by git, which streams it.
@@ -47,12 +47,12 @@ pub(super) fn answer(show: &Show, repo: &gix::Repository, cwd: &Path) -> Option<
     // `show` loads the notes of the default ref, even for a blob (the ref
     // `core.notesRef` names, `GIT_NOTES_REF` is not an accepted variable):
     // git dies on one that is not a notes tree, and warns on stderr of one
-    // that is broken or dangling. Any such ref is a ref git reads.
-    if config.string("core.notesRef").is_some()
-        || !matches!(repo.try_find_reference("refs/notes/commits"), Ok(None))
-    {
+    // that is broken or dangling. It looks the name up as any revision, so
+    // `refs/tags/refs/notes/commits` is such a ref as well.
+    if config.string("core.notesRef").is_some() {
         return None;
     }
+    unambiguous(repo, "refs/notes/commits", None)?;
     // And it reads the mailmap, whatever the blob is, and says on stderr of
     // a file it cannot open.
     if super::mailmap_files::on(repo) {

@@ -36,6 +36,7 @@ use gitd_proto::request::Request;
 
 use crate::git;
 
+use packed_refs::PackedRefs;
 pub(crate) use reason::Reason;
 
 /// The command's whole stdout and its exit code. It wrote nothing to
@@ -82,12 +83,14 @@ pub(crate) fn answer(request: &Request, supports_native: &git::Check) -> Result<
     supports_native.get_or_init(git::prepare_native).clone()?;
     let cwd = Path::new(&request.cwd);
     let form = &call.form;
-    let repo = open(cwd, form, call.quote_path)?;
+    let (repo, packed) = open(cwd, form, call.quote_path)?;
     let in_work_tree = |dir| !in_git_directory(cwd, dir);
     if needs_work_tree(form) && !repo.workdir().is_some_and(in_work_tree) {
         return Err(Reason::Repository("inside-git-dir"));
     }
-    dispatch(form, &repo, cwd, request)
+    let reply = dispatch(form, &repo, cwd, request)?;
+    let settled = packed.unchanged().then_some(reply);
+    settled.ok_or(Reason::Repository("packed-refs"))
 }
 
 /// The daemon answers with its own environment, so all variables that
@@ -119,8 +122,13 @@ fn none(names: Vec<String>, reason: fn(Vec<String>) -> Reason) -> Result<(), Rea
 /// a work tree (`safe.bareRepository` may refuse a bare one), SHA-1 objects,
 /// files refs (gix cannot read reftable), no alternates (git reports a
 /// missing one on stderr), configuration git accepts (`config`), read
-/// from the files git reads (`config_files`).
-fn open(cwd: &Path, form: &Form, quote_path: Option<bool>) -> Result<gix::Repository, Reason> {
+/// from the files git reads (`config_files`). An answer from it stands only
+/// if the packed refs are `unchanged` after it.
+fn open(
+    cwd: &Path,
+    form: &Form,
+    quote_path: Option<bool>,
+) -> Result<(gix::Repository, PackedRefs), Reason> {
     let _span = gix::trace::coarse!("gitd.open");
     // Keep discovery's trust defaults and every file value for validation.
     // Only this request's repository sees the additional CLI setting.
@@ -165,13 +173,13 @@ fn open(cwd: &Path, form: &Form, quote_path: Option<bool>) -> Result<gix::Reposi
     let workdir = repo.workdir().ok_or(Reason::Repository("bare"))?;
     require(found_as_git_finds_it(cwd, workdir), "discovery")?;
     require(gitdir::supported(&repo), "git-dir")?;
-    let packed_refs = packed_refs::supported(repo.common_dir());
-    require(packed_refs, "packed-refs")?;
+    let packed = PackedRefs::supported(&repo);
+    let packed = packed.ok_or(Reason::Repository("packed-refs"))?;
     none(config::refused(form, config.plumbing()), Reason::Config)?;
     if !config_files::read_as_git(&repo) {
         return Err(Reason::ConfigFiles);
     }
-    Ok(repo)
+    Ok((repo, packed))
 }
 
 /// Whether git runs the command only in a work tree (`NEED_WORK_TREE` in
