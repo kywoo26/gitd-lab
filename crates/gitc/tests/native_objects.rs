@@ -925,7 +925,7 @@ mod ls_files {
     /// the index is, and no unmerged entry is among those listed.
     fn answered(state: &State, paths: &[String]) -> bool {
         let line: Vec<String> = argv(paths).iter().map(|&arg| arg.to_owned()).collect();
-        let accepted = gitd_proto::form::parse(&line).is_some();
+        let accepted = gitd_proto::form::parse(&line).is_ok();
         let unmerged = state.unmerged.iter().any(|entry| {
             paths.iter().any(|path| {
                 entry

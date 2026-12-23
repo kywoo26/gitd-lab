@@ -76,6 +76,24 @@ pub fn run_stdio() -> io::Result<()> {
     serve::stream(io::stdin().lock(), io::stdout(), &OnceLock::new())
 }
 
+/// Answers `argv` in the current directory once in this process, as the
+/// daemon answers its first request, and writes one JSON line: whether the
+/// answer is native and, if not, the `native::Reason`.
+pub fn explain(argv: Vec<String>, stdout: &mut impl Write) -> io::Result<()> {
+    match native::answer(&request_here(argv)?, &git::Check::new()) {
+        Ok(_) => writeln!(stdout, "{{\"route\":\"native\"}}"),
+        Err(reason) => writeln!(stdout, "{reason}"),
+    }
+}
+
+/// The request a client in this process's directory and environment sends.
+fn request_here(argv: Vec<String>) -> io::Result<Request> {
+    let cwd = std::env::current_dir()?.into_os_string().into_string();
+    let cwd = cwd.map_err(|_| io::Error::other("the current directory is not Unicode"))?;
+    let env = gitd_proto::env::compared(std::env::vars_os());
+    Ok(Request { cwd, argv, env })
+}
+
 /// Answers `argv` in the current directory `count` times in this process,
 /// as the daemon answers a request, without any transport. For measuring
 /// the in-process ceiling (`docs/DESIGN.md`, "IPC를 뺀 상한").
@@ -90,19 +108,18 @@ pub fn repeat(
     stdout: &mut impl Write,
     stderr: &mut impl Write,
 ) -> io::Result<bool> {
-    let cwd = std::env::current_dir()?.into_os_string().into_string();
-    let cwd = cwd.map_err(|_| io::Error::other("the current directory is not Unicode"))?;
-    let env = gitd_proto::env::compared(std::env::vars_os());
-    let request = Request { cwd, argv, env };
+    let request = request_here(argv)?;
+    // Only the answer is measured, not which git is installed.
+    let supported = git::Check::from(Ok(()));
     let (mut native, mut last) = (0, None);
     let started = Instant::now();
     for _ in 0..count {
-        let answer = native::answer(&request);
-        native += u32::from(matches!(answer, native::Answer::Native(_)));
+        let answer = native::answer(&request, &supported);
+        native += u32::from(answer.is_ok());
         last = Some(answer);
     }
     let elapsed = started.elapsed().as_nanos();
-    if let Some(native::Answer::Native(reply)) = last {
+    if let Some(Ok(reply)) = last {
         stdout.write_all(&reply.stdout)?;
     }
     writeln!(

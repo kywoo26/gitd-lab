@@ -23,10 +23,14 @@ macro_rules! declare_forms {
             $($variant $(($ty))?, $($more($more_ty),)*)*
         }
 
-        fn parse_command(command: &str, $args: &[String], $encoding: bool) -> Option<Form> {
+        fn parse_command(
+            command: &str,
+            $args: &[String],
+            $encoding: bool,
+        ) -> Result<Form, Rejected> {
             match command {
-                $($name => $parse,)*
-                _ => None,
+                $($name => $parse.ok_or(Rejected::Arguments($name)),)*
+                _ => Err(Rejected::Command),
             }
         }
     };
@@ -52,7 +56,18 @@ pub struct Call {
     pub quote_path: Option<bool>,
 }
 
-/// Recognizes `argv`, the arguments after `git`. `None` means the call is
+/// Why `argv` is not a call the daemon answers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rejected {
+    /// An option before the command is not accepted, or not with it.
+    GlobalOption,
+    /// No command, or one that is not registered.
+    Command,
+    /// The registered command of this name, but not with these arguments.
+    Arguments(&'static str),
+}
+
+/// Recognizes `argv`, the arguments after `git`. On an error the call is
 /// not one the daemon answers; the real git has to run.
 ///
 /// All commands accept leading `--no-pager` and `--no-optional-locks`.
@@ -61,7 +76,7 @@ pub struct Call {
 /// `-c core.quotePath=true` applies to every command. Only `log` and
 /// `show` accept `-c i18n.logOutputEncoding=UTF-8`, which has no effect
 /// on the blob bytes `show` prints.
-pub fn parse(argv: &[String]) -> Option<Call> {
+pub fn parse(argv: &[String]) -> Result<Call, Rejected> {
     let mut rest = argv;
     let mut encoding = false;
     let mut quote_path = None;
@@ -77,22 +92,25 @@ pub fn parse(argv: &[String]) -> Option<Call> {
                 rest = tail;
             }
             [flag, setting, tail @ ..] if flag == "-c" && quote_path.is_none() => {
-                let (key, value) = setting.split_once('=')?;
-                key.eq_ignore_ascii_case("core.quotePath").then_some(())?;
-                quote_path = Some(value.parse().ok()?);
+                let value = setting
+                    .split_once('=')
+                    .filter(|(key, _)| key.eq_ignore_ascii_case("core.quotePath"))
+                    .and_then(|(_, value)| value.parse().ok());
+                quote_path = Some(value.ok_or(Rejected::GlobalOption)?);
                 rest = tail;
             }
+            // As git does, take whatever starts with `-` for an option.
+            [option, ..] if option.starts_with('-') => return Err(Rejected::GlobalOption),
             _ => break,
         }
     }
-    let (command, rest) = rest.split_first()?;
+    let (command, rest) = rest.split_first().ok_or(Rejected::Command)?;
+    let form = parse_command(command, rest, encoding)?;
+    // Only now is the option all that is in the way.
     if encoding && !matches!(command.as_str(), "show" | "log") {
-        return None;
+        return Err(Rejected::GlobalOption);
     }
-    Some(Call {
-        form: parse_command(command, rest, encoding)?,
-        quote_path,
-    })
+    Ok(Call { form, quote_path })
 }
 
 /// One call for every form, with the form it must parse to. Tests use it to
@@ -260,6 +278,10 @@ mod tests {
     use super::*;
 
     fn call(argv: &[&str]) -> Option<Call> {
+        outcome(argv).ok()
+    }
+
+    fn outcome(argv: &[&str]) -> Result<Call, Rejected> {
         let argv: Vec<String> = argv.iter().map(|&arg| arg.to_owned()).collect();
         parse(&argv)
     }
@@ -316,6 +338,35 @@ mod tests {
                 matches!(expected, Form::Show(_) | Form::Log(_)) && argv[0] != "-c";
             assert_eq!(form(&with_encoding).is_some(), accepts_encoding, "{argv:?}");
             assert_eq!(form(&[&["--git-dir=.git"][..], argv].concat()), None);
+        }
+    }
+
+    #[test]
+    fn a_rejected_call_says_what_was_not_accepted() {
+        use Rejected::{Arguments, Command, GlobalOption};
+        let utf8 = "i18n.logOutputEncoding=UTF-8";
+        let quoted = "core.quotePath=true";
+        let cases: &[(&[&str], Rejected)] = &[
+            (&[], Command),
+            (&["--no-pager"], Command),
+            (&["blame", "a"], Command),
+            (&["-c", quoted, "blame", "a"], Command),
+            (&["-c", utf8, "blame", "a"], Command),
+            (&["-c", utf8, "rev-parse", "x"], Arguments("rev-parse")),
+            // The word after an unknown option need not be the command.
+            (&["-C", "dir", "log"], GlobalOption),
+            (&["--git-dir=.git", "log"], GlobalOption),
+            (&["-c"], GlobalOption),
+            (&["-c", "x.y=z", "rev-parse", "HEAD"], GlobalOption),
+            (&["-c", "core.quotePath=0", "status"], GlobalOption),
+            (&["-c", quoted, "-c", quoted, "status"], GlobalOption),
+            (&["-c", utf8, "rev-parse", "HEAD"], GlobalOption),
+            (&["log", "--oneline"], Arguments("log")),
+            (&["-c", utf8, "show", "HEAD"], Arguments("show")),
+            (&["submodule", "update"], Arguments("submodule")),
+        ];
+        for (argv, expected) in cases {
+            assert_eq!(outcome(argv), Err(*expected), "{argv:?}");
         }
     }
 

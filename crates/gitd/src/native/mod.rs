@@ -23,6 +23,7 @@ mod objects;
 mod pack_index;
 mod packed_refs;
 mod quote;
+mod reason;
 mod revision;
 mod revision_walk;
 mod tree_path;
@@ -31,18 +32,13 @@ use std::path::Path;
 use std::sync::OnceLock;
 
 use gitd_proto::env::{self, Env};
-use gitd_proto::form::{self, Call, Form};
+use gitd_proto::form::{self, Form};
 use gitd_proto::request::Request;
 
-use revision::head;
+use crate::git;
 
-/// What the daemon says to a request.
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Answer {
-    Native(Reply),
-    /// The caller runs the real git.
-    Fallback,
-}
+pub(crate) use reason::Reason;
+use revision::head;
 
 /// The command's whole stdout and its exit code. It wrote nothing to
 /// stderr.
@@ -66,50 +62,57 @@ macro_rules! declare_answers {
         $(mod $module;)*
 
         fn dispatch(form: &Form, $repo: &gix::Repository, $cwd: &Path, $request: &Request)
-            -> Option<Reply>
+            -> Result<Reply, Reason>
         {
             match form {
-                $(Form::$variant $(($value))? => $answer.map(Reply::from),
-                  $(Form::$more($more_value) => $more_answer.map(Reply::from),)*)*
+                $(Form::$variant $(($value))? =>
+                    $answer.map(Reply::from).ok_or(Reason::Command($name)),
+                  $(Form::$more($more_value) =>
+                    $more_answer.map(Reply::from).ok_or(Reason::Command($name)),)*)*
             }
         }
     };
 }
 gitd_proto::gitd_commands!(declare_answers);
 
-pub(crate) fn answer(request: &Request) -> Answer {
-    request_form(request).map_or(Answer::Fallback, |form| answer_form(request, &form))
-}
-
-pub(crate) fn request_form(request: &Request) -> Option<Call> {
-    same_environment(request)
-        .then(|| form::parse(&request.argv))
-        .flatten()
-}
-
-pub(crate) fn answer_form(request: &Request, call: &Call) -> Answer {
+/// The answer to a request, or why the caller has to run the real git.
+/// Everything that serves or explains a request decides it here. git is
+/// only looked for once a request could be answered.
+pub(crate) fn answer(request: &Request, supports_native: &git::Check) -> Result<Reply, Reason> {
+    same_environment(request)?;
+    let call = form::parse(&request.argv).map_err(Reason::Arguments)?;
+    supports_native.get_or_init(git::prepare_native).clone()?;
     let cwd = Path::new(&request.cwd);
     let form = &call.form;
-    let reply = open(cwd, form, call.quote_path).and_then(|repo| {
-        if needs_work_tree(form) && in_git_directory(cwd, repo.workdir()?) {
-            return None;
-        }
-        dispatch(form, &repo, cwd, request)
-    });
-    reply.map_or(Answer::Fallback, Answer::Native)
+    let repo = open(cwd, form, call.quote_path)?;
+    let in_work_tree = |dir| !in_git_directory(cwd, dir);
+    if needs_work_tree(form) && !repo.workdir().is_some_and(in_work_tree) {
+        return Err(Reason::Repository("inside-git-dir"));
+    }
+    dispatch(form, &repo, cwd, request)
 }
 
 /// The daemon answers with its own environment, so all variables that
 /// could affect a local read must match and be ones gix can reproduce.
-fn same_environment(request: &Request) -> bool {
-    static OWN: OnceLock<Option<Env>> = OnceLock::new();
+fn same_environment(request: &Request) -> Result<(), Reason> {
+    static OWN: OnceLock<Result<Env, Reason>> = OnceLock::new();
     let own = OWN.get_or_init(|| {
-        let own = env::compared(std::env::vars_os());
-        own.filter(environment::reproducible)
+        let own = env::compared(std::env::vars_os()).ok_or(Reason::Environment(Vec::new()))?;
+        none(environment::not_reproducible(&own), Reason::Environment)?;
+        Ok(own)
     });
-    own.as_ref()
-        .zip(request.env.as_ref())
-        .is_some_and(|(daemon, caller)| environment::same_for_local_reads(caller, daemon))
+    let daemon = own.as_ref().map_err(Clone::clone)?;
+    let caller = request.env.as_ref();
+    let caller = caller.ok_or(Reason::Environment(Vec::new()))?;
+    none(environment::different(caller, daemon), Reason::Environment)
+}
+
+fn none(names: Vec<String>, reason: fn(Vec<String>) -> Reason) -> Result<(), Reason> {
+    if names.is_empty() {
+        Ok(())
+    } else {
+        Err(reason(names))
+    }
 }
 
 /// The repository `cwd` is in, if it is one whose refs and objects gix reads
@@ -119,7 +122,7 @@ fn same_environment(request: &Request) -> bool {
 /// files refs (gix cannot read reftable), no alternates (git reports a
 /// missing one on stderr), configuration git accepts (`config`), read
 /// from the files git reads (`config_files`).
-fn open(cwd: &Path, form: &Form, quote_path: Option<bool>) -> Option<gix::Repository> {
+fn open(cwd: &Path, form: &Form, quote_path: Option<bool>) -> Result<gix::Repository, Reason> {
     let _span = gix::trace::coarse!("gitd.open");
     // Keep discovery's trust defaults and every file value for validation.
     // Only this request's repository sees the additional CLI setting.
@@ -129,7 +132,7 @@ fn open(cwd: &Path, form: &Form, quote_path: Option<bool>) -> Option<gix::Reposi
         gix::ThreadSafeRepository::discover_opts(cwd, search, |options, _| {
             options.cli_overrides(overrides)
         })
-        .ok()?
+        .map_err(|_| Reason::Repository("not-opened"))?
         .into();
     let config = repo.config_snapshot();
     let files_refs = config
@@ -148,18 +151,29 @@ fn open(cwd: &Path, form: &Form, quote_path: Option<bool>) -> Option<gix::Reposi
                         || remote.contains_value_name("partialclonefilter")
                 })
             });
-    let supported = repo.git_dir_trust() == gix::sec::Trust::Full
-        && !repo.is_bare()
-        && !may_fetch
-        && repo.object_hash() == gix::hash::Kind::Sha1
-        && files_refs
-        && !alternates.exists()
-        && found_as_git_finds_it(cwd, repo.workdir()?)
-        && gitdir::supported(&repo)
-        && packed_refs::supported(repo.common_dir())
-        && config::supported(form, config.plumbing())
-        && config_files::read_as_git(&repo);
-    supported.then_some(repo)
+    // Each condition is only looked at once those before it hold.
+    let require = |holds: bool, condition| {
+        let reason = Reason::Repository(condition);
+        if holds { Ok(()) } else { Err(reason) }
+    };
+    let trusted = repo.git_dir_trust() == gix::sec::Trust::Full;
+    require(trusted, "untrusted")?;
+    require(!repo.is_bare(), "bare")?;
+    require(!may_fetch, "promisor-remote")?;
+    let sha1 = repo.object_hash() == gix::hash::Kind::Sha1;
+    require(sha1, "object-format")?;
+    require(files_refs, "ref-storage")?;
+    require(!alternates.exists(), "alternates")?;
+    let workdir = repo.workdir().ok_or(Reason::Repository("bare"))?;
+    require(found_as_git_finds_it(cwd, workdir), "discovery")?;
+    require(gitdir::supported(&repo), "git-dir")?;
+    let packed_refs = packed_refs::supported(repo.common_dir());
+    require(packed_refs, "packed-refs")?;
+    none(config::refused(form, config.plumbing()), Reason::Config)?;
+    if !config_files::read_as_git(&repo) {
+        return Err(Reason::ConfigFiles);
+    }
+    Ok(repo)
 }
 
 /// Whether git runs the command only in a work tree (`NEED_WORK_TREE` in
@@ -218,11 +232,12 @@ mod tests {
             argv: Vec::new(),
             env: None,
         };
-        assert!(!same_environment(&request));
+        assert!(same_environment(&request).is_err());
         request.env = Some(Env::from([("TZ".into(), "Nowhere/Else".into())]));
-        assert!(!same_environment(&request));
+        assert!(same_environment(&request).is_err());
         request.env = own;
-        let reproducible = request.env.as_ref().is_some_and(environment::reproducible);
-        assert_eq!(same_environment(&request), reproducible);
+        let reproducible =
+            (request.env.as_ref()).is_some_and(|env| environment::not_reproducible(env).is_empty());
+        assert_eq!(same_environment(&request).is_ok(), reproducible);
     }
 }

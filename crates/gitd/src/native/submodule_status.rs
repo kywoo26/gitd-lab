@@ -75,6 +75,7 @@ pub(super) fn answer(repo: &Repository, cwd: &Path) -> Option<Vec<u8>> {
         let child = if metadata(&checkout.join(".git")).ok()?.is_some() {
             Some(
                 super::open(&checkout, &Form::RevParseHead, None)
+                    .ok()
                     .filter(|r| r.workdir() == Some(checkout.as_path()))?,
             )
         } else {

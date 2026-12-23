@@ -74,18 +74,31 @@ struct Rule {
     check: Check,
 }
 
+impl Rule {
+    /// The key as a reason names it. A subsection the rules do not spell
+    /// out is the user's own text, such as a URL, a path or a branch.
+    fn name(&self, subsection: Option<&str>, key: &str) -> String {
+        match (&self.names, subsection) {
+            (_, None) => format!("{}.{key}", self.section),
+            (Names::These(_), Some(name)) => format!("{}.{name}.{key}", self.section),
+            (_, Some(_)) => format!("{}.*.{key}", self.section),
+        }
+    }
+}
+
 fn rule(form: &Form, section: &str, subsection: Option<&str>) -> Option<&'static Rule> {
     table::rules(form).find(|rule| rule.section == section && rule.names.cover(subsection))
 }
 
-/// Whether every value in `config` passes.
-pub(super) fn supported(form: &Form, config: &gix::config::File) -> bool {
-    config.sections().all(|section| {
+/// The keys in `config` with a value that does not pass. There must be none.
+pub(super) fn refused(form: &Form, config: &gix::config::File) -> Vec<String> {
+    let mut refused = Vec::new();
+    for section in config.sections() {
         let header = section.header();
         let name = header.name().to_string().to_ascii_lowercase();
         let subsection = header.subsection_name().map(ToString::to_string);
         let Some(rule) = rule(form, &name, subsection.as_deref()) else {
-            return true;
+            continue;
         };
         let body = section.body();
         let mut keys: Vec<String> = body
@@ -94,12 +107,17 @@ pub(super) fn supported(form: &Form, config: &gix::config::File) -> bool {
             .collect();
         keys.sort_unstable();
         keys.dedup();
-        keys.iter().all(|key| {
-            body.values(key)
-                .iter()
-                .all(|value| allowed(&rule.check, key, &value.to_string()))
-        })
-    })
+        keys.retain(|key| {
+            let values = body.values(key);
+            let mut values = values.iter();
+            !values.all(|value| allowed(&rule.check, key, &value.to_string()))
+        });
+        let names = keys.iter().map(|key| rule.name(subsection.as_deref(), key));
+        refused.extend(names);
+    }
+    refused.sort_unstable();
+    refused.dedup();
+    refused
 }
 
 fn allowed(check: &Check, key: &str, value: &str) -> bool {
@@ -168,6 +186,29 @@ mod tests {
             template: vec![gitd_proto::form::Part::Hash],
             utf8_output: false,
         })
+    }
+
+    fn supported(form: &Form, config: &gix::config::File) -> bool {
+        refused(form, config).is_empty()
+    }
+
+    #[test]
+    fn a_refused_key_is_named_without_its_value_or_the_users_text() {
+        let text = "[core]\n\tabbrev = secret\n\tHooksPath\n[core]\n\tabbrev = bogus\n\
+            [color \"diff\"]\n\tmeta = secret\n[user]\n\tname = secret\n\
+            [diff \"secret\"]\n\tbinary = secret\n\
+            [includeIf \"hasconfig:remote.*.url:https://secret/**\"]\n\tpath = secret\n\
+            [trace2]\n\teventTarget = secret\n";
+        let config = gix::config::File::try_from(text).unwrap();
+        let names = [
+            "color.diff.meta",
+            "core.abbrev",
+            "core.hookspath",
+            "diff.*.binary",
+            "includeif.*.path",
+            "trace2.eventtarget",
+        ];
+        assert_eq!(refused(&log(), &config), names);
     }
 
     fn check(text: &str) -> bool {

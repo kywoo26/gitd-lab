@@ -62,6 +62,40 @@ A/B는 읽기 중 쓰기를 유발할 수 있는 외부 필터나 변환 설정�
 완료되면 세 JSON과 세 표 파일을 가져온다. 표와 JSON에는 사용자·호스트 이름,
 저장소 경로, Git 출력 본문이 없다. 지원하는 인코딩 이름과 불리언 설정만 값으로 기록한다.
 
+## 호출이 fallback한 이유 보기
+
+대상 저장소의 작업 디렉터리에서 앱이 쓰는 Git 인자를 `gitd explain` 뒤에 그대로 붙인다.
+데몬을 띄우거나 데몬에 연결하지 않고, 이 프로세스에서 데몬과 같은 코드로 한 번 판정한다.
+
+```powershell
+& 'C:\Tools\gitd.exe' explain log -n 20 --format=%h
+```
+
+```json
+{"route":"fallback","stage":"arguments","command":"log"}
+```
+
+직접 처리할 수 있으면 `{"route":"native"}`다. fallback이면 처음 걸린 단계 하나만 나오므로,
+고친 뒤 다시 실행하면 다음 이유가 나올 수 있다. 단계는 아래 순서로 확인한다.
+
+| `stage` | 함께 나오는 필드 |
+|---|---|
+| `environment` | `names`: 직접 처리할 수 없게 하는 환경 변수. 이름이나 값이 UTF-8이 아니면 빈 배열 |
+| `arguments` | `condition`: `global-option`(명령 앞의 옵션을 지원하지 않음), `unregistered-command`(등록된 명령이 아님). 등록된 명령인데 인자 조합을 지원하지 않으면 대신 `command`: 명령 이름 |
+| `git-version` | `version`: PATH의 Git이 2.44 미만일 때 그 버전. 확인하지 못했으면 `null` |
+| `repository` | `condition`: `not-opened`(저장소를 찾거나 열지 못함. SHA-256 저장소도 지금 빌드에서는 여기서 걸린다), `untrusted`(소유자가 다름), `bare`, `promisor-remote`(`remote.*.promisor`나 `remote.*.partialclonefilter` 키가 있음. 키만 보므로 값이 `false`이거나 partial clone이 아니어도 걸린다), `object-format`(열렸지만 SHA-1이 아님), `ref-storage`(reftable 등), `alternates`, `discovery`(Git이 다른 `.git`을 먼저 찾거나 작업 트리가 현재 디렉터리의 상위가 아님), `git-dir`(`.git`의 구조나 HEAD), `packed-refs`, `inside-git-dir`(작업 트리가 필요한 명령을 `.git` 안에서 실행. 이 조건만 `config` 다음에 본다) |
+| `config` | `names`: 허용하지 않는 키나 값이 있는 설정 키. 설정 파일을 Git과 같게 읽었는지 확인하지 못했으면 대신 `condition`: `files` |
+| `command` | `command`: 명령 이름. 명령 안에서 걸린 조건은 나오지 않는다 |
+
+- 출력에는 환경 변수와 설정의 값, 넘긴 인자, 경로, 저장소 내용이 들어가지 않는다. 사용자가
+  정한 글자는 환경 변수 이름과 설정 키의 마지막 부분뿐이다. URL, 경로, 브랜치 이름이 올 수
+  있는 설정의 가운데 부분은 `url.*.insteadof`처럼 `*`로 가린다. 가져오기 전에 이름을 확인한다.
+- 빈 `GIT_SSH_COMMAND`는 환경 변수지만 그 값이 덮어쓰는 설정 키 `core.sshcommand`로 나온다.
+- 클라이언트가 데몬에 보내지 않은 이유(`GITD_DISABLE`, stdin, 터미널 출력)는 나오지 않는다.
+- 공유 데몬은 처음 뜰 때의 환경과 처음 확인한 Git 버전으로 판정한다. `explain`은 native인데
+  실제 호출이 fallback하면 데몬을 띄운 환경이 지금과 다른지 확인한다.
+- 판정했으면 결과와 관계없이 종료 코드는 0이다. 저장소를 바꾸지 않는다.
+
 ## 표 읽기
 
 - 텍스트 표는 ms, JSON은 정수 ns 단위다. 첫 회는 그 행의 첫 표본이며,
