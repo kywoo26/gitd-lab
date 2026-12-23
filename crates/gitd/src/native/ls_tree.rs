@@ -16,8 +16,8 @@ pub(super) fn answer(repo: &gix::Repository, cwd: &Path) -> Option<Vec<u8>> {
     }
     super::commit_graph::load(repo).ok()?;
     let objects = Objects::new(repo)?;
-    let head = objects.commit(super::tree_path::revision(objects, &Rev::Head)?)?;
-    let tree = head.tree_id().ok()?.detach();
+    let head = super::tree_path::revision(objects, &Rev::Head)?;
+    let tree = super::tree_path::tree_of(objects, head)?;
     let mut out = Vec::new();
     names(repo, tree, &mut Vec::new(), &mut out, 0)?;
     Some(out)

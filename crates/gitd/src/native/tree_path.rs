@@ -30,8 +30,7 @@ pub(super) fn revision(objects: Objects<'_>, rev: &Rev) -> Option<ObjectId> {
 }
 
 pub(super) fn lookup(objects: Objects<'_>, target: &TreePath) -> Option<(EntryMode, ObjectId)> {
-    let commit = objects.commit(revision(objects, &target.rev)?)?;
-    let mut tree = commit.tree_id().ok()?.detach();
+    let mut tree = tree_of(objects, revision(objects, &target.rev)?)?;
     let mut names = target.path.split('/').peekable();
     while let Some(name) = names.next() {
         let (mode, id) = entry(objects.repo(), tree, name.as_bytes())?;
@@ -53,6 +52,14 @@ pub(super) fn lookup(objects: Objects<'_>, target: &TreePath) -> Option<(EntryMo
 fn unambiguous(repo: &gix::Repository, hex: &str) -> Option<ObjectId> {
     super::revision::unambiguous(repo, hex, "")?;
     ObjectId::from_hex(hex.as_bytes()).ok()
+}
+
+/// The tree of a commit. One written in upper-case hex is left to git.
+pub(super) fn tree_of(objects: Objects<'_>, commit: ObjectId) -> Option<ObjectId> {
+    let commit = objects.commit(commit)?;
+    let (line, _) = commit.data.split_at_checked("tree ".len() + 40)?;
+    (!line.iter().any(u8::is_ascii_uppercase)).then_some(())?;
+    Some(commit.tree_id().ok()?.detach())
 }
 
 /// The first entry of the tree with this name. git stops looking where a

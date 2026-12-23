@@ -31,15 +31,11 @@ use decorations::Decorations;
 use mailmap::Mailmap;
 
 use super::mailmap_files;
-use super::objects::{Objects, loose_ref_named_replace};
+use super::objects::{Objects, no_loose_replace_refs};
+use super::revision::absent;
 
 pub(super) fn answer(log: &Log, repo: &gix::Repository) -> Option<Vec<u8>> {
-    // A range checks the shallow file with the rest of its history.
-    if set(repo, "log.showSignature") || log.range.is_none() && repo.is_shallow().ok()? {
-        return None;
-    }
-    let objects = Objects::new(repo)?;
-    (!ref_named_replace(repo)?).then_some(())?;
+    let objects = plain_history(repo, log.range.is_none())?;
     let graph = super::commit_graph::load(repo).ok()?;
     let packs = OnceCell::new();
     let check_packs = || *packs.get_or_init(|| super::pack_index::check(repo));
@@ -138,10 +134,23 @@ pub(super) fn answer(log: &Log, repo: &gix::Repository) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// Whether a ref has the very name `refs/replace`, which git decorates with.
+fn plain_history(repo: &gix::Repository, single_ref: bool) -> Option<Objects<'_>> {
+    // `History::new` checks these two for a range.
+    if single_ref {
+        (!repo.is_shallow().ok()?).then_some(())?;
+        no_loose_replace_refs(repo)?;
+    }
+    if set(repo, "log.showSignature") || ref_named_replace(repo)? {
+        return None;
+    }
+    Objects::new(repo)
+}
+
+/// Whether a ref has the very name `refs/replace`, which git decorates with:
+/// a packed one, or one gix finds in the directory of a linked worktree.
 fn ref_named_replace(repo: &gix::Repository) -> Option<bool> {
-    let (common, own) = (repo.common_dir(), repo.git_dir());
-    let loose = loose_ref_named_replace(common) || own != common && loose_ref_named_replace(own);
+    let own = repo.git_dir().join("refs/replace");
+    let loose = repo.git_dir() != repo.common_dir() && !absent(&own) && !own.is_dir();
     let packed = repo.refs.cached_packed_buffer().ok()?;
     let packed = packed.is_some_and(|refs| !matches!(refs.try_find("refs/replace"), Ok(None)));
     Some(loose || packed)

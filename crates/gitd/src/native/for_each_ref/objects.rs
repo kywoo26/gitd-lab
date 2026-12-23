@@ -27,6 +27,7 @@ pub(super) fn peeled(repo: &Repository, id: ObjectId, hint: Option<ObjectId>) ->
             }
             Kind::Commit => {
                 let commit = objects::header(&object.data)?;
+                gix::objs::CommitRef::from_bytes(&object.data, id.kind()).ok()?;
                 // Git 2.44 and 2.56 disagree when a blob is declared as a tree.
                 // Check the on-disk kinds before Git's object-cache order matters.
                 check_kind(repo, commit.tree, Kind::Tree)?;

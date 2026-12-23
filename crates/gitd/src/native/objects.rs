@@ -77,13 +77,16 @@ fn only_directories(dir: &Path) -> Option<()> {
     Some(())
 }
 
-/// Whether `dir` has a loose ref of the very name `refs/replace`, or what git
-/// may take for one. It replaces no object, but git and gix do not agree on
-/// which of them is a ref: a symlink, or one in the directory of a linked
-/// worktree. What lists refs or looks them up by name leaves it to git.
-pub(super) fn loose_ref_named_replace(dir: &Path) -> bool {
-    let path = dir.join("refs/replace");
-    !absent(&path) && !path.is_dir()
+/// Whether the common directory has no `refs/replace`, or an empty one that
+/// is no symlink. What follows parents or compares with a base leaves anything
+/// else there to git, even if it replaces no object.
+pub(super) fn no_loose_replace_refs(repo: &Repository) -> Option<()> {
+    let loose = repo.common_dir().join("refs/replace");
+    match loose.symlink_metadata() {
+        Err(error) if missing(error.kind()) => Some(()),
+        Ok(found) if found.is_dir() => loose.read_dir().ok()?.next().is_none().then_some(()),
+        _ => None,
+    }
 }
 
 /// A repository whose work tree is compared. Whether git reads its objects

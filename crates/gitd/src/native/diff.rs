@@ -83,6 +83,7 @@ pub(super) fn names(
     } else {
         objects.commit(base)?
     };
+    super::log::parse(&commit.data)?;
     let tree = commit.tree_id().ok()?.detach();
     let index = super::ls_files::index::read(repo)?;
     collect::plain(&index).then_some(())?;

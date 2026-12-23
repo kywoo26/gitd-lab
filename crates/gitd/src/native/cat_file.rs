@@ -28,6 +28,7 @@ pub(super) fn answer(query: &CatFile, repo: &gix::Repository) -> Option<Vec<u8>>
                 return None;
             }
             let commit = objects.commit(id)?;
+            commit.decode().ok()?;
             let hash =
                 gix::objs::compute_hash(repo.object_hash(), Kind::Commit, &commit.data).ok()?;
             (hash == id).then(Vec::new)

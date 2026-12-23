@@ -11,13 +11,17 @@ use testkit::Fixture;
 use super::common::{Expect, Harness};
 use super::git;
 
+mod commit_spelling;
+mod joined_states;
 mod ref_named_replace;
 
 /// What a state leaves to git. Each kind includes the ones before it.
 #[derive(Clone, Copy, PartialEq, PartialOrd)]
 enum Left {
     Nothing,
-    /// The forms a shallow file concerns.
+    /// The forms that go on only without anything in `refs/replace`.
+    Walks,
+    /// The others a shallow file concerns.
     History,
     /// And the others that read HEAD's commit.
     Head,
@@ -26,7 +30,13 @@ enum Left {
     /// And those that read no object.
     All,
 }
-use Left::{All, Files, Head, History, Nothing};
+use Left::{All, Files, Head, History, Nothing, Walks};
+
+/// Those that follow parents or compare with a base.
+fn walks(form: &Form) -> bool {
+    use Form::{DiffNames, Log, MergeBase, RevList};
+    matches!(form, Log(_) | MergeBase(_) | RevList(_) | DiffNames(_))
+}
 
 fn route(form: &Form, left: Left) -> Expect {
     let since = match form {
@@ -40,13 +50,8 @@ fn route(form: &Form, left: Left) -> Expect {
         Form::DiffNameStatus => Files,
         Form::CatFile(_) | Form::LsTree => Head,
         Form::Status(status) if !status.branch => Head,
-        Form::Status(_)
-        | Form::Show(_)
-        | Form::Log(_)
-        | Form::MergeBase(_)
-        | Form::RevList(_)
-        | Form::ForEachRef(_)
-        | Form::DiffNames(_) => History,
+        Form::Status(_) | Form::Show(_) | Form::ForEachRef(_) => History,
+        Form::Log(_) | Form::MergeBase(_) | Form::RevList(_) | Form::DiffNames(_) => Walks,
     };
     if left >= since {
         Expect::Fallback
@@ -114,11 +119,30 @@ impl Lab {
         self.git(&[&args[..], &[raw.to_str().unwrap()]].concat())
     }
 
-    /// `main` at a commit of HEAD's tree with these `parent` lines.
+    /// HEAD at a commit of its tree with these `parent` lines.
     fn commit(&self, parents: &str) {
         let (tree, who) = (self.id("HEAD^{tree}"), "A <a@example.com> 1700000000 +0000");
-        let raw = format!("tree {tree}\n{parents}author {who}\ncommitter {who}\n\nodd\n");
-        self.write("refs/heads/main", &(self.object("commit", &raw) + "\n"));
+        self.raw_commit(&format!(
+            "tree {tree}\n{parents}author {who}\ncommitter {who}\n\nodd\n"
+        ));
+    }
+
+    fn raw_commit(&self, raw: &str) {
+        let branch = self.git(&["symbolic-ref", "HEAD"]);
+        self.write(&branch, &(self.object("commit", raw) + "\n"));
+    }
+
+    /// Asks every example form, of which `left` are git's.
+    fn assert(&self, left: impl Fn(&Form) -> bool) {
+        for (form, argv) in form::examples() {
+            let git = left(&form);
+            let expected = if git {
+                Expect::Fallback
+            } else {
+                Expect::Native
+            };
+            self.h.assert(argv, expected);
+        }
     }
 
     /// Another object for git to read in place of `name`, as the ref with
@@ -154,16 +178,13 @@ const HEALTHY: &[State] = &[
     ("empty replace directory", Nothing, |lab| {
         fs::create_dir(lab.dir.join("refs/replace")).unwrap();
     }),
-    ("directory in the replace directory", Nothing, |lab| {
+    ("directory in the replace directory", Walks, |lab| {
         fs::create_dir_all(lab.dir.join("refs/replace/more")).unwrap();
     }),
-    ("lock left in the replace directory", Nothing, |lab| {
+    ("lock left in the replace directory", Walks, |lab| {
         let left = lab.replace("HEAD", "refs/replace");
         fs::rename(&left, left.with_extension("lock")).unwrap();
         lab.write("refs/replace/.hidden", "x");
-    }),
-    ("upper-case parent", Nothing, |lab| {
-        lab.commit(&format!("parent {}\n", lab.id("HEAD").to_uppercase()));
     }),
     ("shallow", History, |lab| {
         lab.write("shallow", &(lab.id("HEAD") + "\n"));
@@ -303,9 +324,7 @@ fn commit_headers_git_refuses_are_left_to_git() {
 fn replace_refs_of_a_linked_worktree_alone_are_left_to_git() {
     let lab = Lab::linked();
     lab.replace("HEAD", "refs/replace");
-    for (form, argv) in form::examples() {
-        lab.h.assert(argv, route(&form, Head));
-    }
+    lab.assert(|form| route(form, Head) == Expect::Fallback);
 }
 
 /// With the commit of another branch for a tree and no author, at HEAD or

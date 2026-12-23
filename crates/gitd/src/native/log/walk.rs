@@ -60,10 +60,14 @@ pub(in crate::native) fn walk<Id: Copy + Eq + Hash + Ord>(
 /// last `>` of the `committer` line, which must directly follow `author`.
 ///
 /// git reads some malformed commits leniently (a date it cannot find counts
-/// as 0, and the commit-graph keeps only 34 bits of it). Those and anything
-/// else unusual are `None` here: the caller falls back.
+/// as 0, and the commit-graph keeps only 34 bits of it). Those, upper-case
+/// hex and anything else unusual are `None` here: the caller falls back.
 pub(in crate::native) fn parse(raw: &[u8]) -> Option<Commit<ObjectId>> {
     let Header { parents, rest, .. } = header(raw)?;
+    let ids = &raw[..raw.len() - rest.len()];
+    if ids.iter().any(u8::is_ascii_uppercase) {
+        return None;
+    }
     let (author, rest) = split_line(rest)?;
     let (committer, _) = split_line(rest)?;
     author.strip_prefix(b"author ")?;
@@ -176,9 +180,6 @@ mod tests {
             parse(&commit(&[], ok)).unwrap().parents,
             Vec::<ObjectId>::new()
         );
-        let upper = PARENT.replace('1', "A");
-        let parsed = parse(&commit(&[&upper], ok)).unwrap();
-        assert_eq!(parsed.parents, [id(&"a".repeat(40))]);
         // git takes the last `>`, so one in the name does not matter.
         let odd_name = "committer C <x> <c@example.com> 7 +0000";
         assert_eq!(parse(&commit(&[], odd_name)).unwrap().date, 7);
@@ -207,6 +208,8 @@ mod tests {
         ] {
             assert_eq!(parse(&commit(&[], committer)), None, "{committer}");
         }
+        let upper = PARENT.replace('1', "A");
+        assert_eq!(parse(&commit(&[&upper], ok)), None);
         assert_eq!(parse(&commit(&["1111"], ok)), None);
         let no_author = format!("tree {TREE}\ncommitter C <c@example.com> 1 +0000\n");
         assert_eq!(parse(no_author.as_bytes()), None);
