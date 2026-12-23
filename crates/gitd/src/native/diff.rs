@@ -16,7 +16,7 @@ use gitd_proto::{
 };
 use gix::bstr::BString;
 
-use super::objects::Objects;
+use super::objects::{Judged, Objects};
 use super::status::{collect, staged};
 
 /// Between the index and the work tree a file is modified (`M`), deleted
@@ -99,9 +99,8 @@ pub(super) fn names(
         })
         .collect();
     if compare_worktree {
-        for (path, letter) in
-            collect::unstaged_index(repo, &index, super::status::refreshes(request))?
-        {
+        let refresh = super::status::refreshes(request);
+        for (path, letter) in collect::unstaged_index(&Judged::already(objects), &index, refresh)? {
             // Git opens the old blob when ruling out a stat-only change.
             if letter == b'M' && !paths.contains_key(&path) {
                 repo.find_blob(index.entry_by_path(path.as_ref())?.id)

@@ -16,6 +16,7 @@ use gix::status::plumbing::index_as_worktree_with_renames as worktree;
 
 use super::collect::Worktree;
 use super::submodule::{Dirty, Look, Submodules, holds_repository};
+use crate::native::objects::Judged;
 
 /// How a file whose stat data differs from the index is compared.
 #[derive(Clone, Copy)]
@@ -66,15 +67,17 @@ pub(super) struct Compared {
 /// Compares, or `None` in the states `collect::changes` lists for the work
 /// tree.
 pub(super) fn compared(
-    repo: &gix::Repository,
+    judged: &Judged<'_>,
     index: &gix::index::State,
     untracked: Untracked,
     compare: Compare,
     look: Look,
 ) -> Option<Compared> {
-    let workdir = stat_compatible_workdir(repo, index)?;
+    let repo = judged.repo();
+    let workdir = repo.workdir()?;
+    check_zero_stat_sizes(workdir, index)?;
     #[cfg(windows)]
-    let checked = super::windows_links::checked(repo, index)?;
+    let checked = super::windows_links::checked(judged, index)?;
     #[cfg(windows)]
     let index = checked.as_ref();
     let links = index.entries().iter().any(|e| e.mode == Mode::COMMIT);
@@ -150,7 +153,7 @@ pub(super) fn compared(
         return None;
     }
     super::rules::converted_as_stored(repo, index, &seen.read).then_some(())?;
-    super::rules::attribute_files_quiet(repo, index, &seen.read)?;
+    super::rules::attribute_files_quiet(judged, index, &seen.read)?;
     if untracked != Untracked::No {
         let tracked = index.entries().iter().map(|entry| entry.path(index));
         let found = seen.untracked.iter().chain(&seen.ignored);
@@ -173,9 +176,8 @@ pub(super) fn compared(
         });
         line_endings_kept(&inert, index, read.collect())?;
     }
-    let blob_read = matches!(compare, Compare::Content)
-        && (seen.read.iter().any(|(_, mode)| *mode == Mode::SYMLINK)
-            || super::rules::line_endings_guessed(repo, index, &seen.read)?);
+    let blob_read = matches!(compare, Compare::Content) && blob_read(repo, index, &seen.read)?;
+    judged.sound()?;
     Some(Compared {
         changed: seen.changed,
         untracked: seen.untracked,
@@ -183,19 +185,14 @@ pub(super) fn compared(
     })
 }
 
-/// Git's racy-index check depends on its build. Git ignores this setting,
-/// while gix can skip a content check based on it.
-fn stat_compatible_workdir<'repo>(
-    repo: &'repo gix::Repository,
+/// Whether git reads a blob to compare the `read` files (`Compared::blob_read`).
+fn blob_read(
+    repo: &gix::Repository,
     index: &gix::index::State,
-) -> Option<&'repo Path> {
-    let workdir = repo.workdir().filter(|_| {
-        repo.config_snapshot()
-            .string_implicit("gitoxide.core.useNsec")
-            .is_none()
-    })?;
-    check_zero_stat_sizes(workdir, index)?;
-    Some(workdir)
+    read: &[(BString, Mode)],
+) -> Option<bool> {
+    let link = read.iter().any(|(_, mode)| *mode == Mode::SYMLINK);
+    Some(link || super::rules::line_endings_guessed(repo, index, read)?)
 }
 
 /// Git treats a zero stat size on a nonempty blob as smudged

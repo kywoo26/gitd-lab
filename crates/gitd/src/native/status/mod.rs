@@ -88,7 +88,7 @@ fn listed(
         ignore_dirty: status.ignore_submodules == Some(IgnoreSubmodules::Dirty),
         refresh: Some(refresh),
     };
-    let changes = collect::changes(repo, head_tree, untracked, copies, look)?;
+    let changes = collect::changes(objects, head_tree, untracked, copies, look)?;
     Some((head, changes))
 }
 

@@ -21,8 +21,10 @@ enum Left {
     Head,
     /// And the comparison of files that changed in the work tree.
     Files,
+    /// And those that read no object.
+    All,
 }
-use Left::{Files, Head, History, Nothing};
+use Left::{All, Files, Head, History, Nothing};
 
 fn route(form: &Form, left: Left) -> Expect {
     let since = match form {
@@ -32,7 +34,7 @@ fn route(form: &Form, left: Left) -> Expect {
         | Form::ConfigGet(_)
         | Form::LsFilesStage(_)
         | Form::LsFilesOthers
-        | Form::SubmoduleStatus => return Expect::Native,
+        | Form::SubmoduleStatus => All,
         Form::DiffNameStatus => Files,
         Form::CatFile(_) | Form::LsTree => Head,
         Form::Status(status) if !status.branch => Head,
@@ -140,6 +142,12 @@ const HEALTHY: &[State] = &[
     ("empty replace directory", Nothing, |lab| {
         fs::create_dir(lab.dir.join("refs/replace")).unwrap();
     }),
+    ("directory in the replace directory", Nothing, |lab| {
+        fs::create_dir_all(lab.dir.join("refs/replace/more")).unwrap();
+    }),
+    ("upper-case parent", Nothing, |lab| {
+        lab.commit(&format!("parent {}\n", lab.id("HEAD").to_uppercase()));
+    }),
     ("shallow", History, |lab| {
         lab.write("shallow", &(lab.id("HEAD") + "\n"));
     }),
@@ -167,6 +175,32 @@ const REPLACED: &[State] = &[
     }),
     ("grafts", Head, |lab| {
         lab.write("info/grafts", &(lab.id("HEAD") + "\n"));
+    }),
+];
+
+/// Settings git passes over and gix follows, where that tells them apart.
+const GIX_SETTINGS: &[State] = &[
+    ("replaceRefBase", All, |lab| {
+        lab.replace("HEAD", "refs/other");
+        lab.git(&["config", "gitoxide.objects.replaceRefBase", "refs/other/"]);
+    }),
+    ("indexFile", All, |lab| {
+        let index = lab.dir.join("other-index");
+        fs::copy(lab.dir.join("index"), &index).unwrap();
+        lab.git(&["rm", "-q", "--cached", "tracked.txt"]);
+        let index = index.to_str().unwrap();
+        lab.git(&["config", "gitoxide.core.indexFile", index]);
+    }),
+    ("refsNamespace", All, |lab| {
+        let other = lab.git(&["commit-tree", EMPTY_TREE, "-m", "other"]);
+        lab.git(&["update-ref", "refs/namespaces/x/refs/heads/main", &other]);
+        lab.git(&["config", "gitoxide.core.refsNamespace", "x"]);
+    }),
+    ("parsePrecious", All, |lab| {
+        let work = lab.h.cwd.join(lab.at);
+        fs::write(work.join(".gitignore"), "$x\n").unwrap();
+        fs::write(work.join("x"), "").unwrap();
+        lab.git(&["config", "gitoxide.parsePrecious", "true"]);
     }),
 ];
 
@@ -230,6 +264,11 @@ fn replace_refs_and_grafts_are_left_to_git() {
     check(REPLACED);
 }
 
+#[test]
+fn settings_only_gix_follows_are_left_to_git() {
+    check(GIX_SETTINGS);
+}
+
 #[cfg(unix)]
 #[test]
 fn symlinked_replace_refs_are_left_to_git() {
@@ -254,4 +293,27 @@ fn replace_refs_of_a_linked_worktree_alone_are_left_to_git() {
     for (form, argv) in form::examples() {
         lab.h.assert(argv, route(&form, Head));
     }
+}
+
+/// Only refs below that name replace an object.
+#[test]
+fn a_ref_named_refs_replace_stays_native() {
+    let lab = Lab::new(Harness::new(Fixture::AheadBehind), ".", ".git");
+    lab.git(&["update-ref", "refs/replace", "HEAD"]);
+    for (_, argv) in form::examples() {
+        lab.h.assert(argv, Expect::Native);
+    }
+    lab.h.assert(&["log", "-1", "--format=%D"], Expect::Native);
+}
+
+/// With the commit of another branch for a tree and no author. git finds a
+/// ref to it and still gives it no name.
+#[test]
+fn a_submodule_at_a_malformed_commit_is_left_to_git() {
+    let h = Harness::new(Fixture::SubmoduleClean);
+    let lab = Lab::new(h, "module", ".git/modules/module");
+    lab.git(&["branch", "other"]);
+    let bad = format!("tree {}\n\nodd\n", lab.id("HEAD"));
+    lab.write("refs/heads/main", &(lab.object("commit", &bad) + "\n"));
+    lab.h.assert(&["submodule", "status"], Expect::Fallback);
 }

@@ -595,6 +595,10 @@ const STATUS_RULES: &[Rule] = &[
     ),
 ];
 
+/// Settings of gix alone, which git passes over: another base for replace
+/// refs, another index, a namespace. In no file for any form.
+const GIX_RULES: &[Rule] = &[rule("gitoxide", Names::Any, Check::Refused)];
+
 // Keep a rule common if a startup configuration reader in any supported
 // Git version reads it for all commands.
 pub(super) fn rules(form: &Form) -> impl Iterator<Item = &'static Rule> {
@@ -617,7 +621,8 @@ pub(super) fn rules(form: &Form) -> impl Iterator<Item = &'static Rule> {
     let index = submodule || matches!(form, Form::LsFilesStage(_) | Form::LsFilesOthers);
     let upstream = matches!(form, Form::Status(status) if status.branch)
         || matches!(form, Form::ForEachRef(refs) if refs.atoms.iter().copied().any(Atom::is_upstream));
-    (CONFIG_GET_RULES.iter().filter(move |_| config_get))
+    (GIX_RULES.iter())
+        .chain(CONFIG_GET_RULES.iter().filter(move |_| config_get))
         .chain(STATUS_RULES.iter().filter(move |_| status))
         .chain(SUBMODULE_RULES.iter().filter(move |_| submodule))
         .chain(INDEX_RULES.iter().filter(move |_| index))

@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use gix::{ObjectId, Repository};
 
-use super::super::objects::{Objects, header};
+use super::super::objects::Objects;
 
 /// Exact single tag, or (without tags) first exact ref in Git's name order.
 /// For an abbreviated OID, prove that no ref is reachable from HEAD.
@@ -10,6 +10,8 @@ pub(super) fn label(repo: &Repository, id: ObjectId) -> Option<String> {
     let objects = Objects::new(repo)?;
     super::super::pack_index::check(repo)?;
     let commit = objects.commit(id)?;
+    // What `header` does not look at, such as the author, is left to git too.
+    commit.decode().ok()?;
     let refs = repo.references().ok()?;
     let mut other_tips = HashSet::new();
     let (mut exact, mut tag) = (None::<String>, None);
@@ -72,7 +74,7 @@ pub(super) fn label(repo: &Repository, id: ObjectId) -> Option<String> {
                 .as_ref()
                 .is_none_or(|ids| ids.binary_search(&current).is_err())
             {
-                todo.extend(header(&objects.commit(current)?.data)?.parents);
+                todo.extend(objects.commit(current)?.decode().ok()?.parents());
             }
         }
     }
