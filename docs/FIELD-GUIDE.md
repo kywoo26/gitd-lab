@@ -83,7 +83,7 @@ A/B는 읽기 중 쓰기를 유발할 수 있는 외부 필터나 변환 설정�
 | `environment` | `names`: 직접 처리할 수 없게 하는 환경 변수. 이름이나 값이 UTF-8이 아니면 빈 배열 |
 | `arguments` | `condition`: `global-option`(명령 앞의 옵션을 지원하지 않음), `unregistered-command`(등록된 명령이 아님). 등록된 명령인데 인자 조합을 지원하지 않으면 대신 `command`: 명령 이름 |
 | `git-version` | `version`: PATH의 Git이 2.44 미만일 때 그 버전. 확인하지 못했으면 `null` |
-| `repository` | `condition`: `not-opened`(저장소를 찾거나 열지 못함), `untrusted`(소유자가 다름), `bare`, `promisor-remote`(partial clone), `object-format`(SHA-1이 아님), `ref-storage`(reftable 등), `alternates`, `discovery`(Git이 다른 `.git`을 먼저 찾거나 작업 트리가 현재 디렉터리의 상위가 아님), `git-dir`(`.git`의 구조나 HEAD), `packed-refs`, `inside-git-dir`(작업 트리가 필요한 명령을 `.git` 안에서 실행. 이 조건만 `config` 다음에 본다) |
+| `repository` | `condition`: `not-opened`(저장소를 찾거나 열지 못함. SHA-256 저장소도 지금 빌드에서는 여기서 걸린다), `untrusted`(소유자가 다름), `bare`, `promisor-remote`(`remote.*.promisor`나 `remote.*.partialclonefilter` 키가 있음. 키만 보므로 값이 `false`이거나 partial clone이 아니어도 걸린다), `object-format`(열렸지만 SHA-1이 아님), `ref-storage`(reftable 등), `alternates`, `discovery`(Git이 다른 `.git`을 먼저 찾거나 작업 트리가 현재 디렉터리의 상위가 아님), `git-dir`(`.git`의 구조나 HEAD), `packed-refs`, `inside-git-dir`(작업 트리가 필요한 명령을 `.git` 안에서 실행. 이 조건만 `config` 다음에 본다) |
 | `config` | `names`: 허용하지 않는 키나 값이 있는 설정 키. 설정 파일을 Git과 같게 읽었는지 확인하지 못했으면 대신 `condition`: `files` |
 | `command` | `command`: 명령 이름. 명령 안에서 걸린 조건은 나오지 않는다 |
 

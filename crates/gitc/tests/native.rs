@@ -27,6 +27,7 @@ use std::process::{Output, Stdio};
 use common::{Expect, Harness, gitd};
 use gitd_proto::client::{self, Outcome};
 use gitd_proto::frame::Route;
+use gitd_proto::request::Request;
 use testkit::{Fixture, assert_git_eq};
 
 use Expect::{Fallback, Native};
@@ -239,6 +240,11 @@ fn the_stdio_helper_answers_in_process() {
 }
 
 fn assert_stdio(harness: &Harness, args: &[&str], expect: Expect) {
+    assert_stdio_request(harness, &harness.request(args), args, expect);
+}
+
+/// The helper is sent `request` as it is; git runs with `args`.
+fn assert_stdio_request(harness: &Harness, request: &Request, args: &[&str], expect: Expect) {
     let mut helper = harness.command(gitd());
     helper
         .arg("--stdio")
@@ -248,11 +254,10 @@ fn assert_stdio(harness: &Harness, args: &[&str], expect: Expect) {
     let mut stdin = helper.stdin.take().unwrap();
     let mut from_helper = BufReader::new(helper.stdout.take().unwrap());
     let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
-    let request = harness.request(args);
     let outcome = client::exchange(
         &mut stdin,
         &mut from_helper,
-        &request,
+        request,
         &mut stdout,
         &mut stderr,
     );

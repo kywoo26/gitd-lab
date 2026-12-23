@@ -49,7 +49,8 @@ async function explain({ argv, input, helper }, { gitd, cwd, env }) {
   if (input !== undefined) return { stage: 'client', condition: 'stdin' };
   const { stdout } = await promisify(execFile)(gitd, ['explain', ...argv], { cwd, env });
   const { route, ...reason } = JSON.parse(stdout);
-  assert.equal(route, 'fallback', `gitd explain ${argv.join(' ')}`);
+  assert.ok(route === 'fallback' && typeof reason.stage === 'string',
+    `gitd explain ${argv.join(' ')}: ${stdout}`);
   return reason;
 }
 

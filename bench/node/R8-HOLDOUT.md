@@ -88,7 +88,8 @@ stdin 문자열(있는 경우), spawn과 helper 각각의 route·종료 코드·
 fallback한 호출의 `reason`은 같은 디렉터리와 환경에서 실행한
 [`gitd explain`](../../docs/FIELD-GUIDE.md#호출이-fallback한-이유-보기)의 결과이고,
 stdin 때문에 데몬에 보내지 않은 호출은 `client` 단계의 `stdin`으로 적는다. suite의
-`reasons`는 이유별 개수다. `explain`이 native라고 답하면 실행을 실패로 끝낸다.
+`reasons`는 이유별 개수다. `explain`이 native라고 답하거나 `stage`를 내지 않으면
+실행을 실패로 끝낸다.
 `daemon`은 Node 클라이언트가 반환한 값이며 전송 복구도 fallback에 포함될 수 있다.
 실행 오류는 `error`와 `missing`으로 남기며, fixture 준비 실패 시 suite 전체를
 결측으로 남긴다. 불일치, 결측, 예상 밖 경로 또는 24건의 기준 Git 종료 코드가

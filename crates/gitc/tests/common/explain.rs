@@ -9,15 +9,24 @@ use super::common::{Harness, gitd};
 const NATIVE: &str = "{\"route\":\"native\"}\n";
 
 /// What `explain` prints, after checking that the stdio helper takes the
-/// same route.
+/// route it names for the very same arguments.
 fn explain(harness: &Harness, args: &[&str]) -> String {
-    let explained = harness.command(gitd()).arg("explain").args(args).output();
+    let mut request = harness.request(args);
+    // Without the option `Harness::request` puts first.
+    request.argv = args.iter().map(|&arg| arg.to_owned()).collect();
+    let mut explained = harness.command(gitd());
+    let explained = explained.arg("explain").args(&request.argv).output();
     let explained = explained.unwrap();
     assert!(explained.status.success(), "{explained:?}");
     assert_eq!(explained.stderr, b"");
     let line = String::from_utf8(explained.stdout).unwrap();
-    let native = line == NATIVE;
-    super::assert_stdio(harness, args, if native { Native } else { Fallback });
+    assert_eq!(line.lines().count(), 1, "{line}");
+    let said: serde_json::Value = serde_json::from_str(&line).unwrap();
+    let native = said["route"] == "native";
+    assert!(native || said["route"] == "fallback", "{line}");
+    assert_eq!(said["stage"].is_string(), !native, "{line}");
+    let expect = if native { Native } else { Fallback };
+    super::assert_stdio_request(harness, &request, args, expect);
     line
 }
 
