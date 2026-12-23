@@ -9,6 +9,8 @@
 #[path = "common/commit_graph.rs"]
 mod commit_graph;
 mod common;
+#[path = "common/explain.rs"]
+mod explain;
 #[path = "common/for_each_ref.rs"]
 mod for_each_ref;
 #[path = "common/log_replace.rs"]

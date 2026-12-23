@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
-import { parseArgs } from 'node:util';
+import { parseArgs, promisify } from 'node:util';
 import { withAppScenarios } from './app-fixture.mjs';
 import { modes, withMode } from './modes.mjs';
 
@@ -39,6 +40,28 @@ async function replay(comparisons, options, rows) {
       : ['native', 'fallback'].includes(helper.route) && helper.daemon === true);
     return { row: i + 1, argv, input, git: encode(git), helper: encode(helper), comparison, routeValid };
   });
+}
+
+// Why a fallback row fell back: `gitd explain` in the helper's directory and
+// environment. A call with stdin never left the Node client.
+async function explain({ argv, input, helper }, { gitd, cwd, env }) {
+  if (helper.route !== 'fallback') return undefined;
+  if (input !== undefined) return { stage: 'client', condition: 'stdin' };
+  const { stdout } = await promisify(execFile)(gitd, ['explain', ...argv], { cwd, env });
+  const { route, ...reason } = JSON.parse(stdout);
+  assert.equal(route, 'fallback', `gitd explain ${argv.join(' ')}`);
+  return reason;
+}
+
+function countReasons(calls) {
+  const counts = {};
+  for (const { reason } of calls) {
+    if (!reason) continue;
+    const { stage, ...detail } = reason;
+    const name = [stage, ...Object.entries(detail).map(([key, value]) => `${key}=${value}`)].join(' ');
+    counts[name] = (counts[name] ?? 0) + 1;
+  }
+  return counts;
 }
 
 function encode(result) {
@@ -91,6 +114,8 @@ try {
         call.git.code === (expectedFailures.includes(call.row) ? 1 : 0));
       suite.valid = suite.oracleValid && !suite.counts.missing &&
         !suite.counts.mismatches && !suite.counts.invalidRoutes;
+      for (const call of suite.calls) call.reason = await explain(call, { gitd, cwd, env });
+      suite.reasons = countReasons(suite.calls);
     }
   });
 } catch (error) {
@@ -109,8 +134,11 @@ for (const [file, denominator, sha256] of inputs) {
 report.valid = !failure && report.suites.every(suite => suite.valid);
 await mkdir(out, { recursive: true });
 await writeFile(resolve(out, 'coverage.json'), JSON.stringify(report, null, 2) + '\n');
-for (const { file, denominator, counts, valid } of report.suites) {
+for (const { file, denominator, counts, reasons = {}, valid } of report.suites) {
   process.stdout.write(`${file} (${denominator}) ${JSON.stringify(counts)} valid=${valid}\n`);
+  for (const [name, count] of Object.entries(reasons).sort((a, b) => b[1] - a[1])) {
+    process.stdout.write(`  ${count} ${name}\n`);
+  }
 }
 if (failure) throw failure;
 if (!report.valid) process.exitCode = 1;
