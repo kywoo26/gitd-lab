@@ -24,7 +24,7 @@ pub enum Plan {
 /// A client that is itself a process asks before it connects: a call the
 /// daemon would not answer itself is cheaper to run directly.
 pub fn is_native(argv: &[String]) -> bool {
-    crate::form::parse(argv).is_some()
+    crate::form::parse(argv).is_ok()
 }
 
 /// Decides from the arguments and the caller's environment.

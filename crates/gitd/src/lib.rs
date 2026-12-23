@@ -94,15 +94,17 @@ pub fn repeat(
     let cwd = cwd.map_err(|_| io::Error::other("the current directory is not Unicode"))?;
     let env = gitd_proto::env::compared(std::env::vars_os());
     let request = Request { cwd, argv, env };
+    // Only the answer is measured, not which git is installed.
+    let supported = git::Check::from(Ok(()));
     let (mut native, mut last) = (0, None);
     let started = Instant::now();
     for _ in 0..count {
-        let answer = native::answer(&request);
-        native += u32::from(matches!(answer, native::Answer::Native(_)));
+        let answer = native::answer(&request, &supported);
+        native += u32::from(answer.is_ok());
         last = Some(answer);
     }
     let elapsed = started.elapsed().as_nanos();
-    if let Some(native::Answer::Native(reply)) = last {
+    if let Some(Ok(reply)) = last {
         stdout.write_all(&reply.stdout)?;
     }
     writeln!(

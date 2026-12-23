@@ -1,7 +1,6 @@
 //! Response writes to a local client must eventually make progress.
 
 use std::io::{self, BufReader};
-use std::sync::OnceLock;
 use std::time::Duration;
 #[cfg(windows)]
 use std::{cell::RefCell, os::windows::io::OwnedHandle};
@@ -9,7 +8,7 @@ use std::{cell::RefCell, os::windows::io::OwnedHandle};
 #[cfg(unix)]
 use interprocess::local_socket::{Stream, traits::Stream as _};
 
-use crate::{idle::Activity, serve};
+use crate::{git, idle::Activity, serve};
 
 const WRITE_TIMEOUT: Duration = Duration::from_secs(2);
 
@@ -17,7 +16,7 @@ const WRITE_TIMEOUT: Duration = Duration::from_secs(2);
 pub(crate) fn serve(
     client: &Stream,
     activity: &Activity,
-    supports_native: &OnceLock<bool>,
+    supports_native: &git::Check,
 ) -> io::Result<()> {
     client.set_send_timeout(Some(WRITE_TIMEOUT))?;
     serve::requests(BufReader::new(client), Some(activity), |request| {
@@ -37,7 +36,7 @@ use tokio::{
 pub(crate) fn serve(
     client: named_pipe::DuplexPipeStream<Bytes>,
     activity: &Activity,
-    supports_native: &OnceLock<bool>,
+    supports_native: &git::Check,
     runtime: &Handle,
 ) -> io::Result<()> {
     let io = PipeIo {
