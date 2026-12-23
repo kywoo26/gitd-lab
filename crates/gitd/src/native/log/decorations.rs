@@ -10,7 +10,7 @@
 //!
 //! git passes over a ref it cannot resolve; here that is a fallback.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use gix::ObjectId;
 use gix::bstr::{BString, ByteSlice};
@@ -38,6 +38,8 @@ pub(super) struct Decorations {
     by_commit: HashMap<ObjectId, Vec<Decoration>>,
     /// The branch HEAD is on.
     head_branch: Option<BString>,
+    /// Everything but trees that the refs lead to.
+    not_trees: HashSet<ObjectId>,
 }
 
 /// The refs the default filter keeps (`ref_namespace` entries with a
@@ -104,6 +106,9 @@ impl Decorations {
     ) -> Option<()> {
         loop {
             let header = repo.try_find_header(id).ok()??;
+            if header.kind() != gix::object::Kind::Tree {
+                self.not_trees.insert(id);
+            }
             match header.kind() {
                 gix::object::Kind::Commit => {
                     let decoration = Decoration { kind, name };
@@ -124,6 +129,11 @@ impl Decorations {
                 _ => return Some(()),
             }
         }
+    }
+
+    /// Whether git, having loaded these, refuses `id` as the tree of a commit.
+    pub(super) fn not_a_tree(&self, id: &ObjectId) -> bool {
+        self.not_trees.contains(id)
     }
 
     /// `format_decorations` with `%D`'s empty prefix and suffix.
@@ -210,6 +220,7 @@ mod tests {
         Decorations {
             by_commit: HashMap::from([(id(1), list)]),
             head_branch: head_branch.map(BString::from),
+            not_trees: HashSet::new(),
         }
     }
 

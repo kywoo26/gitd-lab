@@ -16,32 +16,13 @@ pub(super) fn answer(list: &RevList, repo: &gix::Repository, cwd: &Path) -> Opti
     if !explicit && !absent(&cwd.join(format!("{left}..{right}"))) {
         return None;
     }
-    let history = History::new(Objects::new(repo)?)?;
-    match list {
-        RevList::Count(_) => count(&history, range),
-        RevList::Parents { .. } => parents(&history, range),
-    }
-}
-
-fn count(history: &History<'_>, revs: &[String; 2]) -> Option<Vec<u8>> {
-    let [left, right] = history.endpoints(revs)?;
-    let mut walk = history.walk(left);
-    for id in walk.by_ref() {
-        id.ok()?;
-    }
-    // Retain the visited set as the exclusion set for the right side.
-    walk.start(right);
-    let mut count = 0_i32;
-    for id in walk {
-        id.ok()?;
-        count = count.checked_add(1)?;
-    }
-    Some(format!("{count}\n").into_bytes())
-}
-
-fn parents(history: &History<'_>, revs: &[String; 2]) -> Option<Vec<u8>> {
+    let commits = History::new(Objects::new(repo)?)?.range(range, |_| false)?;
     let mut out = Vec::new();
-    for (id, commit) in history.ordered_range(revs, usize::MAX)? {
+    if let RevList::Count(_) = list {
+        writeln!(out, "{}", commits.len()).ok()?;
+        return Some(out);
+    }
+    for (id, commit) in commits {
         write!(out, "{id}").ok()?;
         for parent in commit.parents {
             write!(out, " {parent}").ok()?;

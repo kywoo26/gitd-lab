@@ -63,6 +63,22 @@ pub(super) fn walk_record(
     })
 }
 
+/// The generation number git compares (`commit_graph_generation`): one that
+/// is higher than any parent's, and highest outside the graph. `None` if git
+/// cannot read it.
+pub(super) fn generation(repo: &Repository, graph: &Graph, id: &ObjectId) -> Option<u64> {
+    let Some(record) = graph.commit_by_id(id) else {
+        return Some(u64::MAX);
+    };
+    let version = repo
+        .config_snapshot()
+        .integer("commitGraph.generationVersion");
+    if graph.corrected_commit_dates_available() && version.is_none_or(|version| version >= 2) {
+        return record.corrected_commit_date().ok()?;
+    }
+    Some(record.generation().into())
+}
+
 fn open(path: &Path, kind: Kind) -> Option<File> {
     let file = File::at(path).ok()?;
     (file.object_hash() == kind).then_some(file)
