@@ -113,7 +113,7 @@ pub(super) fn parse(args: &[String], utf8_output: bool) -> Option<Log> {
             if let Some(pair) = super::revision::range(arg) {
                 range.replace(pair).is_none().then_some(())?;
             } else {
-                reference = Some(Rev::parse(arg)?.local()?);
+                reference = Some(Rev::parse(arg)?);
                 args.next().is_none().then_some(())?;
             }
             continue;

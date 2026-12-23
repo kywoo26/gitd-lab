@@ -17,11 +17,12 @@
 
 mod attributes;
 
-use std::io::ErrorKind;
 use std::path::Path;
 
-use gitd_proto::form::Show;
+use gitd_proto::form::{Rev, Show};
 use gix::object::Kind;
+
+use super::revision::{absent, unambiguous};
 
 /// The largest blob answered. A larger one is read from the object
 /// database by git, which streams it.
@@ -46,33 +47,32 @@ pub(super) fn answer(show: &Show, repo: &gix::Repository, cwd: &Path) -> Option<
     // `show` loads the notes of the default ref, even for a blob (the ref
     // `core.notesRef` names, `GIT_NOTES_REF` is not an accepted variable):
     // git dies on one that is not a notes tree, and warns on stderr of one
-    // that is broken or dangling. Any such ref is a ref git reads.
-    if config.string("core.notesRef").is_some()
-        || !matches!(repo.try_find_reference("refs/notes/commits"), Ok(None))
-    {
+    // that is broken or dangling. It looks the name up as any revision, so
+    // `refs/tags/refs/notes/commits` is such a ref as well.
+    if config.string("core.notesRef").is_some() {
         return None;
     }
+    unambiguous(repo, "refs/notes/commits", None)?;
     // And it reads the mailmap, whatever the blob is, and says on stderr of
     // a file it cannot open.
     if super::mailmap_files::on(repo) {
         super::mailmap_files::opens(repo)?;
     }
     // Git registers shallow IDs as commits, which can affect blob lookup.
-    if !super::revision::absent(&repo.common_dir().join("shallow")) {
+    if !absent(&repo.common_dir().join("shallow")) {
         return None;
     }
     let objects = super::objects::Objects::new(repo)?;
     super::commit_graph::load(repo).ok()?;
     // git dies on an argument that is also the name of a file. On Windows a
-    // name with a colon is not one (a path with a slash after it is not even
-    // a valid name, which git reads as a missing file).
-    if !cfg!(windows) {
-        match cwd.join(target.name()).symlink_metadata() {
-            Err(error)
-                if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {}
-            _ => return None,
-        }
-    }
+    // colon ends the name of a drive, if that is one letter, or of a file
+    // with a stream of the name after it.
+    let clear = match &target.rev {
+        _ if !cfg!(windows) => absent(&cwd.join(target.name())),
+        Rev::Name(name) => name.len() > 1 && absent(&cwd.join(name)),
+        Rev::Head | Rev::Id(_) => true,
+    };
+    clear.then_some(())?;
     if show.textconv {
         attributes::quiet(repo, &target.path, &textconv_drivers(config.plumbing()))?;
     }

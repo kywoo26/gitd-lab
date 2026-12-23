@@ -32,7 +32,7 @@ use mailmap::Mailmap;
 
 use super::mailmap_files;
 use super::objects::{Objects, no_loose_replace_refs};
-use super::revision::{Take, absent, resolve};
+use super::revision::{absent, resolve};
 
 pub(super) fn answer(log: &Log, repo: &gix::Repository) -> Option<Vec<u8>> {
     let objects = plain_history(repo, log.range.is_none())?;
@@ -101,7 +101,7 @@ pub(super) fn answer(log: &Log, repo: &gix::Repository) -> Option<Vec<u8>> {
         ids
     } else {
         let start = log.reference.as_ref().unwrap_or(&Rev::Head);
-        let start = resolve(repo, start, Take::Branch)?;
+        let start = resolve(repo, start)?;
         walk::walk(start, max_count, read)?
     };
     if log.reverse {

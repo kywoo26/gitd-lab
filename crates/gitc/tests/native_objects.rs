@@ -176,6 +176,7 @@ mod cat_file {
 
     const ARGS: &[(&str, Expect)] = &[
         ("HEAD:tracked.txt", Native),
+        ("main:tracked.txt", Native),
         // Not names of blobs: git prints a tree's size, or an error.
         ("HEAD:", Fallback),
         ("HEAD:missing", Fallback),
@@ -187,7 +188,6 @@ mod cat_file {
         ("head:tracked.txt", Fallback),
         ("HEAD~0:tracked.txt", Fallback),
         ("@:tracked.txt", Fallback),
-        ("main:tracked.txt", Fallback),
         (":tracked.txt", Fallback),
         (":0:tracked.txt", Fallback),
         ("HEAD^{tree}:tracked.txt", Fallback),
@@ -232,7 +232,12 @@ mod cat_file {
             }
             let harness = Harness::new(fixture);
             for &(name, native) in ARGS {
-                let expect = if native == Native { expect } else { Fallback };
+                let expect = match (native, fixture) {
+                    // Only HEAD is ambiguous there.
+                    (Native, Fixture::AmbiguousHead) if name.starts_with("main") => Native,
+                    (Native, _) => expect,
+                    _ => Fallback,
+                };
                 harness.assert(&["cat-file", "-s", name], expect);
             }
         }
@@ -2022,6 +2027,7 @@ mod show_reads {
             "--textconv",
             "HEAD:tracked.txt",
         ],
+        &["show", "main:tracked.txt"],
     ];
 
     fn run(name: &str, setup: impl FnOnce(&Repo), expect: Expect) {
@@ -2149,6 +2155,34 @@ mod show_reads {
             },
             Fallback,
         );
+    }
+
+    /// Git looks for it in every place that it looks for a revision in.
+    #[test]
+    fn the_default_notes_ref_is_looked_up_as_a_revision() {
+        for place in [
+            "refs/{}",
+            "refs/tags/{}",
+            "refs/heads/{}",
+            "refs/remotes/{}",
+            "refs/remotes/{}/HEAD",
+        ] {
+            let full = place.replace("{}", "refs/notes/commits");
+            // Git packs no branch that is not a commit.
+            let branch = full.starts_with("refs/heads/");
+            let target = if branch { "HEAD" } else { "HEAD:tracked.txt" };
+            for packed in [false, true] {
+                let setup = |r: &Repo| {
+                    let path = r.path().join(".git").join(&full);
+                    fs::create_dir_all(path.parent().unwrap()).unwrap();
+                    fs::write(path, git(r, &["rev-parse", target])).unwrap();
+                    if packed {
+                        git(r, &["pack-refs", "--all"]);
+                    }
+                };
+                run(&format!("{full}, packed {packed}"), setup, Fallback);
+            }
+        }
     }
 
     /// The mailmap git reads for every `show` unless `log.mailmap` is off:

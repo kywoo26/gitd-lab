@@ -12,7 +12,7 @@ use gix::index::entry::{Flags, Mode};
 use gix::{ObjectId, Repository};
 
 use super::config::{Value, valid};
-use super::revision::{Take, resolve};
+use super::revision::resolve;
 use gitd_proto::form::{Form, Rev};
 
 pub(super) fn answer(repo: &Repository, cwd: &Path) -> Option<Vec<u8>> {
@@ -75,9 +75,9 @@ pub(super) fn answer(repo: &Repository, cwd: &Path) -> Option<Vec<u8>> {
 
         let child = if metadata(&checkout.join(".git")).ok()?.is_some() {
             Some(
-                super::open(&checkout, &Form::RevParseHead, None)
+                super::open(&checkout, &Form::RevParseRev(Rev::Head), None)
                     .ok()
-                    .filter(|r| r.workdir() == Some(checkout.as_path()))?,
+                    .filter(|(r, _)| r.workdir() == Some(checkout.as_path()))?,
             )
         } else {
             None
@@ -90,7 +90,7 @@ pub(super) fn answer(repo: &Repository, cwd: &Path) -> Option<Vec<u8>> {
                     .string(format!("submodule.{name}.url").as_str())
                     .is_some()
             });
-        let Some(child) = child.filter(|_| active) else {
+        let Some((child, packed)) = child.filter(|_| active) else {
             writeln!(out, "-{} {display}", entry.id).ok()?;
             continue;
         };
@@ -100,9 +100,10 @@ pub(super) fn answer(repo: &Repository, cwd: &Path) -> Option<Vec<u8>> {
         {
             return None;
         }
-        let id = resolve(&child, &Rev::Head, Take::Branch)?;
+        let id = resolve(&child, &Rev::Head)?;
         let state = if id == entry.id { ' ' } else { '+' };
         let label = describe::label(&child, id)?;
+        packed.unchanged().then_some(())?;
         writeln!(out, "{state}{id} {display} ({label})").ok()?;
     }
     Some(out)

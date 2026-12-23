@@ -41,7 +41,7 @@ fn tree_diff(args: &[String], separator: bool) -> Option<Form> {
             "--no-renames" if !no_renames => no_renames = true,
             "--name-status" if output.is_none() => output = Some(DiffOutput::NameStatus),
             "--name-only" if output.is_none() => output = Some(DiffOutput::NameOnly),
-            name if base.is_none() => base = Some(Rev::parse(name)?.local()?),
+            name if base.is_none() => base = Some(Rev::parse(name)?),
             _ => return None,
         }
     }

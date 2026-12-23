@@ -11,7 +11,7 @@ use super::Harness;
 
 pub(crate) struct Exchange {
     pub(super) outcome: Result<Outcome, Failure>,
-    pub(super) stdout: Vec<u8>,
+    pub(crate) stdout: Vec<u8>,
     pub(super) stderr: Vec<u8>,
     received: bool,
 }
@@ -57,7 +57,7 @@ impl Exchange {
 }
 
 impl Harness {
-    pub(super) fn exchange(&self, conn: socket::Conn, request: &Request) -> Exchange {
+    pub(crate) fn exchange(&self, conn: socket::Conn, request: &Request) -> Exchange {
         let first = Exchange::send(&conn, &conn, request);
         // Release the old pipe handle before starting another Windows listener.
         drop(conn);

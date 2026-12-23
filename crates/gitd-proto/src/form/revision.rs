@@ -1,8 +1,5 @@
-//! One revision, as an argument names it.
-//!
-//! `Rev::parse` is the only grammar. Commands still differ in what they take,
-//! and say so with a limit on the parsed revision (`unnamed`, `local`,
-//! `endpoint`) in place of a grammar of their own.
+//! One revision, as an argument names it. `Rev::parse` is the only grammar,
+//! and every command that takes a revision takes all of it.
 
 /// A revision, with its kind settled here. The daemon does not read the
 /// string again to tell an ID from a name.
@@ -31,6 +28,7 @@ impl Rev {
             !part.is_empty()
                 && !part.starts_with('.')
                 && !part.ends_with('.')
+                && part.strip_suffix(".lock").is_none()
                 && part
                     .bytes()
                     .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
@@ -46,37 +44,6 @@ impl Rev {
             Self::Head => "HEAD",
             Self::Id(name) | Self::Name(name) => name,
         }
-    }
-
-    /// The full name of the local branch that a name may stand for.
-    pub fn branch(&self) -> Option<String> {
-        let Self::Name(name) = self else { return None };
-        let short = name.strip_prefix("refs/heads/").unwrap_or(name);
-        Some(format!("refs/heads/{short}"))
-    }
-
-    /// `<rev>:<path>` and `<rev>^{commit}` take no name.
-    pub(super) fn unnamed(self) -> Option<Self> {
-        (!matches!(self, Self::Name(_))).then_some(self)
-    }
-
-    /// `log -1 <rev> --` and `diff <rev>` take the plain name of a local
-    /// branch, with or without `refs/heads/`: a letter first, no dot, and not
-    /// all hex digits where that is longer than an ID.
-    pub(super) fn local(self) -> Option<Self> {
-        if let Self::Name(name) = &self {
-            let branch = name.strip_prefix("refs/heads/").unwrap_or(name);
-            let letter = branch.starts_with(|c: char| c.is_ascii_alphabetic());
-            let long_hex = name.len() > 40 && hex(name);
-            (letter && !branch.contains('.') && !long_hex).then_some(())?;
-        }
-        Some(self)
-    }
-
-    /// The ends of a range and `merge-base` take any name but one with a
-    /// component that starts with `-`.
-    pub(super) fn endpoint(self) -> Option<Self> {
-        (!self.as_str().contains("/-")).then_some(self)
     }
 }
 
@@ -101,66 +68,71 @@ pub(super) fn range(name: &str) -> Option<[Rev; 2]> {
 }
 
 pub(super) fn pair(left: &str, right: &str) -> Option<[Rev; 2]> {
-    let end = |name| Rev::parse(name)?.endpoint();
-    Some([end(left)?, end(right)?])
+    Some([Rev::parse(left)?, Rev::parse(right)?])
 }
 
 #[cfg(test)]
 mod tests {
     use super::Rev;
 
-    /// Every spelling with the limits it is within: `unnamed`, `local` and
-    /// `endpoint`. `None` is a spelling no command takes.
     #[test]
-    fn one_grammar_and_the_limits_of_the_commands() {
+    fn one_grammar_for_every_command() {
         let [id, long, upper] = ["a".repeat(40), "a".repeat(41), "A".repeat(40)];
         let [digits, short] = ["1".repeat(40), "1".repeat(39)];
-        for (name, limits) in [
-            ("HEAD", Some([true, true, true])),
-            (&id, Some([true, true, true])),
-            (&digits, Some([true, true, true])),
-            ("main", Some([false, true, true])),
-            ("abc", Some([false, true, true])),
-            ("team/_topic-", Some([false, true, true])),
-            ("worktrees-old/topic", Some([false, true, true])),
-            ("refs/heads/main", Some([false, true, true])),
-            ("refs/heads/deadbeef", Some([false, true, true])),
-            ("refs/heads/main-worktree/HEAD", Some([false, true, true])),
+        for (taken, names) in [
             (
-                "refs/heads/worktrees/linked/HEAD",
-                Some([false, true, true]),
+                true,
+                &[
+                    "HEAD",
+                    &id,
+                    &digits,
+                    "main",
+                    "abc",
+                    "feat.x",
+                    "1topic",
+                    "_topic",
+                    &long,
+                    "team/_topic-",
+                    "team/-topic",
+                    "topic.locked/x",
+                    "worktrees-old/topic",
+                    "refs/heads/main",
+                    "refs/heads/1topic",
+                    "refs/heads/deadbeef",
+                    "refs/heads/main-worktree/HEAD",
+                    "refs/heads/worktrees/linked/HEAD",
+                ][..],
             ),
-            ("team/-topic", Some([false, true, false])),
-            ("feat.x", Some([false, false, true])),
-            ("1topic", Some([false, false, true])),
-            ("_topic", Some([false, false, true])),
-            ("refs/heads/1topic", Some([false, false, true])),
-            (&long, Some([false, false, true])),
-            ("", None),
-            ("@", None),
-            ("-topic", None),
-            ("deadbeef", None),
-            (&upper, None),
-            (&short, None),
-            ("topic/", None),
-            ("topic//x", None),
-            ("topic/.x", None),
-            ("topic.", None),
-            ("a..b", None),
-            ("HEAD~1", None),
-            ("HEAD^", None),
-            ("@{u}", None),
-            ("main-worktree/HEAD", None),
-            ("main-worktree/ORIG_HEAD", None),
-            ("worktrees/linked/HEAD", None),
+            (
+                false,
+                &[
+                    "",
+                    "@",
+                    "-topic",
+                    "deadbeef",
+                    &upper,
+                    &short,
+                    "topic/",
+                    "topic//x",
+                    "topic/.x",
+                    "topic.",
+                    "topic.lock",
+                    "topic.lock/x",
+                    "a..b",
+                    "HEAD~1",
+                    "HEAD^",
+                    "@{u}",
+                    "main-worktree/HEAD",
+                    "main-worktree/ORIG_HEAD",
+                    "worktrees/linked/HEAD",
+                ],
+            ),
         ] {
-            let rev = Rev::parse(name);
-            assert!(rev.iter().all(|rev| rev.as_str() == name), "{name}");
-            let within = rev.map(|rev| {
-                let limits = [Rev::unnamed, Rev::local, Rev::endpoint];
-                limits.map(|limit| limit(rev.clone()).is_some())
-            });
-            assert_eq!(within, limits, "{name}");
+            for &name in names {
+                let rev = Rev::parse(name);
+                assert_eq!(rev.is_some(), taken, "{name}");
+                assert!(rev.iter().all(|rev| rev.as_str() == name), "{name}");
+            }
         }
     }
 

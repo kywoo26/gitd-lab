@@ -4,10 +4,10 @@ use std::path::Path;
 
 use gitd_proto::form::{Rev, RevParsePart};
 
-use super::revision::{Take, resolve};
+use super::revision::resolve;
 
-pub(super) fn head(repo: &gix::Repository) -> Option<Vec<u8>> {
-    let id = resolve(repo, &Rev::Head, Take::Direct)?;
+pub(super) fn revision(rev: &Rev, repo: &gix::Repository) -> Option<Vec<u8>> {
+    let id = resolve(repo, rev)?;
     Some(format!("{id}\n").into_bytes())
 }
 
@@ -22,8 +22,8 @@ pub(super) fn answer(
     let mut stdout = Vec::new();
     for part in parts {
         let path = match part {
-            RevParsePart::Head => {
-                stdout.extend(head(repo)?);
+            RevParsePart::Rev(rev) => {
+                stdout.extend(revision(rev, repo)?);
                 continue;
             }
             RevParsePart::ShowToplevel => repo.workdir()?,

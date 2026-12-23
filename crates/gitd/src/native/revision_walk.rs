@@ -18,7 +18,7 @@ use super::{
     commit_graph,
     log::Commit,
     objects::{Objects, no_loose_replace_refs},
-    revision::{Take, absent, resolve},
+    revision::{absent, resolve},
 };
 use commits::Commits;
 
@@ -59,7 +59,7 @@ impl<'repo> History<'repo> {
     }
 
     pub(super) fn endpoints(&self, [left, right]: &[Rev; 2]) -> Option<[ObjectId; 2]> {
-        let end = |rev| resolve(self.objects.repo(), rev, Take::AnyRef);
+        let end = |rev| resolve(self.objects.repo(), rev);
         Some([end(left)?, end(right)?])
     }
 

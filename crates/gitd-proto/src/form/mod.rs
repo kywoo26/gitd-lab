@@ -162,14 +162,14 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
     let (objects, object_query) = for_each_ref::objects_example();
     let rev_parse = vec![RevParsePart::ShowToplevel, RevParsePart::AbsoluteGitDir];
     [
-        Form::RevParseHead,
+        Form::RevParseRev(Rev::Head),
         Form::RevParse(rev_parse),
         Form::SymbolicRef,
         Form::MergeBase([Rev::Head, Rev::Head]),
         Form::RevList(RevList::Count([Rev::Head, Rev::Head])),
         Form::Log(log),
         Form::CatFile(CatFile::Size(size.clone())),
-        Form::LsTree,
+        Form::LsTree(Rev::Head),
         Form::LsFilesOthers,
         Form::LsFilesStage(files),
         Form::Show(Show {
@@ -187,7 +187,7 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
     .chain(diff::examples())
     .map(|form| {
         let argv: &'static [&'static str] = match &form {
-            Form::RevParseHead => &["rev-parse", "HEAD"],
+            Form::RevParseRev(_) => &["rev-parse", "HEAD"],
             Form::RevParse(_) => &["rev-parse", "--show-toplevel", "--absolute-git-dir"],
             Form::SymbolicRef => &["symbolic-ref", "--quiet", "--short", "HEAD"],
             Form::MergeBase(_) => &["merge-base", "--is-ancestor", "HEAD", "HEAD"],
@@ -203,7 +203,7 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
             ],
             Form::Log(_) => &["log", "-n", "1", "--format=%H"],
             Form::CatFile(_) => &["cat-file", "-s", "HEAD:tracked.txt"],
-            Form::LsTree => &["ls-tree", "-r", "--name-only", "-z", "HEAD", "--"],
+            Form::LsTree(_) => &["ls-tree", "-r", "--name-only", "-z", "HEAD", "--"],
             Form::LsFilesOthers => &["ls-files", "--others", "--exclude-standard", "-z", "--"],
             Form::LsFilesStage(_) => &["ls-files", "--stage", "--", "tracked.txt"],
             Form::Show(_) => &["show", "--textconv", "HEAD:tracked.txt"],
@@ -353,7 +353,7 @@ mod tests {
             (&["blame", "a"], Command),
             (&["-c", quoted, "blame", "a"], Command),
             (&["-c", utf8, "blame", "a"], Command),
-            (&["-c", utf8, "rev-parse", "x"], Arguments("rev-parse")),
+            (&["-c", utf8, "rev-parse", "x^"], Arguments("rev-parse")),
             // The word after an unknown option need not be the command.
             (&["-C", "dir", "log"], GlobalOption),
             (&["--git-dir=.git", "log"], GlobalOption),
@@ -397,10 +397,10 @@ mod tests {
         };
         let show = textconv_example();
         let cases: &[(&[&str], Option<Form>)] = &[
-            (&["rev-parse", "HEAD"], Some(Form::RevParseHead)),
+            (&["rev-parse", "HEAD"], Some(Form::RevParseRev(Rev::Head))),
             (
                 &["--no-pager", "rev-parse", "HEAD"],
-                Some(Form::RevParseHead),
+                Some(Form::RevParseRev(Rev::Head)),
             ),
             (&["log", "-1", "--format=%H"], Some(log(false))),
             (
@@ -453,7 +453,7 @@ mod tests {
             ),
             (
                 &["--no-optional-locks", "rev-parse", "HEAD"],
-                Some(Form::RevParseHead),
+                Some(Form::RevParseRev(Rev::Head)),
             ),
             (
                 &["--no-optional-locks", "status", "--porcelain=2", "-z"],

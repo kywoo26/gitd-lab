@@ -40,7 +40,7 @@ fn walks(form: &Form) -> bool {
 
 fn route(form: &Form, left: Left) -> Expect {
     let since = match form {
-        Form::RevParseHead
+        Form::RevParseRev(_)
         | Form::RevParse(_)
         | Form::SymbolicRef
         | Form::ConfigGet(_)
@@ -48,7 +48,7 @@ fn route(form: &Form, left: Left) -> Expect {
         | Form::LsFilesOthers
         | Form::SubmoduleStatus => All,
         Form::DiffNameStatus => Files,
-        Form::CatFile(_) | Form::LsTree => Head,
+        Form::CatFile(_) | Form::LsTree(_) => Head,
         Form::Status(status) if !status.branch => Head,
         Form::Status(_) | Form::Show(_) | Form::ForEachRef(_) => History,
         Form::Log(_) | Form::MergeBase(_) | Form::RevList(_) | Form::DiffNames(_) => Walks,
