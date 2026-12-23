@@ -102,6 +102,22 @@ fn walks_read_as_far_as_git_and_not_much_further() {
     let (found, read) = over(ties, 9, |commits| ancestor::by_date(commits, 3, 4));
     assert_eq!((found, read), (Some(true), vec![1, 2, 3, 4]));
 
+    // 9 merges the lines 1, 3, 5, 7 and 2, 4, 6, 8, which both sides reach.
+    let lines: Made<'_> = &[
+        (1, &[]),
+        (2, &[]),
+        (3, &[1]),
+        (4, &[2]),
+        (5, &[3]),
+        (6, &[4]),
+        (7, &[5]),
+        (8, &[6]),
+        (9, &[7, 8]),
+        (10, &[9]),
+    ];
+    let (found, read) = over(lines, 10, |commits| ancestor::by_date(commits, 9, 10));
+    assert_eq!((found, read), (Some(true), vec![7, 8, 9, 10]));
+
     // 7 merges 3 into the line 6, 5, 4, 2, which git follows first, to the
     // generation of 3 if the graph has it, or else out of the graph.
     let merge: Made<'_> = &[
@@ -222,20 +238,55 @@ fn a_range_that_takes_more_commits_than_the_limit_is_left_to_git() {
 }
 
 #[test]
+fn parents_left_unread_are_limited_too() {
+    for (parents, native) in [(LIMIT, true), (LIMIT + 1, false)] {
+        // The walk ends when it has read the merge, 17 below what it excludes.
+        let mut commits = vec![(0, Vec::new()); parents];
+        commits.push((60, (1..=parents).collect()));
+        commits.extend(
+            (2..)
+                .zip(1..=17)
+                .map(|(minute, i)| (60 * minute, vec![parents + i])),
+        );
+        let repo = Repo::new(Fixture::Unborn).unwrap();
+        let ids = repo.import("", &commits).unwrap();
+        let range = format!("{}..{}", ids[parents + 17], ids[parents + 18]);
+        let read = reads(&repo, &["rev-list", "--count", &range]);
+        assert_eq!(read.0, native, "{parents} parents");
+    }
+}
+
+#[test]
 fn a_tree_line_that_names_a_commit_git_also_meets_is_left_to_git() {
     let (repo, ids) = history(30, false);
-    let who = "A <a@x> 1700000000 +0000";
-    let raw = format!("tree {}\nauthor {who}\ncommitter {who}\n\nodd\n", ids[30]);
-    std::fs::write(repo.path().join("raw"), raw).unwrap();
-    let write = ["hash-object", "-t", "commit", "-w", "--literally", "raw"];
-    let odd = String::from_utf8(repo.git(&write).unwrap().stdout).unwrap();
-    let odd = odd.trim();
     // `import`, the one branch, points at 30.
+    let head = ["symbolic-ref", "HEAD", "refs/heads/import"];
+    assert!(repo.git(&head).unwrap().status.success());
+    let who = "A <a@x> 1700009000 +0000";
+    let write = |lines: String| {
+        let raw = format!("{lines}\nauthor {who}\ncommitter {who}\n\nodd\n");
+        std::fs::write(repo.path().join("raw"), raw).unwrap();
+        let write = ["hash-object", "-t", "commit", "-w", "--literally", "raw"];
+        let id = String::from_utf8(repo.git(&write).unwrap().stdout).unwrap();
+        id.trim().to_owned()
+    };
     let native = |argv: &[&str]| reads(&repo, argv).0;
+
+    let odd = write(format!("tree {}", ids[30]));
     let [above, beside] = [30, 20].map(|i| format!("{odd}..{}", ids[i]));
     assert!(!native(&["rev-list", "--count", &above]));
-    assert!(!native(&["merge-base", "--is-ancestor", odd, &ids[30]]));
+    assert!(!native(&["merge-base", "--is-ancestor", &odd, &ids[30]]));
     assert!(native(&["rev-list", "--count", &beside]));
     assert!(native(&["log", "--format=%H", &beside, "--"]));
-    assert!(!native(&["log", "--format=%D", &beside, "--"]));
+    // Only %D makes git load 30, which HEAD names, before it reads the tree.
+    let [plain, odd] = [&ids[10], &odd].map(|left| format!("{left}..{}", ids[20]));
+    assert!(native(&["log", "--format=%D", &plain, "--"]));
+    assert!(!native(&["log", "--format=%D", &odd, "--"]));
+
+    // Git reads 30 and 29, and so knows 28 as a commit.
+    for (tree, expect) in [(29, false), (28, false), (27, true)] {
+        let odd = write(format!("tree {}\nparent {}", ids[tree], ids[30]));
+        let call = ["merge-base", "--is-ancestor", &ids[30], &odd];
+        assert_eq!(native(&call), expect, "{tree}");
+    }
 }

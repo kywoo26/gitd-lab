@@ -78,6 +78,12 @@ fn shapes_with_and_without_a_commit_graph() {
     }
     let crossed = import(&crossed);
     let same_date = import(&line(60, 0));
+    // 2 on the root 1, and beside it 30 more commits, all of one date. For
+    // `32..2` git has to come down these 30 to see that 1 is excluded.
+    let mut beside = line(32, 0);
+    beside[0].1.clear();
+    beside[2].1 = vec![1];
+    let beside = import(&beside);
     let mut unrelated = line(30, 60);
     unrelated[0].1.clear();
     let unrelated = import(&unrelated);
@@ -109,6 +115,8 @@ fn shapes_with_and_without_a_commit_graph() {
             (&crossed, 20, 38),
             (&same_date, 50, 60),
             (&same_date, 60, 50),
+            (&beside, 32, 2),
+            (&beside, 2, 32),
             (&late, 25, 30),
         ] {
             pair(&h, &ids[left], &ids[right], Native);

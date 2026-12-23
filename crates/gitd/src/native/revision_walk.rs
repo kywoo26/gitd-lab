@@ -22,7 +22,8 @@ use super::{
 };
 use commits::Commits;
 
-/// How many commits one answer may read before the call is left to git.
+/// How many commits one answer may read before the call is left to git, and
+/// of how many more it may look up the kind.
 const LIMIT: usize = 16_384;
 
 pub(super) struct History<'repo> {
@@ -126,6 +127,7 @@ impl<'repo> History<'repo> {
                 match known.get(parent) {
                     Some(parent) => (parent.date <= commit.date).then_some(())?,
                     None if unread.insert(*parent) => {
+                        (unread.len() <= LIMIT).then_some(())?;
                         (odb.try_header(parent).ok()??.kind() == Kind::Commit).then_some(())?;
                     }
                     None => {}

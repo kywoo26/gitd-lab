@@ -2,6 +2,7 @@
 
 use std::fmt::Write as _;
 use std::io::{self, Write as _};
+use std::iter;
 use std::process::Stdio;
 
 use crate::Repo;
@@ -20,7 +21,10 @@ impl Repo {
                 stream,
                 "{head}\ncommitter A <a@x> {date} +0000\ndata 9\n{message}"
             );
-            for (parent, word) in parents.iter().zip(["from", "merge"]) {
+            for (parent, word) in parents
+                .iter()
+                .zip(iter::once("from").chain(iter::repeat("merge")))
+            {
                 let _ = match parent {
                     0 => writeln!(stream, "{word} {below}"),
                     _ => writeln!(stream, "{word} :{parent}"),
