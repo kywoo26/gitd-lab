@@ -70,6 +70,15 @@ struct Lab {
 }
 
 impl Lab {
+    /// Git for Windows sets `core.autocrlf` for the whole system. With it git
+    /// compares a file as new as the index through its blob, so whether a call
+    /// reads objects would depend on the clock.
+    fn new(h: Harness, at: &'static str, dir: &str) -> Self {
+        git(&h, &["config", "core.autocrlf", "false"]);
+        let dir = h.cwd.join(dir);
+        Self { h, at, dir }
+    }
+
     fn git(&self, args: &[&str]) -> String {
         git(&self.h, &[&["-C", self.at], args].concat())
     }
@@ -197,8 +206,7 @@ fn check(states: &[State]) {
         ] {
             let mut h = Harness::new(fixture);
             h.name = format!("{name} in {at}");
-            let dir = h.cwd.join(dir);
-            let lab = Lab { h, at, dir };
+            let lab = Lab::new(h, at, dir);
             set(&lab);
             for (form, argv) in form::examples() {
                 let expected = if at == "." { route } else { route_above }(&form, left);
@@ -238,8 +246,10 @@ fn commit_headers_git_refuses_are_left_to_git() {
 #[test]
 fn replace_refs_of_a_linked_worktree_alone_are_left_to_git() {
     let h = Harness::new(Fixture::LinkedWorktree);
-    let dir = h.cwd.join("../repo/.git/worktrees/linked");
-    let lab = Lab { h, at: ".", dir };
+    let lab = Lab::new(h, ".", "../repo/.git/worktrees/linked");
+    // Checked out before the setting, perhaps with CRLF.
+    fs::remove_file(lab.h.cwd.join("tracked.txt")).unwrap();
+    lab.git(&["checkout", "--", "tracked.txt"]);
     lab.replace("HEAD", "refs/replace");
     for (form, argv) in form::examples() {
         lab.h.assert(argv, route(&form, Head));
