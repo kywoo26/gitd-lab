@@ -7,18 +7,19 @@ use gix::{ObjectId, Repository};
 use super::{
     commit_graph,
     log::{Commit, walk},
+    objects::{Objects, no_loose_replace_refs},
     revision::{absent, candidates},
 };
 
 pub(super) struct History<'repo> {
-    repo: &'repo Repository,
+    objects: Objects<'repo>,
     graph: Option<gix::commitgraph::Graph>,
 }
 
 /// Check the object itself, including the loose framing and its identity.
-pub(super) fn checked_commit(repo: &Repository, id: ObjectId) -> Option<gix::Commit<'_>> {
-    let loose = super::loose_commit::open(repo, id).ok()?;
-    let commit = repo.find_commit(id).ok()?;
+pub(super) fn checked_commit(objects: Objects<'_>, id: ObjectId) -> Option<gix::Commit<'_>> {
+    let loose = super::loose_commit::open(objects.repo(), id).ok()?;
+    let commit = objects.commit(id)?;
     if let Some(file) = loose {
         super::loose_commit::check(file, &commit.data)?;
     }
@@ -27,31 +28,22 @@ pub(super) fn checked_commit(repo: &Repository, id: ObjectId) -> Option<gix::Com
 }
 
 impl<'repo> History<'repo> {
-    pub(super) fn new(repo: &'repo Repository) -> Option<Self> {
-        if !absent(&repo.shallow_file().ok()?)
-            || !absent(&repo.common_dir().join("info/grafts"))
-            || !no_loose_replace_refs(repo)?
-            || repo
-                .references()
-                .ok()?
-                .prefixed("refs/replace/")
-                .ok()?
-                .next()
-                .is_some()
-        {
-            return None;
-        }
+    pub(super) fn new(objects: Objects<'repo>) -> Option<Self> {
+        let repo = objects.repo();
+        absent(&repo.shallow_file().ok()?).then_some(())?;
+        no_loose_replace_refs(repo)?;
         let graph = commit_graph::load(repo).ok()?;
         super::pack_index::check(repo)?;
-        Some(Self { repo, graph })
+        Some(Self { objects, graph })
     }
 
     pub(super) fn endpoints(&self, [left, right]: &[String; 2]) -> Option<[ObjectId; 2]> {
-        Some([resolve(self.repo, left)?, resolve(self.repo, right)?])
+        let repo = self.objects.repo();
+        Some([resolve(repo, left)?, resolve(repo, right)?])
     }
 
     fn commit(&self, id: ObjectId) -> Option<Commit<ObjectId>> {
-        super::log::parse(&checked_commit(self.repo, id)?.data)
+        super::log::parse(&checked_commit(self.objects, id)?.data)
     }
 
     /// Validate both sides before relying on set subtraction. Without
@@ -189,11 +181,4 @@ fn resolve(repo: &Repository, name: &str) -> Option<ObjectId> {
             .then(|| ObjectId::from_hex(name.as_bytes()).ok())?;
     }
     found
-}
-
-pub(super) fn no_loose_replace_refs(repo: &Repository) -> Option<bool> {
-    // gix's ref iterator can skip symlinks and invalid loose names
-    // that Git follows or diagnoses.
-    let loose = repo.common_dir().join("refs/replace");
-    Some(absent(&loose) || loose.read_dir().ok()?.next().is_none())
 }

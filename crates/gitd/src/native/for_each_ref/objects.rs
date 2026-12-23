@@ -3,6 +3,7 @@
 use gix::{ObjectId, Repository, objs::Kind, odb::Header as _};
 
 use super::check_kind;
+use crate::native::objects;
 
 pub(super) fn peeled(repo: &Repository, id: ObjectId, hint: Option<ObjectId>) -> Option<String> {
     let (mut current, mut expected_kind) = (id, None);
@@ -25,12 +26,12 @@ pub(super) fn peeled(repo: &Repository, id: ObjectId, hint: Option<ObjectId>) ->
                 continue;
             }
             Kind::Commit => {
-                let commit = object.try_into_commit().ok()?;
-                let decoded = commit.decode().ok()?;
+                let commit = objects::header(&object.data)?;
+                gix::objs::CommitRef::from_bytes(&object.data, id.kind()).ok()?;
                 // Git 2.44 and 2.56 disagree when a blob is declared as a tree.
                 // Check the on-disk kinds before Git's object-cache order matters.
-                check_kind(repo, decoded.tree(), Kind::Tree)?;
-                for parent in decoded.parents() {
+                check_kind(repo, commit.tree, Kind::Tree)?;
+                for parent in commit.parents {
                     check_kind(repo, parent, Kind::Commit)?;
                 }
             }

@@ -7,6 +7,8 @@ use std::hash::Hash;
 
 use gix::ObjectId;
 
+use crate::native::objects::{Header, header};
+
 /// What the walk needs of a commit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::native) struct Commit<Id> {
@@ -54,20 +56,17 @@ pub(in crate::native) fn walk<Id: Copy + Eq + Hash + Ord>(
 }
 
 /// The parents and commit date of a raw commit, read as git's
-/// `parse_commit_buffer` reads them: `tree`, then `parent` lines, then the
-/// date after the last `>` of the `committer` line, which must directly
-/// follow `author`.
+/// `parse_commit_buffer` reads them: the `header`, then the date after the
+/// last `>` of the `committer` line, which must directly follow `author`.
 ///
 /// git reads some malformed commits leniently (a date it cannot find counts
 /// as 0, and the commit-graph keeps only 34 bits of it). Those, upper-case
 /// hex and anything else unusual are `None` here: the caller falls back.
 pub(in crate::native) fn parse(raw: &[u8]) -> Option<Commit<ObjectId>> {
-    let (_tree, mut rest) = hex_line(raw.strip_prefix(b"tree ")?)?;
-    let mut parents = Vec::new();
-    while let Some(line) = rest.strip_prefix(b"parent ") {
-        let (parent, after) = hex_line(line)?;
-        parents.push(parent);
-        rest = after;
+    let Header { parents, rest, .. } = header(raw)?;
+    let ids = &raw[..raw.len() - rest.len()];
+    if ids.iter().any(u8::is_ascii_uppercase) {
+        return None;
     }
     let (author, rest) = split_line(rest)?;
     let (committer, _) = split_line(rest)?;
@@ -80,16 +79,6 @@ pub(in crate::native) fn parse(raw: &[u8]) -> Option<Commit<ObjectId>> {
     }
     let date: u64 = std::str::from_utf8(date).ok()?.parse().ok()?;
     (date < 1 << 34).then_some(Commit { date, parents })
-}
-
-/// Forty lower-case hex digits and a newline, and what follows.
-fn hex_line(bytes: &[u8]) -> Option<(ObjectId, &[u8])> {
-    let (hex, rest) = split_line(bytes)?;
-    let lower_hex = |byte: &u8| byte.is_ascii_digit() || (b'a'..=b'f').contains(byte);
-    if hex.len() != 40 || !hex.iter().all(lower_hex) {
-        return None;
-    }
-    Some((ObjectId::from_hex(hex).ok()?, rest))
 }
 
 /// The line up to its newline, and what follows it.

@@ -58,13 +58,10 @@ pub(super) fn answer(show: &Show, repo: &gix::Repository, cwd: &Path) -> Option<
         super::mailmap_files::opens(repo)?;
     }
     // Git registers shallow IDs as commits, which can affect blob lookup.
-    // Grafts can also change resolution and emit diagnostics.
-    for name in ["shallow", "info/grafts"] {
-        match repo.common_dir().join(name).symlink_metadata() {
-            Err(err) if err.kind() == ErrorKind::NotFound => {}
-            _ => return None,
-        }
+    if !super::revision::absent(&repo.common_dir().join("shallow")) {
+        return None;
     }
+    let objects = super::objects::Objects::new(repo)?;
     super::commit_graph::load(repo).ok()?;
     // git dies on an argument that is also the name of a file. On Windows a
     // name with a colon is not one (a path with a slash after it is not even
@@ -79,7 +76,7 @@ pub(super) fn answer(show: &Show, repo: &gix::Repository, cwd: &Path) -> Option<
     if show.textconv {
         attributes::quiet(repo, &target.path, &textconv_drivers(config.plumbing()))?;
     }
-    let id = super::tree_path::blob(repo, target)?;
+    let id = super::tree_path::blob(objects, target)?;
     let header = repo.find_header(id).ok()?;
     if header.kind() != Kind::Blob || header.size() > LIMIT {
         return None;

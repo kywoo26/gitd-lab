@@ -19,6 +19,7 @@ mod history;
 mod local_ref;
 mod loose_commit;
 mod mailmap_files;
+mod objects;
 mod pack_index;
 mod packed_refs;
 mod quote;

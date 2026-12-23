@@ -4,6 +4,8 @@
 
 use gix::bstr::{BStr, BString, ByteSlice as _};
 
+use crate::native::objects::Objects;
+
 /// What the lines say.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Branch {
@@ -40,8 +42,9 @@ fn joined(parts: &[&[u8]]) -> BString {
 ///   and nothing else (or the remote `.`);
 /// - the short name of the upstream is one git would find ambiguous;
 /// - the distance is not plain to count (`ahead_behind`), or history is
-///   not what the objects say (shallow, grafts, replace refs).
-pub(super) fn branch(repo: &gix::Repository, head: gix::ObjectId) -> Option<Branch> {
+///   not what the objects say (shallow).
+pub(super) fn branch(objects: Objects<'_>, head: gix::ObjectId) -> Option<Branch> {
+    let repo = objects.repo();
     crate::native::for_each_ref::check_remotes(repo)?;
     let config = repo.config_snapshot();
     let config = config.plumbing();
@@ -116,7 +119,7 @@ pub(super) fn branch(repo: &gix::Repository, head: gix::ObjectId) -> Option<Bran
                 return None;
             };
             Some(crate::native::history::between(
-                repo,
+                objects,
                 head,
                 theirs.to_owned(),
                 None,

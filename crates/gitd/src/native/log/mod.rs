@@ -31,9 +31,11 @@ use decorations::Decorations;
 use mailmap::Mailmap;
 
 use super::mailmap_files;
+use super::objects::{Objects, no_loose_replace_refs};
+use super::revision::absent;
 
 pub(super) fn answer(log: &Log, repo: &gix::Repository) -> Option<Vec<u8>> {
-    plain_history(repo, log.range.is_none())?;
+    let objects = plain_history(repo, log.range.is_none())?;
     let graph = super::commit_graph::load(repo).ok()?;
     let packs = OnceCell::new();
     let check_packs = || *packs.get_or_init(|| super::pack_index::check(repo));
@@ -69,9 +71,9 @@ pub(super) fn answer(log: &Log, repo: &gix::Repository) -> Option<Vec<u8>> {
         } else {
             check_packs()?;
             let mut object = if by_id {
-                super::revision_walk::checked_commit(repo, *id)?
+                super::revision_walk::checked_commit(objects, *id)?
             } else {
-                repo.find_commit(*id).ok()?
+                objects.commit(*id)?
             };
             let commit = walk::parse(&object.data)?;
             if wants_text {
@@ -85,7 +87,7 @@ pub(super) fn answer(log: &Log, repo: &gix::Repository) -> Option<Vec<u8>> {
         Some(commit)
     };
     let mut ids = if let Some(range) = &log.range {
-        let history = super::revision_walk::History::new(repo)?;
+        let history = super::revision_walk::History::new(objects)?;
         let mut ids = Vec::new();
         for (id, commit) in history.ordered_range(range, max_count)? {
             if wants_parents {
@@ -109,7 +111,7 @@ pub(super) fn answer(log: &Log, repo: &gix::Repository) -> Option<Vec<u8>> {
         }
         let object = if wants_text && !raw.contains_key(id) {
             check_packs()?;
-            Some(repo.find_commit(*id).ok()?)
+            Some(objects.commit(*id)?)
         } else {
             None
         };
@@ -132,22 +134,26 @@ pub(super) fn answer(log: &Log, repo: &gix::Repository) -> Option<Vec<u8>> {
     Some(out)
 }
 
-fn plain_history(repo: &gix::Repository, single_ref: bool) -> Option<()> {
-    // History::new checks the loose directory for range requests.
-    if single_ref && !super::revision_walk::no_loose_replace_refs(repo)? {
+fn plain_history(repo: &gix::Repository, single_ref: bool) -> Option<Objects<'_>> {
+    // `History::new` checks these two for a range.
+    if single_ref {
+        (!repo.is_shallow().ok()?).then_some(())?;
+        no_loose_replace_refs(repo)?;
+    }
+    if set(repo, "log.showSignature") || ref_named_replace(repo)? {
         return None;
     }
-    let replace_refs = repo.references().ok()?;
-    let replaced = replace_refs
-        .prefixed("refs/replace/")
-        .ok()?
-        .next()
-        .is_some();
-    let grafts = repo.common_dir().join("info").join("grafts");
-    if replaced || repo.is_shallow().ok()? || grafts.exists() || set(repo, "log.showSignature") {
-        return None;
-    }
-    Some(())
+    Objects::new(repo)
+}
+
+/// Whether a ref has the very name `refs/replace`, which git decorates with:
+/// a packed one, or one gix finds in the directory of a linked worktree.
+fn ref_named_replace(repo: &gix::Repository) -> Option<bool> {
+    let own = repo.git_dir().join("refs/replace");
+    let loose = repo.git_dir() != repo.common_dir() && !absent(&own) && !own.is_dir();
+    let packed = repo.refs.cached_packed_buffer().ok()?;
+    let packed = packed.is_some_and(|refs| !matches!(refs.try_find("refs/replace"), Ok(None)));
+    Some(loose || packed)
 }
 
 /// Whether `key` has a value in any configuration file, with `=` or

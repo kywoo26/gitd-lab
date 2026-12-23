@@ -20,6 +20,7 @@ use gix::index::entry::{Flags, Mode};
 
 use super::submodule::{Dirty, Look};
 use super::worktree::{Compare, compared};
+use crate::native::objects::{Judged, Objects};
 
 /// A blob as a tree or the index records it.
 pub(in crate::native) type Side = Option<(Mode, gix::ObjectId)>;
@@ -73,16 +74,18 @@ pub(super) struct Changes {
 /// - an untracked name is not git's to list plainly (`listed`);
 /// - `refresh`, and an unchanged file has stale stat data.
 pub(super) fn changes(
-    repo: &gix::Repository,
+    objects: Objects<'_>,
     head_tree: gix::ObjectId,
     untracked: Untracked,
     copies: bool,
     look: Look,
 ) -> Option<Changes> {
+    let repo = objects.repo();
     let index = plain_index(repo)?;
     super::rules::standard_excludes_quiet(repo)?;
     let mut tracked = super::staged::staged(repo, &head_tree, &index, Some(copies))?;
-    let seen = compared(repo, &index, untracked, Compare::SizeFirst, look)?;
+    let judged = Judged::already(objects);
+    let seen = compared(&judged, &index, untracked, Compare::SizeFirst, look)?;
     for (path, mode, id, state) in seen.changed {
         let same = Some((mode, id));
         let entry = tracked.entry(path).or_insert(Entry {
@@ -116,11 +119,11 @@ pub(in crate::native) fn unstaged(
     refresh: Option<bool>,
 ) -> Option<Vec<(BString, u8)>> {
     let index = plain_index(repo)?;
-    unstaged_index(repo, &index, refresh)
+    unstaged_index(&Judged::when_read(repo), &index, refresh)
 }
 
 pub(in crate::native) fn unstaged_index(
-    repo: &gix::Repository,
+    judged: &Judged<'_>,
     index: &gix::index::State,
     refresh: Option<bool>,
 ) -> Option<Vec<(BString, u8)>> {
@@ -129,7 +132,8 @@ pub(in crate::native) fn unstaged_index(
         ignore_dirty: false,
         refresh,
     };
-    let seen = compared(repo, index, Untracked::No, Compare::Content, look)?;
+    let repo = judged.repo();
+    let seen = compared(judged, index, Untracked::No, Compare::Content, look)?;
     // git opens the object database, and with it the pack indexes, in two
     // cases. diff_filespec_check_stat_unmatch reads the indexed size even
     // for name-status, when both sides exist and the mode is the same; it
@@ -144,6 +148,7 @@ pub(in crate::native) fn unstaged_index(
             .iter()
             .any(|(_, mode, _, state)| *state == Worktree::Changed(*mode));
     if sizes_read || seen.blob_read {
+        judged.judge()?;
         super::super::pack_index::check(repo)?;
     }
     let mut changed: Vec<(BString, u8)> = seen
@@ -188,4 +193,91 @@ pub(in crate::native) fn plain(index: &gix::index::State) -> bool {
         known && entry.stage_raw() == 0 && !entry.flags.intersects(refused)
     });
     !index.is_sparse() && plain
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use testkit::{Fixture, Repo};
+
+    use super::{Compare, Judged, Look, Untracked, compared, plain_index, unstaged};
+
+    /// Where only gix knows that it needs an object, replace refs are judged
+    /// before it opens one, and not at all where it needs none.
+    #[test]
+    fn no_object_is_opened_before_replace_refs_are_judged() {
+        let fixture = Repo::new(Fixture::Clean).unwrap();
+        let git = |args: &[&str]| {
+            let out = fixture.git(args).unwrap();
+            assert!(out.status.success(), "{out:?}");
+            String::from_utf8(out.stdout).unwrap().trim().to_owned()
+        };
+        let (attributes, tracked) = [".gitattributes", "tracked.txt"]
+            .map(|name| fixture.path().join(name))
+            .into();
+        // The paths that differ, and whether the object database was opened.
+        let unstaged = || {
+            let repo = gix::open(fixture.path()).unwrap();
+            let paths = unstaged(&repo, Some(true)).map(|changed| changed.len());
+            (paths, repo.objects.store_ref().metrics().num_refreshes > 0)
+        };
+        // Git for Windows would warn that a checkout changes the line endings.
+        git(&["config", "core.autocrlf", "false"]);
+        git(&["config", "core.eol", "lf"]);
+        fs::write(&attributes, "tracked.txt text=auto\n").unwrap();
+        git(&["add", ".gitattributes"]);
+        git(&["commit", "-qm", "attributes"]);
+        git(&["replace", "HEAD:.gitattributes", "HEAD:tracked.txt"]);
+        let before = fs::metadata(&tracked).unwrap().modified().unwrap();
+        let set_index = |time| {
+            let index = fixture.path().join(".git/index");
+            let index = fs::File::options().write(true).open(index).unwrap();
+            index.set_modified(time).unwrap();
+        };
+        let later = before + std::time::Duration::from_secs(3600);
+        set_index(later);
+        assert_eq!(unstaged(), (Some(0), false), "nothing to compare");
+        // Now the attributes come from the index.
+        fs::remove_file(&attributes).unwrap();
+        assert_eq!(unstaged(), (Some(1), false), "a file that is gone");
+        set_index(before);
+        assert_eq!(unstaged(), (None, false), "a file as new as the index");
+        set_index(later);
+        fs::write(&tracked, "changed\n").unwrap();
+        assert_eq!(unstaged(), (None, false), "a changed file");
+        git(&["replace", "-d", "HEAD:.gitattributes"]);
+        assert_eq!(unstaged(), (Some(2), true), "without replace refs");
+    }
+
+    /// To guess at the line endings of a changed file gix reads the blob the
+    /// index has, which is not the one git would read.
+    #[test]
+    fn nothing_compared_with_a_replaced_object_is_given_out() {
+        let fixture = Repo::new(Fixture::Clean).unwrap();
+        let git = |args: &[&str]| assert!(fixture.git(args).unwrap().status.success(), "{args:?}");
+        git(&["config", "core.autocrlf", "false"]);
+        git(&["config", "core.safecrlf", "false"]);
+        fs::write(
+            fixture.path().join(".gitattributes"),
+            "tracked.txt text=auto\n",
+        )
+        .unwrap();
+        git(&["add", ".gitattributes"]);
+        fs::write(fixture.path().join("tracked.txt"), "changed\r\n").unwrap();
+        let given_out = || {
+            let repo = gix::open(fixture.path()).unwrap();
+            let index = plain_index(&repo).unwrap();
+            let look = Look {
+                untracked: false,
+                ignore_dirty: false,
+                refresh: Some(true),
+            };
+            let judged = Judged::when_read(&repo);
+            compared(&judged, &index, Untracked::No, Compare::Content, look).is_some()
+        };
+        assert!(given_out());
+        git(&["replace", "HEAD:tracked.txt", ":.gitattributes"]);
+        assert!(!given_out());
+    }
 }

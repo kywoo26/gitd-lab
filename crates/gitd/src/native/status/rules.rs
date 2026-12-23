@@ -11,6 +11,7 @@ use gix::bstr::{BStr, BString, ByteSlice as _};
 use gix::index::entry::Mode;
 
 use super::lines;
+use crate::native::objects::Judged;
 
 /// git ignores, with a warning, an attributes file of this size
 /// (`attr.h`). `dir.c` sets the same limit for an ignore file and reads
@@ -89,13 +90,14 @@ fn plain_ignore_file(file: &Path, follow: bool, ignore_case: bool) -> Option<()>
 /// every directory above them, from the work tree or else from the index,
 /// the repository's `info/attributes` and the user's file.
 pub(super) fn attribute_files_quiet(
-    repo: &gix::Repository,
+    judged: &Judged<'_>,
     index: &gix::index::State,
     read: &[(BString, Mode)],
 ) -> Option<()> {
     if read.is_empty() {
         return Some(());
     }
+    let repo = judged.repo();
     let workdir = repo.workdir()?;
     let ignore_case = ignore_case(repo)?;
     let mut dirs: BTreeSet<&BStr> = BTreeSet::from([BStr::new("")]);
@@ -125,6 +127,7 @@ pub(super) fn attribute_files_quiet(
                 None => continue,
                 Some(entry) if entry.mode == Mode::SYMLINK => return None,
                 Some(entry) => {
+                    judged.judge()?;
                     super::super::pack_index::check(repo)?;
                     let size = repo.find_header(entry.id).ok()?.size();
                     (size < MAX_FILE).then_some(())?;

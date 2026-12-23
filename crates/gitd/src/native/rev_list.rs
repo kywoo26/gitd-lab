@@ -4,7 +4,7 @@ use std::{io::Write as _, path::Path};
 
 use gitd_proto::form::RevList;
 
-use super::{revision::absent, revision_walk::History};
+use super::{objects::Objects, revision::absent, revision_walk::History};
 
 pub(super) fn answer(list: &RevList, repo: &gix::Repository, cwd: &Path) -> Option<Vec<u8>> {
     let (range, explicit) = match list {
@@ -16,7 +16,7 @@ pub(super) fn answer(list: &RevList, repo: &gix::Repository, cwd: &Path) -> Opti
     if !explicit && !absent(&cwd.join(format!("{left}..{right}"))) {
         return None;
     }
-    let history = History::new(repo)?;
+    let history = History::new(Objects::new(repo)?)?;
     match list {
         RevList::Count(_) => count(&history, range),
         RevList::Parents { .. } => parents(&history, range),

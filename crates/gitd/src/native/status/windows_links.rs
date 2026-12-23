@@ -10,8 +10,10 @@ use std::path::{Component, Path, PathBuf};
 use gix::index::entry::{Flags, Mode, Stat};
 use gix::status::plumbing::SymlinkCheck;
 
+use crate::native::objects::Judged;
+
 pub(super) fn checked<'a>(
-    repo: &gix::Repository,
+    judged: &Judged<'_>,
     index: &'a gix::index::State,
 ) -> Option<Cow<'a, gix::index::State>> {
     let _span = gix::trace::coarse!("gitd.windows_links");
@@ -23,6 +25,7 @@ pub(super) fn checked<'a>(
         return Some(Cow::Borrowed(index));
     }
 
+    let repo = judged.repo();
     let mut checked = index.clone();
     let stat_options = repo.stat_options().ok()?;
     let symlinks = repo.filesystem_options().ok()?.symlink;
@@ -48,9 +51,10 @@ pub(super) fn checked<'a>(
                     gix::path::to_unix_separators_on_windows(gix::path::into_bstr(target).ok()?)
                         .into_owned()
                 }
-                None => plain_target(repo, index, name, path, now.size)?,
+                None => plain_target(judged, index, name, path, now.size)?,
             };
             if !checked_packs {
+                judged.judge()?;
                 crate::native::pack_index::check(repo)?;
                 checked_packs = true;
             }
@@ -69,7 +73,7 @@ pub(super) fn checked<'a>(
 
 /// Under core.symlinks=false Git treats a racy checkout as a regular file.
 fn plain_target(
-    repo: &gix::Repository,
+    judged: &Judged<'_>,
     index: &gix::index::State,
     name: &gix::bstr::BStr,
     path: &Path,
@@ -79,8 +83,8 @@ fn plain_target(
         return None;
     }
     let read = [(name.to_owned(), Mode::SYMLINK)];
-    super::rules::attribute_files_quiet(repo, index, &read)?;
-    super::rules::converted_as_stored(repo, index, &read).then_some(())?;
+    super::rules::attribute_files_quiet(judged, index, &read)?;
+    super::rules::converted_as_stored(judged.repo(), index, &read).then_some(())?;
     // The only remaining conversion, CRLF, preserves a path with no newline.
     let mut bytes = Vec::new();
     std::fs::File::open(path)

@@ -1,9 +1,9 @@
 //! `git merge-base --is-ancestor <commit> <commit>`.
 
-use super::{Reply, revision_walk::History};
+use super::{Reply, objects::Objects, revision_walk::History};
 
 pub(super) fn answer(revs: &[String; 2], repo: &gix::Repository) -> Option<Reply> {
-    let history = History::new(repo)?;
+    let history = History::new(Objects::new(repo)?)?;
     let [ancestor, tip] = history.endpoints(revs)?;
     let mut walk = history.walk(tip);
     // Finish both sides before returning. Git can diagnose bad parents even

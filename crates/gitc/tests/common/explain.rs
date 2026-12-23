@@ -65,6 +65,7 @@ const FILES: &[(&str, &str, &str)] = &[
     (".git/packed-refs", "secret", "'repository','condition':'packed-refs'"),
     (".git/config", "[core]\nabbrev = secret", "'config','names':['core.abbrev']"),
     (".git/config", "[includeIf \"secret\"]\npath = x", "'config','names':['includeif.*.path']"),
+    (".git/config", "[gitoxide \"secret\"]\nindexFile = secret", "'config','names':['gitoxide.*.indexfile']"),
     (".git/config", "[Include]\npath = secret", "'config','condition':'files'"),
 ];
 

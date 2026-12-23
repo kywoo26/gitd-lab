@@ -11,32 +11,29 @@ use gix::object::Kind;
 use gix::objs::TreeRefIter;
 use gix::objs::tree::{EntryMode, name_order};
 
+use super::objects::Objects;
+
 /// The blob (or symbolic link) the path names. A directory, a submodule
 /// commit, a missing path and a missing object are all `None`.
-pub(super) fn blob(repo: &gix::Repository, target: &TreePath) -> Option<ObjectId> {
-    let (mode, id) = lookup(repo, target)?;
+pub(super) fn blob(objects: Objects<'_>, target: &TreePath) -> Option<ObjectId> {
+    let (mode, id) = lookup(objects, target)?;
     (mode.is_blob() || mode.is_link()).then_some(id)
 }
 
-pub(super) fn revision(repo: &gix::Repository, rev: &Rev) -> Option<ObjectId> {
+pub(super) fn revision(objects: Objects<'_>, rev: &Rev) -> Option<ObjectId> {
+    let repo = objects.repo();
     super::pack_index::check(repo)?;
-    // git reads a replaced object in place of the original.
-    let refs = repo.references().ok()?;
-    if refs.prefixed("refs/replace/").ok()?.next().is_some() {
-        return None;
-    }
     match rev {
         Rev::Head => super::head(repo),
         Rev::Id(hex) => unambiguous(repo, hex),
     }
 }
 
-pub(super) fn lookup(repo: &gix::Repository, target: &TreePath) -> Option<(EntryMode, ObjectId)> {
-    let commit = revision(repo, &target.rev)?;
-    let mut tree = tree_of(repo, commit)?;
+pub(super) fn lookup(objects: Objects<'_>, target: &TreePath) -> Option<(EntryMode, ObjectId)> {
+    let mut tree = tree_of(objects, revision(objects, &target.rev)?)?;
     let mut names = target.path.split('/').peekable();
     while let Some(name) = names.next() {
-        let (mode, id) = entry(repo, tree, name.as_bytes())?;
+        let (mode, id) = entry(objects.repo(), tree, name.as_bytes())?;
         if names.peek().is_some() {
             if !mode.is_tree() {
                 return None;
@@ -57,19 +54,12 @@ fn unambiguous(repo: &gix::Repository, hex: &str) -> Option<ObjectId> {
     ObjectId::from_hex(hex.as_bytes()).ok()
 }
 
-/// The tree of a commit, read as git's `parse_commit_buffer` reads the first
-/// line: `tree`, forty lower-case hex digits, a newline, and more after it.
-pub(super) fn tree_of(repo: &gix::Repository, commit: ObjectId) -> Option<ObjectId> {
-    let object = repo.find_object(commit).ok()?;
-    if object.kind != Kind::Commit {
-        return None;
-    }
-    let raw = object.data.as_slice();
-    let hex = raw.strip_prefix(b"tree ")?.get(..40)?;
-    let lower_hex = |byte: &u8| byte.is_ascii_digit() || (b'a'..=b'f').contains(byte);
-    (raw.get(45) == Some(&b'\n') && raw.len() > 46 && hex.iter().all(lower_hex))
-        .then(|| ObjectId::from_hex(hex).ok())
-        .flatten()
+/// The tree of a commit. One written in upper-case hex is left to git.
+pub(super) fn tree_of(objects: Objects<'_>, commit: ObjectId) -> Option<ObjectId> {
+    let commit = objects.commit(commit)?;
+    let (line, _) = commit.data.split_at_checked("tree ".len() + 40)?;
+    (!line.iter().any(u8::is_ascii_uppercase)).then_some(())?;
+    Some(commit.tree_id().ok()?.detach())
 }
 
 /// The first entry of the tree with this name. git stops looking where a

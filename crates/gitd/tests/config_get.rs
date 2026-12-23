@@ -421,6 +421,8 @@ fn configuration_from_the_environment_is_not_shown() {
     for key in ["committer.name", "author.email", "gitoxide.https.proxy"] {
         assert!(worker.check(&[], key), "{key}");
     }
+    // Of what gix makes settings of, this alone changes what it reads.
+    assert!(!Worker::new(&[("GIX_PARSE_PRECIOUS", "1")]).check(&[], "o.missing"));
     let file: &[u8] = b"[committer]\n\tname = From File\n";
     assert!(worker.check(&[(Place::Global, file)], "committer.name"));
     assert!(worker.wrong.is_empty(), "{:#?}", worker.wrong);

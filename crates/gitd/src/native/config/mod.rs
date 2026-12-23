@@ -13,6 +13,7 @@ mod table;
 mod value;
 
 use gitd_proto::form::Form;
+use gix::config::Source;
 
 pub use value::Value;
 pub(super) use value::valid;
@@ -107,6 +108,10 @@ pub(super) fn refused(form: &Form, config: &gix::config::File) -> Vec<String> {
             .collect();
         keys.sort_unstable();
         keys.dedup();
+        // gix makes settings of environment variables too, such as `TERM`.
+        // `environment` judges those git knows; of the rest one matters.
+        let variables = name == "gitoxide" && section.meta().source == Source::EnvOverride;
+        keys.retain(|key| !variables || key == "parseprecious");
         keys.retain(|key| {
             let values = body.values(key);
             let mut values = values.iter();
