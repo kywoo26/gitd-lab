@@ -54,7 +54,7 @@ jobs:
       - &build_probes
         run: cargo build -p gitd -p gitc -p gitd-probe
       - &test_node
-        run: node --test clients/node bench/node/replay.test.mjs
+        run: node --test clients/node bench/node/replay.test.mjs bench/node/fallback-pieces.test.mjs
       - &app_baseline
         name: Replay the app baseline against Git
         shell: bash
