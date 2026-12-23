@@ -23,6 +23,10 @@ const STATES: &[State] = &[
     ("lock left in the replace directory", |lab| {
         lab.write(&format!("refs/replace/{}.lock", lab.id("HEAD")), "");
     }),
+    ("directory with a name git skips", |lab| {
+        let own = lab.git(&["rev-parse", "--absolute-git-dir"]);
+        fs::create_dir_all(format!("{own}/refs/replace/dir.lock")).unwrap();
+    }),
     (UPPER, |lab| {
         lab.commit(&format!("parent {}\n", lab.id("HEAD").to_uppercase()));
     }),
@@ -92,4 +96,16 @@ fn a_ref_that_is_a_symlink_changes_no_answer() {
             }
         }
     }
+}
+
+/// git names the module after the branch `alias`, which gix passes over.
+#[cfg(unix)]
+#[test]
+fn a_symlink_in_a_submodule_changes_no_name() {
+    let h = Harness::new(Fixture::SubmoduleClean);
+    let lab = Lab::new(h, "module", ".git/modules/module");
+    drop(fs::remove_dir_all(lab.dir.join("info")));
+    lab.write("info", "");
+    std::os::unix::fs::symlink("main", lab.dir.join("refs/heads/alias")).unwrap();
+    lab.h.assert(&["submodule", "status"], Expect::Fallback);
 }

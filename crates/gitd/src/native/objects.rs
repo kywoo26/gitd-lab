@@ -8,13 +8,12 @@
 //! shallow file is for each form to judge.
 
 use std::borrow::Cow;
+use std::io::ErrorKind::NotFound;
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
 use gix::refs::file::Store;
 use gix::{ObjectId, Repository};
-
-use super::revision::{absent, missing};
 
 #[derive(Clone, Copy)]
 pub(super) struct Objects<'repo>(&'repo Repository);
@@ -47,7 +46,7 @@ fn read_as_written(refs: &Store) -> Option<()> {
     for dir in std::iter::once(common).chain(linked) {
         let loose = dir.join("refs/replace");
         match loose.metadata() {
-            Err(error) if missing(error.kind()) => {}
+            Err(error) if error.kind() == NotFound => {}
             // A ref of that very name replaces nothing.
             Ok(found) if found.is_file() => {}
             _ => only_directories(&loose)?,
@@ -57,22 +56,28 @@ fn read_as_written(refs: &Store) -> Option<()> {
         let mut replaced = packed.iter_prefixed("refs/replace/".into()).ok()?;
         replaced.next().is_none().then_some(())?;
     }
-    absent(&common.join("info/grafts")).then_some(())
+    // Any other error, as with a file in place of `info`, tells nothing.
+    match common.join("info/grafts").symlink_metadata() {
+        Err(error) if error.kind() == NotFound => Some(()),
+        _ => None,
+    }
 }
 
 /// gix's ref iterator passes over the symlinks and invalid names that git
 /// follows or warns about, so anything else in `dir` counts as a ref, but for
-/// the names git skips itself, such as a lock file that was left behind.
+/// the names git skips itself, such as a lock file that was left behind. A
+/// directory of such a name is left to git, since gix does look into it.
 fn only_directories(dir: &Path) -> Option<()> {
     for entry in dir.read_dir().ok()? {
         let entry = entry.ok()?;
         let name = entry.file_name();
         let name = name.as_encoded_bytes();
-        if name.starts_with(b".") || name.ends_with(b".lock") {
-            continue;
+        let skipped = name.starts_with(b".") || name.ends_with(b".lock");
+        match (skipped, entry.file_type().ok()?.is_dir()) {
+            (true, false) => {}
+            (false, true) => only_directories(&entry.path())?,
+            _ => return None,
         }
-        entry.file_type().ok()?.is_dir().then_some(())?;
-        only_directories(&entry.path())?;
     }
     Some(())
 }
@@ -83,7 +88,7 @@ fn only_directories(dir: &Path) -> Option<()> {
 pub(super) fn no_loose_replace_refs(repo: &Repository) -> Option<()> {
     let loose = repo.common_dir().join("refs/replace");
     match loose.symlink_metadata() {
-        Err(error) if missing(error.kind()) => Some(()),
+        Err(error) if error.kind() == NotFound => Some(()),
         Ok(found) if found.is_dir() => loose.read_dir().ok()?.next().is_none().then_some(()),
         _ => None,
     }

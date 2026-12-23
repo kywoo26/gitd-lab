@@ -22,7 +22,7 @@ pub(super) fn candidates(name: &str) -> impl Iterator<Item = String> {
         .map(move |(prefix, suffix)| format!("{prefix}{name}{suffix}"))
 }
 
-pub(super) fn missing(kind: ErrorKind) -> bool {
+fn missing(kind: ErrorKind) -> bool {
     matches!(kind, ErrorKind::NotFound | ErrorKind::NotADirectory)
 }
 

@@ -208,6 +208,12 @@ const REPLACED: &[State] = &[
     ("name that is no id", Head, |lab| {
         lab.write("refs/replace/not-an-id", &(lab.id("HEAD") + "\n"));
     }),
+    ("directory named as a lock", Head, |lab| {
+        fs::create_dir_all(lab.dir.join("refs/replace/dir.lock")).unwrap();
+    }),
+    ("hidden directory, one down", Head, |lab| {
+        fs::create_dir_all(lab.dir.join("refs/replace/more/.left")).unwrap();
+    }),
     ("broken value", Head, |lab| {
         fs::write(lab.replace("HEAD", "refs/replace"), "garbage\n").unwrap();
     }),
@@ -252,6 +258,16 @@ const LINKED: &[State] = &[
     }),
     ("symlink for a commit", Head, |lab| {
         lab.replace_by_link("HEAD");
+    }),
+    // Windows reports what is below a file as missing.
+    ("file in place of info", Head, |lab| {
+        drop(fs::remove_dir_all(lab.dir.join("info")));
+        lab.write("info", "");
+    }),
+    ("symlink to a file in place of info", Head, |lab| {
+        drop(fs::remove_dir_all(lab.dir.join("info")));
+        lab.write("elsewhere", "");
+        std::os::unix::fs::symlink("elsewhere", lab.dir.join("info")).unwrap();
     }),
     ("symlinked directory", Head, |lab| {
         lab.replace("HEAD", "elsewhere");

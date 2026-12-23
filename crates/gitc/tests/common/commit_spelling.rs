@@ -51,6 +51,13 @@ fn authors_and_dates_git_puts_up_with_are_left_to_git() {
         lines.filter(|line| !line.starts_with("author ")).collect()
     };
     check("no author", author, Expect::Fallback, Expect::Native);
+    let writer = |raw: &str| raw.replacen("\nauthor ", "\nwriter ", 1);
+    check(
+        "another line for the author",
+        writer,
+        Expect::Fallback,
+        Expect::Native,
+    );
     let date = |raw: &str| raw.replace("> ", ">  ");
     check(
         "two spaces before a date",
@@ -58,4 +65,13 @@ fn authors_and_dates_git_puts_up_with_are_left_to_git() {
         Expect::Native,
         Expect::Native,
     );
+}
+
+/// From above it, no call follows the parents.
+#[test]
+fn a_submodule_with_an_upper_case_parent_stays_native() {
+    let h = Harness::new(Fixture::SubmoduleClean);
+    let lab = Lab::new(h, "module", ".git/modules/module");
+    lab.commit(&format!("parent {}\n", lab.id("HEAD").to_uppercase()));
+    lab.assert(|_| false);
 }
