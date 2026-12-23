@@ -222,7 +222,9 @@ mod tests {
             let paths = unstaged(&repo, Some(true)).map(|changed| changed.len());
             (paths, repo.objects.store_ref().metrics().num_refreshes > 0)
         };
+        // Git for Windows would warn that a checkout changes the line endings.
         git(&["config", "core.autocrlf", "false"]);
+        git(&["config", "core.eol", "lf"]);
         fs::write(&attributes, "tracked.txt text=auto\n").unwrap();
         git(&["add", ".gitattributes"]);
         git(&["commit", "-qm", "attributes"]);
