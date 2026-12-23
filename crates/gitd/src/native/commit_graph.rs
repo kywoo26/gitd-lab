@@ -16,6 +16,12 @@ use gix::{
 };
 
 pub(super) fn load(repo: &Repository) -> Result<Option<Graph>, ()> {
+    Ok(load_numbered(repo)?.map(|(graph, _)| graph))
+}
+
+/// Also whether git takes the generation numbers for computed: it asks the
+/// first commit of the newest layer (`generation_numbers_enabled`).
+pub(super) fn load_numbered(repo: &Repository) -> Result<Option<(Graph, bool)>, ()> {
     let config = repo.config_snapshot();
     if !config.boolean("core.commitGraph").unwrap_or(true) {
         return Ok(None);
@@ -43,7 +49,10 @@ pub(super) fn load(repo: &Repository) -> Result<Option<Graph>, ()> {
     {
         check_bloom_chunks(&files).ok_or(())?;
     }
-    Graph::new(files).map(Some).map_err(|_| ())
+    let first = files.last().and_then(|file| file.iter_commits().next());
+    let numbered = first.is_some_and(|commit| commit.generation() != 0);
+    let graph = Graph::new(files).map_err(|_| ())?;
+    Ok(Some((graph, numbered)))
 }
 
 pub(super) fn walk_record(
@@ -60,6 +69,25 @@ pub(super) fn walk_record(
                 (pos.0 < num_commits).then(|| graph.id_at(pos).to_owned())
             })
             .collect::<Option<_>>()?,
+    })
+}
+
+/// The generation number git compares (`commit_graph_generation`): one that
+/// is higher than any parent's, and highest outside the graph or if it was
+/// not computed. `None` if git cannot read it.
+pub(super) fn generation(repo: &Repository, graph: &Graph, id: &ObjectId) -> Option<u64> {
+    let Some(record) = graph.commit_by_id(id) else {
+        return Some(u64::MAX);
+    };
+    let version = repo
+        .config_snapshot()
+        .integer("commitGraph.generationVersion");
+    if graph.corrected_commit_dates_available() && version.is_none_or(|version| version >= 2) {
+        return record.corrected_commit_date().ok()?;
+    }
+    Some(match record.generation() {
+        0 => u64::MAX,
+        number => number.into(),
     })
 }
 

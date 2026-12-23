@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 use gix::{ObjectId, Repository, bstr::ByteSlice};
 
-use super::super::{history::History, revision::candidates};
+use super::super::{history::Tracking, revision::candidates};
 use super::{Refs, names::loose_alias, valid_name};
 
 pub(in crate::native) fn check_remotes(repo: &Repository) -> Option<()> {
@@ -158,7 +158,7 @@ pub(super) fn mapping(repo: &Repository, refs: &Refs<'_>, name: &str) -> Option<
 pub(super) fn tracking(
     repo: &Repository,
     refs: &Refs<'_>,
-    history: &History<'_>,
+    history: &Tracking<'_>,
     id: ObjectId,
     dest: &str,
     theirs: Option<ObjectId>,
@@ -182,7 +182,7 @@ fn ambiguous(repo: &Repository, refs: &Refs<'_>, name: &str, dest: &str) -> bool
     })
 }
 
-fn track(history: &History<'_>, ours: ObjectId, theirs: Option<ObjectId>) -> Option<String> {
+fn track(history: &Tracking<'_>, ours: ObjectId, theirs: Option<ObjectId>) -> Option<String> {
     let Some(theirs) = theirs else {
         return Some("[gone]".into());
     };
