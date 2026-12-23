@@ -1,20 +1,36 @@
-//! Reachability over the parent edges of commits.
+//! Commits reached through parent edges, read about as far as git reads them.
+//!
+//! What git has not read cannot change its answer or make it complain, so each
+//! walk stops where git does or a little later, and never before.
 
-use std::collections::HashMap;
+mod ancestor;
+mod commits;
+mod range;
+#[cfg(test)]
+mod tests;
+
+use std::collections::{HashMap, HashSet};
 
 use gitd_proto::form::Rev;
-use gix::ObjectId;
+use gix::{ObjectId, objs::Kind};
 
 use super::{
     commit_graph,
-    log::{Commit, walk},
+    log::Commit,
     objects::{Objects, no_loose_replace_refs},
     revision::{Take, absent, resolve},
 };
+use commits::Commits;
+
+/// How many commits one answer may read before the call is left to git, and
+/// of how many more it may look up the kind.
+const LIMIT: usize = 16_384;
 
 pub(super) struct History<'repo> {
     objects: Objects<'repo>,
     graph: Option<gix::commitgraph::Graph>,
+    /// Whether git walks by the generation numbers of the graph.
+    numbered: bool,
 }
 
 /// Check the object itself, including the loose framing and its identity.
@@ -33,9 +49,13 @@ impl<'repo> History<'repo> {
         let repo = objects.repo();
         absent(&repo.shallow_file().ok()?).then_some(())?;
         no_loose_replace_refs(repo)?;
-        let graph = commit_graph::load(repo).ok()?;
+        let (graph, numbered) = commit_graph::load_numbered(repo).ok()?.unzip();
         super::pack_index::check(repo)?;
-        Some(Self { objects, graph })
+        Some(Self {
+            objects,
+            graph,
+            numbered: numbered.unwrap_or(false),
+        })
     }
 
     pub(super) fn endpoints(&self, [left, right]: &[Rev; 2]) -> Option<[ObjectId; 2]> {
@@ -43,112 +63,90 @@ impl<'repo> History<'repo> {
         Some([end(left)?, end(right)?])
     }
 
-    fn commit(&self, id: ObjectId) -> Option<Commit<ObjectId>> {
-        super::log::parse(&checked_commit(self.objects, id)?.data)
-    }
-
-    /// Validate both sides before relying on set subtraction. Without
-    /// clock skew an excluded commit can only queue other excluded commits,
-    /// which cannot change the order of the included commits.
-    pub(super) fn ordered_range(
+    /// The commits only `right` reaches, in the order git shows them.
+    /// `not_a_tree` tells the IDs git also meets elsewhere, as other objects.
+    pub(super) fn range(
         &self,
-        range: &[Rev; 2],
-        count: usize,
+        revs: &[Rev; 2],
+        not_a_tree: impl Fn(&ObjectId) -> bool,
     ) -> Option<Vec<(ObjectId, Commit<ObjectId>)>> {
-        let [left, right] = self.endpoints(range)?;
-        let mut excluded = self.walk(left);
-        while let Some(entry) = excluded.next_commit() {
-            let (id, commit) = entry.ok()?;
-            self.check_graph_record(id, &commit)?;
-        }
-        let mut included = self.walk(right);
-        included.seen = excluded.seen;
-        let mut commits = HashMap::new();
-        while let Some(entry) = included.next_commit() {
-            let (id, commit) = entry.ok()?;
-            self.check_graph_record(id, &commit)?;
-            commits.insert(id, commit);
-        }
-        if !commits.contains_key(&right) {
-            return Some(Vec::new());
-        }
-        let ids = walk(right, count, |id| {
-            let mut commit = commits.get(id)?.clone();
-            commit.parents.retain(|parent| commits.contains_key(parent));
-            Some(commit)
-        })?;
+        let [left, right] = self.endpoints(revs)?;
+        let (ids, mut known) =
+            self.walk(not_a_tree, |commits| range::range(commits, left, right))?;
         ids.into_iter()
-            .map(|id| Some((id, commits.remove(&id)?)))
+            .map(|id| Some((id, known.remove(&id)?)))
             .collect()
     }
 
-    fn check_graph_record(&self, id: ObjectId, commit: &Commit<ObjectId>) -> Option<()> {
+    pub(super) fn is_ancestor(&self, revs: &[Rev; 2]) -> Option<bool> {
+        let [ancestor, tip] = self.endpoints(revs)?;
+        let generation = |id: &ObjectId| match &self.graph {
+            Some(graph) => commit_graph::generation(self.objects.repo(), graph, id),
+            None => Some(u64::MAX),
+        };
+        let (found, known) = self.walk(
+            |_| false,
+            |commits| {
+                if self.numbered {
+                    ancestor::by_generation(commits, ancestor, tip, generation)
+                } else {
+                    ancestor::by_date(commits, ancestor, tip)
+                }
+            },
+        )?;
+        // An older layer can still have numbers, and git puts them before dates.
+        let by_date = || known.keys().all(|id| generation(id) == Some(u64::MAX));
+        (self.numbered || by_date()).then_some(found)
+    }
+
+    /// What `walk` finds, and the commits it has read.
+    ///
+    /// `None` also for a history whose dates or IDs git may take another way
+    /// than `walk`: a commit read is older than a parent read, a parent that
+    /// was not read is not a commit, or the tree of a commit read is one or is
+    /// `not_a_tree`. Git knows these IDs and complains when it meets one as
+    /// another kind of object, in a commit or a ref.
+    fn walk<T>(
+        &self,
+        not_a_tree: impl Fn(&ObjectId) -> bool,
+        walk: impl FnOnce(&mut Commits<'_, ObjectId>) -> Option<T>,
+    ) -> Option<(T, HashMap<ObjectId, Commit<ObjectId>>)> {
+        let mut trees = Vec::new();
+        let mut read = |id: &ObjectId| {
+            let (tree, commit) = self.commit(*id)?;
+            trees.push(tree);
+            Some(commit)
+        };
+        let mut commits = Commits::new(LIMIT, &mut read);
+        let found = walk(&mut commits)?;
+        let known = commits.known;
+        let mut unread = HashSet::new();
+        for commit in known.values() {
+            for parent in &commit.parents {
+                match known.get(parent) {
+                    Some(parent) => (parent.date <= commit.date).then_some(())?,
+                    None if unread.insert(*parent) => {
+                        (unread.len() <= LIMIT).then_some(())?;
+                        (self.objects.stored(*parent)?.kind() == Kind::Commit).then_some(())?;
+                    }
+                    None => {}
+                }
+            }
+        }
+        let bad = |id| known.contains_key(id) || unread.contains(id) || not_a_tree(id);
+        (!trees.iter().any(bad)).then_some((found, known))
+    }
+
+    /// The tree and the rest of a commit, if the commit-graph agrees.
+    fn commit(&self, id: ObjectId) -> Option<(ObjectId, Commit<ObjectId>)> {
+        let object = checked_commit(self.objects, id)?;
+        let commit = super::log::parse(&object.data)?;
         if let Some(graph) = &self.graph
             && let Some(record) = graph.commit_by_id(id)
-            && commit_graph::walk_record(graph, record)? != *commit
+            && commit_graph::walk_record(graph, record)? != commit
         {
             return None;
         }
-        Some(())
-    }
-
-    pub(super) fn walk(&self, tip: ObjectId) -> Walk<'_> {
-        Walk {
-            history: self,
-            pending: vec![(tip, u64::MAX)],
-            seen: HashMap::new(),
-        }
-    }
-}
-
-pub(super) struct Walk<'repo> {
-    history: &'repo History<'repo>,
-    pending: Vec<(ObjectId, u64)>,
-    seen: HashMap<ObjectId, u64>,
-}
-
-impl Walk<'_> {
-    /// Walk another tip while pruning all commits visited in the prior walk.
-    pub(super) fn start(&mut self, tip: ObjectId) {
-        self.pending.push((tip, u64::MAX));
-    }
-
-    fn next_commit(&mut self) -> Option<Result<(ObjectId, Commit<ObjectId>), ()>> {
-        while let Some((id, child_date)) = self.pending.pop() {
-            // Git's date-ordered range walk can stop marking excluded history
-            // early. With clock skew the count can differ from a set difference.
-            if let Some(&date) = self.seen.get(&id) {
-                if date > child_date {
-                    return Some(Err(()));
-                }
-                continue;
-            }
-            let Some(commit) = self
-                .history
-                .commit(id)
-                .filter(|commit| commit.date <= child_date)
-            else {
-                return Some(Err(()));
-            };
-            self.pending.extend(
-                commit
-                    .parents
-                    .iter()
-                    .copied()
-                    .rev()
-                    .map(|parent| (parent, commit.date)),
-            );
-            self.seen.insert(id, commit.date);
-            return Some(Ok((id, commit)));
-        }
-        None
-    }
-}
-
-impl Iterator for Walk<'_> {
-    type Item = Result<ObjectId, ()>;
-
-    fn next(&mut self) -> Option<Self::Item> {
-        self.next_commit().map(|result| result.map(|(id, _)| id))
+        Some((object.tree_id().ok()?.detach(), commit))
     }
 }

@@ -6,6 +6,8 @@
 
 #![expect(clippy::unwrap_used, reason = "failed checks should panic in tests")]
 
+#[path = "common/bounded_walk.rs"]
+mod bounded_walk;
 #[path = "common/commit_graph.rs"]
 mod commit_graph;
 mod common;

@@ -194,7 +194,14 @@ C1u는 같은 Node 재생 벤치에서 Windows 파이프 비용을 따로 측정
 - `diff [--cached] --name-only`와 `--name-status`의 단일 기준, `log -1 --format=<템플릿> <기준> --`의 기준은 HEAD·로컬 브랜치·40자리 소문자 16진수 커밋 ID다. ID와 이름이 같은 ref가 있거나 커밋을 확인할 수 없으면 출력 전에 fallback한다. `diff`에서 마지막 `--`를 생략하면 같은 이름의 작업 트리 경로가 있어도 fallback한다.
 - `rev-list --parents A..B [--]`는 기본 날짜순으로 커밋 ID와 원래 부모 ID를 출력한다. 범위 밖의 부모도 출력한다. `--parents`는 범위 앞뒤에 둘 수 있다. `--`를 생략하면 같은 이름의 작업 트리 경로가 있는 요청은 fallback한다.
 - `log [--reverse] [<개수 제한>] --format=<템플릿> [-z] A..B --`는 기존 포맷 조각과 개수 표기, `--pretty=` 별칭을 조합한다. 옵션과 범위는 마지막 `--` 앞에서 순서를 바꿀 수 있다. 개수 제한은 역순으로 바꾸기 전에 적용한다. 기존의 개수 제한이 있는 HEAD 및 단건 ref 요청도 `--reverse`를 쓸 수 있다.
-- 두 점 범위의 양 끝은 #120에서 허용한 단순 ref 이름이나 전체 커밋 ID다. 생략한 끝점, 세 점 범위, 축약 ID, revision 연산자, 모호한 이름, 경로 필터, 순서·이력 필터와 `rev-list --parents`에 덧붙인 다른 옵션은 fallback한다. 저장소의 shallow 경계, graft, replace ref, 검증에 실패한 객체, 부모가 자식보다 최신인 커밋 시각도 범위 순회에서는 fallback한다. 범위 순회에서 읽은 commit-graph의 부모나 시각이 커밋 객체와 다르면 fallback한다.
+- 두 점 범위의 양 끝은 #120에서 허용한 단순 ref 이름이나 전체 커밋 ID다. 생략한 끝점, 세 점 범위, 축약 ID, revision 연산자, 모호한 이름, 경로 필터, 순서·이력 필터와 `rev-list --parents`에 덧붙인 다른 옵션은 fallback한다. 저장소에 shallow 경계, graft, replace ref가 있어도 fallback한다.
+- `log`와 `rev-list`의 범위, `merge-base --is-ancestor`는 히스토리 끝까지 읽지 않는다(`native/revision_walk/`). git이 멈추는 곳까지는 반드시 읽고, 그보다 조금 더 읽을 수 있다. git이 읽은 커밋을 빠뜨리면 git의 오류나 경고를 놓치기 때문이다.
+  - 범위는 `revision.c`의 `limit_list`를 따라 날짜순으로 걷는다. 남은 것이 모두 제외 쪽이고 마지막으로 찾은 커밋보다 오래되면, git은 5개를, 데몬은 16개를 더 보고 멈춘다.
+  - `--is-ancestor`는 commit-graph의 세대 번호가 있으면 `can_all_from_reach_with_flag`처럼 첫 부모부터 깊이 우선으로, 없으면 `paint_down_to_common`처럼 날짜순으로 걷는다. 둘은 읽는 커밋이 다르다. 번호가 있는지는 git처럼 맨 위층의 첫 커밋만 보고 정하고(`generation_numbers_enabled`), 번호가 0인 커밋은 graph 밖의 커밋처럼 다룬다. 아래층에만 번호가 있으면 git은 날짜보다 번호를 앞세우므로, 날짜순으로 읽은 커밋에 번호가 있으면 fallback한다.
+  - 읽은 커밋 가운데 검증에 실패한 객체, 부모보다 오래된 커밋, 객체와 부모나 시각이 다른 commit-graph 기록, 트리 줄이 커밋(`%D`를 쓰면 ref가 가리키는 태그나 blob도)을 가리키는 것이 있거나, 읽지 않은 채 남은 부모가 커밋이 아니면 fallback한다. 읽지 않은 더 깊은 곳의 이상은 git도 모르므로 답에 넣지 않는다. 그래서 시각이 뒤집힌 커밋이 깊은 곳에 있으면 git처럼 이론상의 차집합과 다른 개수를 낼 수 있다.
+  - 날짜순 `--is-ancestor`는 마지막 날짜의 커밋을 모두 읽는다. 같은 시각 안에서 읽는 양이 git 버전마다 다르기 때문이다. 그래서 같은 시각의 커밋이 많으면 git보다 훨씬 많이 읽고, 그 수가 아래 상한을 넘으면 `A A`처럼 git이 둘만 읽는 호출도 fallback한다.
+  - 요청 하나가 읽는 커밋은 16,384개까지다. 읽지 않고 종류만 확인하는 부모도 따로 16,384개까지다. 넘으면 출력 전에 fallback한다. 여기까지 읽고 버리는 시간은 Linux에서 0.1초 안팎으로, 프로세스 생성에 보안 프로그램이 개입하는 PC의 git 시작 비용(775 ms, #110)보다 훨씬 작다.
+  - `status -b`와 `%(upstream:track)`의 앞뒤 커밋 수는 `native/history.rs`가 따로 센다. git도 이 수는 병합 기준을 먼저 구하는 `A...B`로 세어 멈추는 자리가 다르다.
 
 단일 커밋 `log`의 시작점이나 `diff`의 단일 기준이 `main-worktree/` 또는 `worktrees/`로 시작하면 출력 전에 요청 전체를 Git에 맡긴다. `log`, `rev-list --count`, `rev-list --parents`의 두 점 범위 `A..B`와 `merge-base --is-ancestor A B`는 기존대로 A와 B 중 하나라도 이 접두어로 시작하면 위임한다.
 
