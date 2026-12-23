@@ -15,6 +15,8 @@ use std::collections::{HashMap, HashSet};
 use gix::ObjectId;
 use gix::bstr::{BString, ByteSlice};
 
+use crate::native::objects::Objects;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
     Head,
@@ -64,9 +66,10 @@ fn kind(name: &[u8]) -> Kind {
     }
 }
 
-/// Loads the decorations of `repo`, or `None` if a ref or what it points
-/// to cannot be read.
-pub(super) fn load(repo: &gix::Repository) -> Option<Decorations> {
+/// Loads the decorations, or `None` if a ref or what it points to cannot
+/// be read.
+pub(super) fn load(objects: Objects<'_>) -> Option<Decorations> {
+    let repo = objects.repo();
     let mut refs = Vec::new();
     for reference in repo.references().ok()?.all().ok()? {
         let reference = reference.ok()?;
@@ -79,7 +82,7 @@ pub(super) fn load(repo: &gix::Repository) -> Option<Decorations> {
     for mut reference in refs {
         let name = reference.name().as_bstr().to_owned();
         let id = reference.follow_to_object().ok()?.detach();
-        decorations.add(repo, kind(&name), name, id)?;
+        decorations.add(objects, kind(&name), name, id)?;
     }
     let mut head = repo.find_reference("HEAD").ok()?;
     if let gix::refs::TargetRef::Symbolic(branch) = head.target() {
@@ -90,7 +93,7 @@ pub(super) fn load(repo: &gix::Repository) -> Option<Decorations> {
         decorations.head_branch = Some(branch);
     }
     let id = head.follow_to_object().ok()?.detach();
-    decorations.add(repo, Kind::Head, "HEAD".into(), id)?;
+    decorations.add(objects, Kind::Head, "HEAD".into(), id)?;
     Some(decorations)
 }
 
@@ -99,13 +102,13 @@ impl Decorations {
     /// what they point to.
     fn add(
         &mut self,
-        repo: &gix::Repository,
+        objects: Objects<'_>,
         mut kind: Kind,
         name: BString,
         mut id: ObjectId,
     ) -> Option<()> {
         loop {
-            let header = repo.try_find_header(id).ok()??;
+            let header = objects.stat(id)?;
             if header.kind() != gix::object::Kind::Tree {
                 self.not_trees.insert(id);
             }
@@ -116,12 +119,12 @@ impl Decorations {
                     return Some(());
                 }
                 gix::object::Kind::Tag => {
-                    let tag = repo.find_object(id).ok()?;
+                    let tag = objects.find(id)?;
                     // git passes over a tag whose target it cannot read.
                     let Some((target, declared)) = tag_target(&tag.data) else {
                         return Some(());
                     };
-                    let actual = repo.try_find_header(target).ok()??.kind();
+                    let actual = objects.stat(target)?.kind();
                     (declared == actual.as_bytes()).then_some(())?;
                     id = target;
                     kind = Kind::Tag;

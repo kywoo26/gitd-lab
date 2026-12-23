@@ -127,12 +127,11 @@ pub(super) fn attribute_files_quiet(
                 None => continue,
                 Some(entry) if entry.mode == Mode::SYMLINK => return None,
                 Some(entry) => {
-                    judged.judge()?;
+                    let objects = judged.judge()?;
                     super::super::pack_index::check(repo)?;
-                    let size = repo.find_header(entry.id).ok()?.size();
+                    let size = objects.stat(entry.id)?.size();
                     (size < MAX_FILE).then_some(())?;
-                    let blob = repo.find_object(entry.id).ok()?;
-                    lines::quiet(&blob.data, top, ignore_case)
+                    lines::quiet(&objects.bytes(entry.id)?, top, ignore_case)
                 }
             },
         };

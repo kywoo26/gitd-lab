@@ -522,6 +522,8 @@ fn malformed_commit_links_fall_back_before_any_rows() {
         (&blob, &commit),
         (&commit, &commit),
         (missing, &commit),
+        // The empty tree, which git knows without an object.
+        ("4b825dc642cb6eb9a060e54bf8d69288fbee4904", &commit),
         (&tree, missing),
     ] {
         fs::write(

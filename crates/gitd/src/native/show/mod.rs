@@ -77,11 +77,11 @@ pub(super) fn answer(show: &Show, repo: &gix::Repository, cwd: &Path) -> Option<
         attributes::quiet(repo, &target.path, &textconv_drivers(config.plumbing()))?;
     }
     let id = super::tree_path::blob(objects, target)?;
-    let header = repo.find_header(id).ok()?;
+    let header = objects.stat(id)?;
     if header.kind() != Kind::Blob || header.size() > LIMIT {
         return None;
     }
-    let blob = repo.find_object(id).ok()?.detach();
+    let blob = objects.find(id)?.detach();
     let hash = gix::objs::compute_hash(repo.object_hash(), Kind::Blob, &blob.data).ok()?;
     (hash == id).then_some(blob.data)
 }
