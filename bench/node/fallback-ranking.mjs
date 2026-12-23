@@ -23,9 +23,9 @@ async function loadCalls() {
     'typical 28': best.concat(await read('calls-app-typical-extra.json')).map(argv => ({ argv })),
   };
   const calls = Object.entries(old).flatMap(([suite, rows]) => rows.map(({ argv, input }) => ({ suite, argv, input })));
-  for (const { app, prefix, calls: rows } of await read('calls-apps.json')) {
+  for (const { app, prefix, blockedBy, calls: rows } of await read('calls-apps.json')) {
     for (const { argv, input, at, when, prefix: own } of rows) {
-      calls.push({ suite: '앱', app, at, when, argv: [...(own ?? prefix), ...argv], input });
+      calls.push({ suite: '앱', app, at, when, blockedBy, argv: [...(own ?? prefix), ...argv], input });
     }
   }
   return calls;
@@ -43,10 +43,16 @@ async function measure({ cwd, env, version }) {
     BLOB: await id('HEAD:docs/readme.txt'), CWD: cwd };
   const fill = text => text?.replace(/\{([A-Z]+)\}/g, (all, name) => vars[name] ?? all);
   const calls = (await loadCalls()).map(call => ({ ...call, shown: call.argv, argv: call.argv.map(fill), input: fill(call.input) }));
-  const explain = async argv => JSON.parse((await promisify(execFile)(gitd, ['explain', ...argv], { cwd, env })).stdout);
+  const explain = async (argv, extra) =>
+    JSON.parse((await promisify(execFile)(gitd, ['explain', ...argv], { cwd, env: { ...env, ...extra } })).stdout);
 
   const wrong = [];
   await each(calls, async call => {
+    // The variable the app always sets keeps the call with git whatever its arguments are.
+    if (call.blockedBy) {
+      const { stage, names } = await explain(call.argv, { [call.blockedBy]: 'true' });
+      if (stage !== 'environment' || !names.includes(call.blockedBy)) wrong.push(`not blocked by ${call.blockedBy}: ${call.argv.join(' ')}`);
+    }
     const { route, ...reason } = await explain(call.argv);
     call.reason = call.input !== undefined ? { stage: 'client', condition: 'stdin' } : route === 'native' ? undefined : reason;
     if (!call.reason) return;
@@ -98,40 +104,44 @@ const apps = rows => new Set(rows.map(call => call.app)).size;
 function report({ version, calls }) {
   const of = (rows, suite) => rows.filter(call => call.suite === suite);
   const bySuite = rows => suites.map(suite => of(rows, suite).length);
+  const early = rows => rows.filter(call => call.when === 'background' || call.when === 'open').length;
+  // `form` is what the arguments need. `needs` adds the variable the app always sets.
+  const form = call => call.pieces ?? [];
+  const needs = call => [...form(call), ...(call.blockedBy ? [`환경 변수 ${call.blockedBy}`] : [])];
+  const within = (rows, set, key = needs) => rows.filter(call => key(call).every(piece => set.includes(piece)));
   const fallback = calls.filter(call => call.reason);
-  const open = fallback.filter(call => !call.pieces.some(piece => piece in excluded));
-  const app = of(open, '앱');
-  const within = (rows, ...set) => rows.filter(call => call.pieces.every(piece => set.includes(piece)));
+  const ranked = calls.filter(call => !form(call).some(piece => piece in excluded));
+  const app = of(ranked, '앱');
   const name = reason => Object.values(reason).join(' · ');
   const out = [`## ${version}`, `출력 불일치: ${calls.filter(call => !call.same).map(call => call.argv.join(' ')).join('; ') || '없음'}`];
 
   out.push('### 원인 (gitd explain이 처음 보인 이유)', table(['단계 · 이유', ...suites], [
-    ['호출', ...bySuite(calls)], ['직접 처리', ...bySuite(calls.filter(call => !call.reason))],
+    ['호출', ...bySuite(calls)], ['직접 처리 (형태만)', ...bySuite(within(calls, [], form))], ['직접 처리 (환경 변수까지)', ...bySuite(within(calls, []))],
     ...tally(fallback.map(call => name(call.reason))).map(([key]) => [key, ...bySuite(fallback.filter(call => name(call.reason) === key))]),
   ]));
-  out.push('### 앱별', table(['앱', '호출', '직접 처리', '제외', '배경·열기', '남는 이유 1개', '2개', '3개 이상'], [...new Set(of(calls, '앱').map(call => call.app))].map(app => {
-    const rows = calls.filter(call => call.app === app);
-    const left = open.filter(call => call.app === app);
-    return [app, rows.length, rows.filter(call => !call.reason).length, fallback.filter(call => call.app === app).length - left.length,
-      rows.filter(call => call.when === 'background' || call.when === 'open').length,
-      ...[n => n === 1, n => n === 2, n => n > 2].map(test => left.filter(call => test(call.pieces.length)).length)];
-  })));
+  out.push('### 앱별', table(['앱', '늘 넘기는 환경 변수', '호출', '직접 처리 (형태만)', '직접 처리 (환경 변수까지)', '제외', '배경·열기', '남는 이유 1개 (형태만)', '2개', '3개 이상'],
+    [...new Set(of(calls, '앱').map(call => call.app))].map(app => {
+      const rows = calls.filter(call => call.app === app);
+      const left = ranked.filter(call => call.app === app);
+      return [app, rows[0].blockedBy ? code(rows[0].blockedBy) : '', rows.length, within(rows, [], form).length, within(rows, []).length, rows.length - left.length, early(rows),
+        ...[n => n === 1, n => n === 2, n => n > 2].map(test => left.filter(call => test(form(call).length)).length)];
+    })));
   out.push('### 제외', table(['이유', ...suites, '까닭'], Object.entries(excluded).map(([piece, why]) =>
     [piece, ...bySuite(fallback.filter(call => call.pieces.includes(piece))), why])));
 
   const lead = '앞의 -c <키>=<값>';
-  const pieces = [...new Set(open.flatMap(call => call.pieces))].map(piece => {
-    const used = app.filter(call => call.pieces.includes(piece));
-    const solo = within(open, piece);
-    return { piece, used, solo, led: within(used, piece, lead) };
+  const pieces = [...new Set(ranked.flatMap(needs))].map(piece => {
+    const used = app.filter(call => needs(call).includes(piece));
+    return { piece, used, solo: within(used, [piece], form), led: within(used, [piece, lead], form) };
   }).sort((a, b) => b.led.length - a.led.length || b.used.length - a.used.length);
   const bundleOf = piece => Object.values(bundles).flatMap((set, i) => set.includes(piece) ? i + 1 : []).join(', ');
-  out.push('### 조각', table(['조각', '묶음', '하나만: 앱 호출', '하나만: 앱 수', '앞의 -c와 함께: 앱 호출', '앱 수', '필요한 앱 호출', '앱 수', '하나만: 독립 24', '하나만: typical 28'],
-    pieces.map(({ piece, used, solo, led }) => [code(piece), bundleOf(piece), of(solo, '앱').length, apps(of(solo, '앱')), led.length, apps(led), used.length, apps(used),
-      of(solo, '독립 24').length, of(solo, 'typical 28').length])));
+  const old = (suite, piece) => within(of(ranked, suite), [piece]).filter(call => call.reason).length;
+  out.push('### 조각', table(['조각', '묶음', '하나만: 앱 호출 (형태만)', '앱 수', '하나만: 앱 호출 (환경 변수까지)', '앞의 -c와 함께: 앱 호출 (형태만)', '앱 수', '필요한 앱 호출', '앱 수', '하나만: 독립 24', '하나만: typical 28'],
+    pieces.map(({ piece, used, solo, led }) => [code(piece), bundleOf(piece), solo.length, apps(solo), within(used, [piece]).length, led.length, apps(led), used.length, apps(used),
+      old('독립 24', piece), old('typical 28', piece)])));
   const settings = {};
   for (const { app: from, argv, pieces } of app) {
-    if (!pieces.includes(lead)) continue;
+    if (!pieces?.includes(lead)) continue;
     argv.forEach((arg, i) => {
       // The value of core.editor is the app's own path.
       if (argv[i - 1] === '-c') (settings[arg.replace(/^(core\.editor)=.*/, '$1=…')] ??= []).push(from);
@@ -142,19 +152,20 @@ function report({ version, calls }) {
 
   const steps = [];
   const done = [];
+  const free = app.filter(call => !call.blockedBy);
   for (const [bundle, set] of Object.entries(bundles)) {
-    const before = new Set(within(open, ...done));
+    const before = new Set(within(ranked, done));
     done.push(...set);
-    const fresh = within(open, ...done).filter(call => !before.has(call));
+    const fresh = within(ranked, done).filter(call => !before.has(call));
     const ours = of(fresh, '앱');
-    steps.push([steps.length + 1, bundle, of(within(open, ...set), '앱').length, ours.length, apps(ours),
-      ours.filter(call => call.when === 'background' || call.when === 'open').length, of(fresh, '독립 24').length, of(fresh, 'typical 28').length,
-      of(calls, '앱').filter(call => !call.reason).length + within(app, ...done).length]);
+    steps.push([steps.length + 1, bundle, ours.length, apps(ours), early(ours), of(fresh, '독립 24').length, of(fresh, 'typical 28').length,
+      within(app, done, form).length, within(free, done).length, within(app, set).length - within(app, []).length]);
   }
-  out.push('### 묶음 (권하는 순서대로 쌓을 때)', table(['순서', '묶음', '이것만: 앱 호출', '이 순서에서 새로: 앱 호출', '앱 수', '그중 배경·열기', '독립 24', 'typical 28', '누적 앱 직접 처리'], steps));
-  assert.deepEqual(open.flatMap(call => call.pieces).filter(piece => !done.includes(piece)), [], 'pieces in no bundle');
+  out.push('### 묶음 (권하는 순서대로 쌓을 때, 환경 변수까지)', table(['순서', '묶음', '새로: 앱 호출', '앱 수', '그중 배경·열기', '새로: 독립 24', '새로: typical 28',
+    '누적 앱 직접 처리 (형태만)', '누적 (환경 변수 조건을 안 풀면)', '이것만: 앱 호출'], steps));
+  assert.deepEqual(ranked.flatMap(needs).filter(piece => !done.includes(piece)), [], 'pieces in no bundle');
   const each = ['### 호출별', table(['앱', '출처', '언제', '호출', '필요한 조각'], of(calls, '앱').map(call =>
-    [call.app, call.at, call.when, code(call.shown.join(' ').replaceAll('\t', '\\t')), call.reason ? call.pieces.map(code).join(' + ') : '직접 처리']))];
+    [call.app, call.at, call.when, code(call.shown.join(' ').replaceAll('\t', '\\t')), needs(call).map(code).join(' + ') || '직접 처리']))];
   return [out, each].map(parts => parts.join('\n\n') + '\n');
 }
 

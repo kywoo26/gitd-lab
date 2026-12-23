@@ -11,19 +11,26 @@ node bench/node/fallback-ranking.mjs --git <2.56.0의 git> --gitd target/debug/g
 
 버전 하나에 5초쯤 걸린다. `tables.md`에 표가, `calls.json`에 호출마다 이유, 필요한 조각, 종료 코드, 출력이 남는다. `--against`는 다른 버전의 결과와 비교해 조각이나 git의 출력이 달라진 호출을 적는다.
 
+조각을 찾는 규칙을 고쳤으면 `node --test bench/node/fallback-pieces.test.mjs`를 돌린다.
+
 ## 세는 방법
 
 - 이유는 `gitd explain`의 출력이다. stdin이 있는 호출은 Node 클라이언트가 보내지 않으므로 `client stdin`으로 적는다.
-- `explain`은 처음 걸린 이유 하나만 보인다. 남은 이유는 [`fallback-pieces.mjs`](fallback-pieces.mjs)가 옵션, 자리표시자, 명령, 조건을 하나씩 지금 받는 형태로 바꿔 찾는다. 다 바꾼 호출은 `explain`이 `native`라고 답해야 하고, 조각 하나만 남겨도 `native`면 그 조각은 필요 없는 것으로 보고 뺀다. 다 바꿔도 fallback이면 도구가 실패하므로, 표에 없는 새 이유가 조용히 빠지지 않는다.
+- `explain`은 처음 걸린 이유 하나만 보인다. 남은 이유는 [`fallback-pieces.mjs`](fallback-pieces.mjs)가 옵션, 자리표시자, 명령, 조건을 하나씩 지금 받는 형태로 바꿔 찾는다. 다 바꾼 호출은 `explain`이 `native`라고 답해야 하고, 조각 하나만 남겨도 `native`면 그 조각은 필요 없는 것으로 보고 뺀다. 다 바꿔도 fallback이면 도구가 실패한다.
+- 명령마다 아는 옵션을 표에 적어 두고, 표에 없는 옵션이나 명령을 만나면 멈춘다. 그래서 세지 않은 인자가 조용히 빠지지 않는다. 앱 호출을 더하다가 멈추면 그 옵션이 답을 바꾸는지 보고 표에 한 줄을 더한다.
 - 어떤 호출은 필요한 조각이 모두 들어가야 직접 처리로 바뀐다고 센다. 형태만 본 수이고, 구현이 저장소의 설정이나 상태 때문에 넘기는 경우는 들어 있지 않다.
+- 앱이 모든 호출에 넣는 환경 변수(`blockedBy`) 때문에 넘어가는 앱이 있다. 인자만 본 수("형태만")와 이 변수까지 본 수를 나란히 적고, 변수를 받아들이는 일은 묶음 하나로 센다. 그 변수를 넣고 돌린 `explain`이 `environment`로 답하는지 호출마다 확인한다.
+- 묶음은 앞 묶음이 모두 들어갔을 때 새로 바뀌는 앱 호출이 많은 순서다. 수가 같으면 쉬운 쪽, 그다음 앱이 많은 쪽을 앞에 둔다.
 - 같은 호출을 git과 stdio helper로 돌려 stdout, stderr, 종료 코드를 비교한다.
 
 ## 호출열
 
-기존 48건, 독립 24건, #112의 best 22건과 typical 28건(best를 포함한다)에 [`calls-apps.json`](calls-apps.json)의 앱 11개를 더했다. 이 파일은 앱마다 저장소, 태그, 커밋, 앞에 붙는 인자(`prefix`), 앱이 주는 환경 변수(`env`)를, 호출마다 소스의 파일과 줄(`at`)을 적는다. `{HEAD}` 같은 이름은 fixture의 값으로 채운다.
+기존 48건, 독립 24건, #112의 best 22건과 typical 28건(best를 포함한다)에 [`calls-apps.json`](calls-apps.json)의 앱 11개를 더했다. 이 파일은 앱마다 저장소, 태그, 커밋, 앞에 붙는 인자(`prefix`), 늘 넘기는 환경 변수(`blockedBy`)를, 호출마다 소스의 파일과 줄(`at`)을 적는다. `{HEAD}` 같은 이름은 fixture의 값으로 채운다.
 
 - 앱: git 실행 파일을 자식 프로세스로 부르는 공개 앱의 2026-12-24 최신 릴리스. Node와 TypeScript 앱을 먼저 고르고, 다른 언어의 앱을 더해 Node 앱만의 습관인지 가린다. simple-git은 여러 앱이 쓰는 라이브러리다.
-- 호출: 모든 앱에서 같은 기능만 본다. 저장소 찾기, status, 브랜치와 ref 목록, HEAD·upstream·앞뒤 개수, remote와 설정, stash, worktree와 submodule, 로그 한 쪽, 커밋 상세, 파일 내용·diff·blame·ignore다. 기본 설정과 git 2.44 이상에서 타는 분기를 쓰고 앱 안에서 겹치는 호출은 한 번만 적는다. 쓰기, 네트워크, `--version`, 저장소 밖 호출은 뺐다.
+- 호출: 앱마다 정해 둔 기능의 첫 결과를 기본 설정에서 낼 때 도는 읽기 호출을, 앞에 붙는 인자의 종류까지 같은 것은 한 번만 적는다. 기능은 저장소 찾기, 변경 목록, HEAD와 브랜치·태그·원격 목록, upstream과 앞뒤 개수, 설정, stash·worktree·submodule·reflog, 로그 첫 쪽과 파일 이력, 커밋 하나와 두 커밋의 파일 목록, 파일 내용, diff, blame, 무시되거나 추적하지 않는 파일이다. 앱의 모든 호출을 모은 것은 아니다.
+- 뺀 것: 쓰기에 딸린 조회, 네트워크, 저장소 밖 호출, 기본값이 꺼진 기능, 오류가 났을 때만 도는 다시 시도, 저장소 상태가 맞아야만 더 도는 호출.
+- 인자는 공통 실행 함수가 앞에 붙이는 것까지 적는다. git 버전에 따라 갈리면 2.56.0이 타는 분기를 골랐다(GitLens의 `diff.autoRefreshIndex=false`는 2.46부터, ungit의 `--no-optional-locks`는 정확히 2.15.0일 때만 붙어 뺐다). Zed는 신뢰한 저장소의 인자다. 신뢰하지 않은 저장소에는 `-c`가 더 붙는다.
 - 언제(`when`): 소스에서 새로 고침, 감시, 타이머, 포커스에 이어지면 `background`, 저장소를 열 때면 `open`, 사용자의 조작에만 이어지면 `user`, 가리지 못했으면 `unknown`이다. 얼마나 자주 도는지는 소스로 알 수 없어 적지 않는다.
 
 앱 수를 함께 보는 이유는 호출이 많은 앱 하나가 순위를 정하지 않게 하려는 것이다.
@@ -31,5 +38,5 @@ node bench/node/fallback-ranking.mjs --git <2.56.0의 git> --gitd target/debug/g
 ## 이 표로 알 수 없는 것
 
 - 실제 앱의 호출 빈도와 Windows의 결과.
-- 앱이 주는 환경 변수의 효과. 도구는 fixture의 환경 하나로 돈다. `GIT_EXEC_PATH`, `GIT_TRACE2_EVENT`, `GIT_NO_LAZY_FETCH`처럼 데몬이 모르는 `GIT_*`가 있으면 인자와 상관없이 `environment` 단계에서 넘어간다.
+- 일부 호출에만 붙는 환경 변수. `blockedBy`는 앱이 모든 호출에 넣는 변수만 본다. GitLens가 몇 호출에 넣는 `GIT_NO_LAZY_FETCH`와 `GIT_TRACE2_EVENT`도 `environment` 단계에서 넘어가지만 표에는 없다. GitHub Desktop은 Linux와 macOS에서 `GIT_TEMPLATE_DIR` 등을 더 넣는다. Windows에서는 `GIT_EXEC_PATH`만 걸린다.
 - fixture에 없는 상태: tag, 병합 커밋, 이름 바꾸기, submodule, 추가 worktree, 큰 저장소.
