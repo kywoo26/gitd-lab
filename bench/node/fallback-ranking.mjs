@@ -88,8 +88,10 @@ async function measure({ cwd, env, version }) {
 }
 
 const suites = ['기존 48', '독립 24', 'best 22', 'typical 28', '앱'];
-const table = (head, rows) => [head, head.map((_, i) => i ? '--:' : '---'), ...rows]
+const table = (head, rows) => [head, head.map((_, i) => rows.some(row => typeof row[i] === 'number') ? '--:' : '---'), ...rows]
   .map(row => `| ${row.map(cell => String(cell).replaceAll('|', '\\|')).join(' | ')} |`).join('\n');
+// Names like <키> would be read as HTML outside code.
+const code = text => `\`${text}\``;
 const tally = keys => [...keys.reduce((map, key) => map.set(key, (map.get(key) ?? 0) + 1), new Map())].sort((a, b) => b[1] - a[1]);
 const apps = rows => new Set(rows.map(call => call.app)).size;
 
@@ -125,7 +127,7 @@ function report({ version, calls }) {
   }).sort((a, b) => b.led.length - a.led.length || b.used.length - a.used.length);
   const bundleOf = piece => Object.values(bundles).flatMap((set, i) => set.includes(piece) ? i + 1 : []).join(', ');
   out.push('### 조각', table(['조각', '묶음', '하나만: 앱 호출', '하나만: 앱 수', '앞의 -c와 함께: 앱 호출', '앱 수', '필요한 앱 호출', '앱 수', '하나만: 독립 24', '하나만: typical 28'],
-    pieces.map(({ piece, used, solo, led }) => [piece, bundleOf(piece), of(solo, '앱').length, apps(of(solo, '앱')), led.length, apps(led), used.length, apps(used),
+    pieces.map(({ piece, used, solo, led }) => [code(piece), bundleOf(piece), of(solo, '앱').length, apps(of(solo, '앱')), led.length, apps(led), used.length, apps(used),
       of(solo, '독립 24').length, of(solo, 'typical 28').length])));
   const settings = {};
   for (const { app: from, argv, pieces } of app) {
@@ -136,7 +138,7 @@ function report({ version, calls }) {
     });
   }
   out.push('### -c 설정 (앞의 -c가 필요한 호출)', table(['키=값', '앱 호출', '앱'], Object.entries(settings)
-    .sort((a, b) => b[1].length - a[1].length).map(([setting, from]) => [setting, from.length, [...new Set(from)].join(', ')])));
+    .sort((a, b) => b[1].length - a[1].length).map(([setting, from]) => [code(setting), from.length, [...new Set(from)].join(', ')])));
 
   const steps = [];
   const done = [];
@@ -152,7 +154,7 @@ function report({ version, calls }) {
   out.push('### 묶음 (권하는 순서대로 쌓을 때)', table(['순서', '묶음', '이것만: 앱 호출', '이 순서에서 새로: 앱 호출', '앱 수', '그중 배경·열기', '독립 24', 'typical 28', '누적 앱 직접 처리'], steps));
   assert.deepEqual(open.flatMap(call => call.pieces).filter(piece => !done.includes(piece)), [], 'pieces in no bundle');
   const each = ['### 호출별', table(['앱', '출처', '언제', '호출', '필요한 조각'], of(calls, '앱').map(call =>
-    [call.app, call.at, call.when, `\`${call.shown.join(' ').replaceAll('\t', '\\t')}\``, call.reason ? call.pieces.join(' + ') : '직접 처리']))];
+    [call.app, call.at, call.when, code(call.shown.join(' ').replaceAll('\t', '\\t')), call.reason ? call.pieces.map(code).join(' + ') : '직접 처리']))];
   return [out, each].map(parts => parts.join('\n\n') + '\n');
 }
 
@@ -164,7 +166,7 @@ let [summary, perCall] = report(result);
 if (values.against) {
   const other = JSON.parse(await readFile(values.against, 'utf8'));
   const differ = key => result.calls.filter((call, i) => JSON.stringify(call[key]) !== JSON.stringify(other.calls[i][key]))
-    .map(call => `\n- \`${call.shown.join(' ')}\``).join('') || ' 없음';
+    .map(call => `\n- ${code(call.shown.join(' '))}`).join('') || ' 없음';
   summary += `\n### ${other.version}과 다른 호출\n\n조각:${differ('pieces')}\n\ngit의 출력:${differ('output')}\n`;
 }
 await writeFile(resolve(values.out, 'tables.md'), `${summary}\n${perCall}`);
