@@ -112,6 +112,9 @@ fn check_versions() {
                 .env_remove("GITD_DISABLE");
             cmd
         };
+        check_explain(command(&binaries.gitd), version, native);
+        // Only the probes of the servers below are counted.
+        let _ = fs::remove_file(&probes);
         let stdio = command(&binaries.gitd);
         let request = request(&stdio);
         let expected = native.then_some(head.stdout.as_slice());
@@ -165,6 +168,17 @@ fn check_versions() {
             assert!(!probes.exists());
         }
     }
+}
+
+fn check_explain(mut command: Command, version: Option<&str>, native: bool) {
+    let explained = command.arg("explain").args(ARGS).output().unwrap();
+    let reason = match version {
+        _ if native => r#""native""#,
+        Some("2.43.0") => r#""fallback","stage":"git-version","version":"2.43""#,
+        _ => r#""fallback","stage":"git-version","version":null"#,
+    };
+    let line = format!("{{\"route\":{reason}}}\n");
+    assert_eq!(explained.stdout, line.as_bytes(), "{version:?}");
 }
 
 fn request(command: &Command) -> Request {

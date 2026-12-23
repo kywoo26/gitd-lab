@@ -14,26 +14,31 @@ fn irrelevant_to_local_reads(name: &str) -> bool {
     )
 }
 
-pub(super) fn same_for_local_reads(caller: &Env, daemon: &Env) -> bool {
-    caller
-        .iter()
-        .filter(|(name, _)| !irrelevant_to_local_reads(name))
-        .eq(daemon
-            .iter()
-            .filter(|(name, _)| !irrelevant_to_local_reads(name)))
+/// The variables that are not the same for a local read.
+pub(super) fn different(caller: &Env, daemon: &Env) -> Vec<String> {
+    let only_daemon = daemon.keys().filter(|name| !caller.contains_key(*name));
+    let names = caller.keys().chain(only_daemon);
+    names
+        .filter(|name| !irrelevant_to_local_reads(name) && caller.get(*name) != daemon.get(*name))
+        .cloned()
+        .collect()
 }
 
-/// Checks the compared part of the daemon's environment. Every caller
-/// variable outside the local read exceptions must match this environment.
-pub(super) fn reproducible(env: &Env) -> bool {
-    env.keys().all(|name| reproduced(name))
-        && LOCATIONS
-            .iter()
-            .all(|name| env.get(*name).is_none_or(|path| absolute(path)))
-        && env
-            .get("GIT_CONFIG_NOSYSTEM")
-            .is_none_or(|value| ["0", "1", "true", "false"].contains(&value.as_str()))
-        && same_windows_home(env)
+/// The variables in the compared part of the daemon's environment that gix
+/// may not follow as git does. There must be none. Every caller variable
+/// outside the local read exceptions must match this environment.
+pub(super) fn not_reproducible(env: &Env) -> Vec<String> {
+    let same_home = same_windows_home(env);
+    let followed = |name: &str, value: &str| {
+        reproduced(name)
+            && (!LOCATIONS.contains(&name) || absolute(value))
+            && (name != "GIT_CONFIG_NOSYSTEM" || ["0", "1", "true", "false"].contains(&value))
+            && (same_home || !["HOMEDRIVE", "HOMEPATH", "USERPROFILE"].contains(&name))
+    };
+    env.iter()
+        .filter(|(name, value)| !followed(name, value))
+        .map(|(name, _)| name.clone())
+        .collect()
 }
 
 /// Whether gix gives git's answer with the compared variable `name` set.
@@ -102,6 +107,10 @@ mod tests {
         vars.iter()
             .map(|&(name, value)| (name.to_owned(), value.to_owned()))
             .collect()
+    }
+
+    fn reproducible(env: &Env) -> bool {
+        not_reproducible(env).is_empty()
     }
 
     /// An absolute path on the platform the tests run on.

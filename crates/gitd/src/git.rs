@@ -2,11 +2,13 @@
 
 use std::io::{self, Read as _};
 use std::process::{Child, Command, Stdio};
-use std::sync::mpsc;
+use std::sync::{OnceLock, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use process_wrap::std::{ChildWrapper, CommandWrap};
+
+use crate::native::Reason;
 
 // Both clients allow up to 10 seconds to connect to a new daemon.
 const VERSION_TIMEOUT: Duration = Duration::from_secs(2);
@@ -51,23 +53,26 @@ pub(crate) fn spawn_test_git(
     git.spawn()
 }
 
-pub(crate) fn prepare_native() -> bool {
-    if !supports_native() {
-        return false;
+/// Whether the native path may answer, found out once (`prepare_native`).
+pub(crate) type Check = OnceLock<Result<(), Reason>>;
+
+pub(crate) fn prepare_native() -> Result<(), Reason> {
+    let version = installed_version();
+    if version.is_none_or(|version| version < (2, 44)) {
+        return Err(Reason::GitVersion(version));
     }
     // Prime gix's process-wide path caches before opening any repository.
     // Unknown Git layouts may run Git and MSYS path conversion here.
     let _ = gix::path::env::installation_config();
     let _ = gix::path::env::system_prefix();
-    true
+    Ok(())
 }
 
-fn supports_native() -> bool {
-    let Ok(mut child) = command().arg("--version").stderr(Stdio::null()).spawn() else {
-        return false;
-    };
+fn installed_version() -> Option<(u32, u32)> {
+    let probe = command().arg("--version").stderr(Stdio::null()).spawn();
+    let mut child = probe.ok()?;
     if let Some(bytes) = version_output(&mut child) {
-        return supported_version(&bytes);
+        return parse_version(&bytes);
     }
     // A completed child has already been reaped by try_wait. On failure,
     // stop the probe and let reaping finish without delaying fallback.
@@ -75,7 +80,7 @@ fn supports_native() -> bool {
         let _ = child.kill();
         let _ = thread::Builder::new().spawn(move || child.wait());
     }
-    false
+    None
 }
 
 fn version_output(child: &mut Child) -> Option<Vec<u8>> {
@@ -107,54 +112,39 @@ fn version_output(child: &mut Child) -> Option<Vec<u8>> {
     }
 }
 
-fn supported_version(output: &[u8]) -> bool {
-    let first_line = output
-        .split(|&byte| byte == b'\n')
-        .next()
-        .unwrap_or_default();
-    let Ok(line) = std::str::from_utf8(first_line) else {
-        return false;
-    };
-    let Some(version) = line.strip_prefix("git version ") else {
-        return false;
-    };
-    let mut parts = version.splitn(3, '.');
-    let numbers = (|| {
-        let major: u32 = parts.next()?.parse().ok()?;
-        let minor: u32 = parts.next()?.parse().ok()?;
-        let patch = parts.next()?.split(['.', '-', ' ', '\r']).next()?;
-        patch.parse::<u32>().ok()?;
-        Some((major, minor))
-    })();
-    numbers.is_some_and(|version| version >= (2, 44))
+fn parse_version(output: &[u8]) -> Option<(u32, u32)> {
+    let first_line = output.split(|&byte| byte == b'\n').next()?;
+    let line = std::str::from_utf8(first_line).ok()?;
+    let mut parts = line.strip_prefix("git version ")?.splitn(3, '.');
+    let major = parts.next()?.parse().ok()?;
+    let minor = parts.next()?.parse().ok()?;
+    let patch = parts.next()?.split(['.', '-', ' ', '\r']).next()?;
+    patch.parse::<u32>().ok()?;
+    Some((major, minor))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::supported_version;
+    use super::parse_version;
 
     #[test]
     fn checks_the_version_on_the_first_line() {
         let cases = [
-            ("git version 2.43.0", false),
-            ("git version 2.44.0", true),
-            ("git version 2.56.1.windows.1\r\n", true),
-            ("git version 2.39.5 (Apple Git-154)", false),
-            ("git version 2.45.0-rc1", true),
-            ("git version 2.44.0\nextra line\n", true),
-            ("junk\ngit version 2.44.0\n", false),
-            ("git version 3.0.0", true),
-            ("", false),
-            ("git version 2.forty-four.0", false),
-            ("git version 2.44.x", false),
-            ("git version 2.44", false),
+            ("git version 2.43.0", Some((2, 43))),
+            ("git version 2.44.0", Some((2, 44))),
+            ("git version 2.56.1.windows.1\r\n", Some((2, 56))),
+            ("git version 2.39.5 (Apple Git-154)", Some((2, 39))),
+            ("git version 2.45.0-rc1", Some((2, 45))),
+            ("git version 2.44.0\nextra line\n", Some((2, 44))),
+            ("junk\ngit version 2.44.0\n", None),
+            ("git version 3.0.0", Some((3, 0))),
+            ("", None),
+            ("git version 2.forty-four.0", None),
+            ("git version 2.44.x", None),
+            ("git version 2.44", None),
         ];
-        for (output, supported) in cases {
-            assert_eq!(
-                supported_version(output.as_bytes()),
-                supported,
-                "{output:?}"
-            );
+        for (output, version) in cases {
+            assert_eq!(parse_version(output.as_bytes()), version, "{output:?}");
         }
     }
 }

@@ -3,15 +3,13 @@
 
 use std::io::{self, BufRead, Read, Write};
 use std::process::ExitStatus;
-use std::sync::OnceLock;
 use std::sync::mpsc::{SyncSender, sync_channel};
 use std::thread;
 
 use gitd_proto::frame::{self, Route, Stream};
 use gitd_proto::request::{self, Request, RequestError};
 
-use crate::native::{self, Answer};
-use crate::{git, idle::Activity};
+use crate::{git, idle::Activity, native};
 
 /// `GITD_RUN_GIT=1`: run the real git for requests the daemon does not
 /// answer in-process, instead of handing them back. Only for tests of the
@@ -25,7 +23,7 @@ const RUN_GIT_ENV: &str = "GITD_RUN_GIT";
 pub(crate) fn stream(
     input: impl BufRead,
     mut out: impl Write,
-    supports_native: &OnceLock<bool>,
+    supports_native: &git::Check,
 ) -> io::Result<()> {
     requests(input, None, |request| {
         respond(request, &mut out, supports_native)
@@ -52,7 +50,7 @@ pub(crate) fn requests(
 pub(crate) fn respond(
     request: Result<Request, RequestError>,
     out: &mut impl Write,
-    supports_native: &OnceLock<bool>,
+    supports_native: &git::Check,
 ) -> io::Result<()> {
     let request = match request {
         Ok(request) => request,
@@ -64,20 +62,18 @@ pub(crate) fn respond(
             return frame::write_error(out, frame::ERROR_BAD_REQUEST, &why);
         }
     };
-    let form = native::request_form(&request);
-    let run_git_for_test = std::env::var_os(RUN_GIT_ENV).is_some_and(|on| on == "1");
-    if (form.is_none() && !run_git_for_test) || !supports_native.get_or_init(git::prepare_native) {
-        return frame::write_fallback(out);
-    }
-    match form.map_or(Answer::Fallback, |form| {
-        native::answer_form(&request, &form)
-    }) {
-        Answer::Native(reply) => {
+    let run_git_for_test = || {
+        std::env::var_os(RUN_GIT_ENV).is_some_and(|on| on == "1")
+            && supports_native.get_or_init(git::prepare_native).is_ok()
+    };
+    match native::answer(&request, supports_native) {
+        Ok(reply) => {
             frame::write_data(out, Stream::Stdout, &reply.stdout)?;
             frame::write_exit(out, reply.code, Route::Native)
         }
-        Answer::Fallback if run_git_for_test => run_git(&request, out),
-        Answer::Fallback => frame::write_fallback(out),
+        Err(_) if run_git_for_test() => run_git(&request, out),
+        // The reason is for `gitd explain`; the protocol has no field for it.
+        Err(_) => frame::write_fallback(out),
     }
 }
 
@@ -157,8 +153,6 @@ fn exit_code(status: ExitStatus) -> i32 {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::OnceLock;
-
     use super::*;
     use gitd_proto::frame::Frame;
 
@@ -173,7 +167,7 @@ mod tests {
         stream(
             request.to_line().as_bytes(),
             &mut out,
-            &OnceLock::from(true),
+            &git::Check::from(Ok(())),
         )
         .unwrap();
         assert_eq!(out, b"{\"fallback\":true}\n");
@@ -182,7 +176,7 @@ mod tests {
     #[test]
     fn eof_between_requests_exits_cleanly() {
         let mut out = Vec::new();
-        stream(&b""[..], &mut out, &OnceLock::from(true)).unwrap();
+        stream(&b""[..], &mut out, &git::Check::from(Ok(()))).unwrap();
         assert_eq!(out, b"");
     }
 
@@ -203,7 +197,7 @@ mod tests {
         for (input, expected_code, remaining) in cases {
             let mut cursor = input;
             let mut out = Vec::new();
-            stream(&mut cursor, &mut out, &OnceLock::from(false)).unwrap();
+            stream(&mut cursor, &mut out, &git::Check::new()).unwrap();
             assert_eq!(
                 cursor, remaining,
                 "second line must remain unread after error"
@@ -225,7 +219,7 @@ mod tests {
         let err = stream(
             &b"{\"v\":2,\"cwd\":\"/\",\"argv\":[\"--version\"]}"[..],
             &mut out,
-            &OnceLock::from(true),
+            &git::Check::from(Ok(())),
         )
         .unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::UnexpectedEof);
