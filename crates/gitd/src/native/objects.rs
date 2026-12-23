@@ -46,7 +46,7 @@ fn read_as_written(refs: &Store) -> Option<()> {
     let linked = (refs.git_dir() != common).then_some(refs.git_dir());
     for dir in std::iter::once(common).chain(linked) {
         let loose = dir.join("refs/replace");
-        match loose.symlink_metadata() {
+        match loose.metadata() {
             Err(error) if missing(error.kind()) => {}
             // A ref of that very name replaces nothing.
             Ok(found) if found.is_file() => {}
@@ -61,10 +61,16 @@ fn read_as_written(refs: &Store) -> Option<()> {
 }
 
 /// gix's ref iterator passes over the symlinks and invalid names that git
-/// follows or warns about, so anything else in `dir` counts as a ref.
+/// follows or warns about, so anything else in `dir` counts as a ref, but for
+/// the names git skips itself, such as a lock file that was left behind.
 fn only_directories(dir: &Path) -> Option<()> {
     for entry in dir.read_dir().ok()? {
         let entry = entry.ok()?;
+        let name = entry.file_name();
+        let name = name.as_encoded_bytes();
+        if name.starts_with(b".") || name.ends_with(b".lock") {
+            continue;
+        }
         entry.file_type().ok()?.is_dir().then_some(())?;
         only_directories(&entry.path())?;
     }

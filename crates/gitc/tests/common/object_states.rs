@@ -145,6 +145,11 @@ const HEALTHY: &[State] = &[
     ("directory in the replace directory", Nothing, |lab| {
         fs::create_dir_all(lab.dir.join("refs/replace/more")).unwrap();
     }),
+    ("lock left in the replace directory", Nothing, |lab| {
+        let left = lab.replace("HEAD", "refs/replace");
+        fs::rename(&left, left.with_extension("lock")).unwrap();
+        lab.write("refs/replace/.hidden", "x");
+    }),
     ("upper-case parent", Nothing, |lab| {
         lab.commit(&format!("parent {}\n", lab.id("HEAD").to_uppercase()));
     }),
