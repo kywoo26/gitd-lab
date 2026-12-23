@@ -13,12 +13,12 @@ use gix::{ObjectId, objs::Kind, odb::Header as _};
 
 use super::objects::Objects;
 
-pub(super) struct History<'repo> {
+pub(super) struct Tracking<'repo> {
     objects: Objects<'repo>,
     storage: OnceCell<Option<()>>,
 }
 
-impl<'repo> History<'repo> {
+impl<'repo> Tracking<'repo> {
     pub(super) fn new(objects: Objects<'repo>) -> Self {
         Self {
             objects,

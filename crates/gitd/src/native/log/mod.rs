@@ -20,7 +20,7 @@ mod mailmap;
 mod walk;
 
 // `status` counts ahead and behind over the same reading of a commit.
-pub(super) use walk::{Commit, parse, walk};
+pub(super) use walk::{Commit, parse};
 
 use std::{cell::OnceCell, collections::HashMap};
 
@@ -89,7 +89,10 @@ pub(super) fn answer(log: &Log, repo: &gix::Repository) -> Option<Vec<u8>> {
     let mut ids = if let Some(range) = &log.range {
         let history = super::revision_walk::History::new(objects)?;
         let mut ids = Vec::new();
-        for (id, commit) in history.ordered_range(range, max_count)? {
+        let decorations = readers.decorations.as_ref();
+        let not_a_tree = |id: &_| decorations.is_some_and(|refs| refs.not_a_tree(id));
+        let commits = history.range(range, not_a_tree)?;
+        for (id, commit) in commits.into_iter().take(max_count) {
             if wants_parents {
                 parents.insert(id, commit.parents);
             }
