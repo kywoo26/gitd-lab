@@ -12,7 +12,7 @@ mod tests;
 use std::collections::{HashMap, HashSet};
 
 use gitd_proto::form::Rev;
-use gix::{ObjectId, objs::Kind, odb::Header as _};
+use gix::{ObjectId, objs::Kind};
 
 use super::{
     commit_graph,
@@ -120,7 +120,6 @@ impl<'repo> History<'repo> {
         let mut commits = Commits::new(LIMIT, &mut read);
         let found = walk(&mut commits)?;
         let known = commits.known;
-        let odb = &self.objects.repo().objects;
         let mut unread = HashSet::new();
         for commit in known.values() {
             for parent in &commit.parents {
@@ -128,7 +127,7 @@ impl<'repo> History<'repo> {
                     Some(parent) => (parent.date <= commit.date).then_some(())?,
                     None if unread.insert(*parent) => {
                         (unread.len() <= LIMIT).then_some(())?;
-                        (odb.try_header(parent).ok()??.kind() == Kind::Commit).then_some(())?;
+                        (self.objects.stored(*parent)?.kind() == Kind::Commit).then_some(())?;
                     }
                     None => {}
                 }

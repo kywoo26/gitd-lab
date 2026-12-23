@@ -80,8 +80,7 @@ pub(super) fn compared(
     let checked = super::windows_links::checked(judged, index)?;
     #[cfg(windows)]
     let index = checked.as_ref();
-    let links = index.entries().iter().any(|e| e.mode == Mode::COMMIT);
-    let plain = if links {
+    let plain = if index.entries().iter().any(|e| e.mode == Mode::COMMIT) {
         // git reads `.gitmodules` to learn how to look at each submodule,
         // and warns or dies over what it does not like in it.
         crate::native::submodule_status::mappings(workdir)?;
@@ -119,6 +118,7 @@ pub(super) fn compared(
         look,
         plain,
     };
+    #[expect(clippy::disallowed_methods, reason = "a clone of what `judged` has")]
     let outcome = inert
         .index_worktree_status(
             index,
@@ -243,6 +243,7 @@ fn line_endings_kept(
     config.set_raw_value("core.safecrlf", "true").ok()?;
     config.commit().ok()?;
     let workdir = strict.workdir()?.to_owned();
+    #[expect(clippy::disallowed_methods, reason = "a clone of what `judged` has")]
     let (mut pipeline, _) = strict.filter_pipeline(None).ok()?;
     for path in paths {
         let path = gix::path::from_bstr(path).ok()?;

@@ -26,7 +26,7 @@ pub(super) fn label(repo: &Repository, id: ObjectId) -> Option<String> {
             if tag.is_some() {
                 return None;
             }
-            let object = tip.object().ok()?;
+            let object = objects.find(tip.detach())?;
             match object.kind {
                 gix::object::Kind::Commit if tip == id => (),
                 gix::object::Kind::Tag => {
@@ -48,7 +48,7 @@ pub(super) fn label(repo: &Repository, id: ObjectId) -> Option<String> {
                     exact = Some(name);
                 }
             } else {
-                if tip.header().ok()?.kind() != gix::object::Kind::Commit {
+                if objects.stat(tip.detach())?.kind() != gix::object::Kind::Commit {
                     return None;
                 }
                 other_tips.insert(tip.detach());

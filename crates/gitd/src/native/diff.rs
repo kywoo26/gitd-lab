@@ -84,7 +84,7 @@ pub(super) fn names(
     let tree = commit.tree_id().ok()?.detach();
     let index = super::ls_files::index::read(repo)?;
     collect::plain(&index).then_some(())?;
-    let staged = staged::staged(repo, &tree, &index, None)?;
+    let staged = staged::staged(objects, &tree, &index, None)?;
     let mut paths: BTreeMap<BString, u8> = staged
         .into_iter()
         .map(|(path, entry)| {
@@ -101,8 +101,7 @@ pub(super) fn names(
         for (path, letter) in collect::unstaged_index(&Judged::already(objects), &index, refresh)? {
             // Git opens the old blob when ruling out a stat-only change.
             if letter == b'M' && !paths.contains_key(&path) {
-                repo.find_blob(index.entry_by_path(path.as_ref())?.id)
-                    .ok()?;
+                objects.blob(index.entry_by_path(path.as_ref())?.id)?;
             }
             match (paths.get(&path), letter) {
                 (Some(b'A'), b'D') => {

@@ -9,7 +9,6 @@ use gix::{
     bstr::ByteSlice,
     glob::{wildmatch, wildmatch::Mode},
     objs::Kind,
-    odb::Header as _,
     refs::TargetRef,
 };
 
@@ -110,7 +109,7 @@ pub(super) fn answer(form: &ForEachRef, repo: &Repository) -> Option<Vec<u8>> {
                     }
                 },
                 Atom::ObjectName => &id.to_string(),
-                Atom::PeeledObjectName => &objects::peeled(repo, id, peeled_hint)?,
+                Atom::PeeledObjectName => &objects::peeled(odb, id, peeled_hint)?,
                 Atom::UpstreamShort => short,
                 Atom::Track => &track,
                 Atom::RemoteName => remote_name,
@@ -157,8 +156,8 @@ fn check_repository(form: &ForEachRef, repo: &Repository) -> Option<()> {
     Some(())
 }
 
-fn check_kind(repo: &Repository, id: ObjectId, kind: Kind) -> Option<()> {
-    (repo.objects.try_header(&id).ok()??.kind() == kind).then_some(())
+fn check_kind(odb: Objects<'_>, id: ObjectId, kind: Kind) -> Option<()> {
+    (odb.stored(id)?.kind() == kind).then_some(())
 }
 
 fn matches(pattern: &str, name: &str) -> bool {

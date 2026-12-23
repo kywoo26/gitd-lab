@@ -172,6 +172,20 @@ const STATES: &[Case] = &[
         },
         Native,
     ),
+    // git passes over an object that is no blob, whatever is in it.
+    case(
+        "attributes in the index are a malformed commit",
+        |h| {
+            write(h, ".git/raw", "parent 12\n");
+            let args = ["hash-object", "-t", "commit", "-w", "--literally"];
+            let id = h.git(&[&args[..], &[".git/raw"]].concat()).stdout;
+            let id = String::from_utf8(id).unwrap();
+            let entry = format!("100755,{},.gitattributes", id.trim());
+            git(h, &["update-index", "--add", "--cacheinfo", &entry]);
+            changed(h);
+        },
+        Native,
+    ),
     // A pattern in quotes. The rule makes a file with CRLF in the index
     // one git calls modified, so reading it another way would show.
     case(

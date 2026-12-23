@@ -269,6 +269,13 @@ const LINKED: &[State] = &[
         lab.write("elsewhere", "");
         std::os::unix::fs::symlink("elsewhere", lab.dir.join("info")).unwrap();
     }),
+    (
+        "symlink below a file in place of the replace directory",
+        Head,
+        |lab| {
+            std::os::unix::fs::symlink("../config/child", lab.dir.join("refs/replace")).unwrap();
+        },
+    ),
     ("symlinked directory", Head, |lab| {
         lab.replace("HEAD", "elsewhere");
         std::os::unix::fs::symlink("../elsewhere", lab.dir.join("refs/replace")).unwrap();
@@ -341,6 +348,17 @@ fn replace_refs_of_a_linked_worktree_alone_are_left_to_git() {
     let lab = Lab::linked();
     lab.replace("HEAD", "refs/replace");
     lab.assert(|form| route(form, Head) == Expect::Fallback);
+}
+
+/// Windows reports what is below a file as missing.
+#[cfg(unix)]
+#[test]
+fn a_file_in_place_of_the_refs_of_a_linked_worktree_is_left_to_git() {
+    let lab = Lab::linked();
+    drop(fs::remove_dir_all(lab.dir.join("refs")));
+    lab.write("refs", "");
+    let argv = &["cat-file", "-s", "HEAD:tracked.txt"];
+    lab.h.assert(argv, Expect::Fallback);
 }
 
 /// With the commit of another branch for a tree and no author, at HEAD or

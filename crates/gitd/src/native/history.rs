@@ -9,7 +9,7 @@ use std::collections::hash_map::Entry;
 use std::collections::{BinaryHeap, HashMap};
 use std::hash::Hash;
 
-use gix::{ObjectId, objs::Kind, odb::Header as _};
+use gix::{ObjectId, objs::Kind};
 
 use super::objects::Objects;
 
@@ -54,8 +54,7 @@ pub(super) fn between(
         let commit = objects.commit(*id)?;
         let parsed = super::log::parse(&commit.data)?;
         let tree = commit.tree_id().ok()?.detach();
-        let kind =
-            |id: ObjectId, kind| (repo.objects.try_header(&id).ok()??.kind() == kind).then_some(());
+        let kind = |id, kind| (objects.stored(id)?.kind() == kind).then_some(());
         kind(tree, Kind::Tree)?;
         for &parent in &parsed.parents {
             kind(parent, Kind::Commit)?;

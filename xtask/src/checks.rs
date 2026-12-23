@@ -285,7 +285,14 @@ fn run(name: &str, cmd: &[&str], dir: &Path) -> Outcome {
         cmd.join(" ")
     };
     match check.current_dir(dir).output() {
-        Ok(out) if out.status.success() => Ok(()),
+        // 금지 목록의 이름이 틀리면 clippy는 `clippy.toml`에 경고만 하고 0으로 끝난다.
+        Ok(out)
+            if out.status.success()
+                && !(name == "lint"
+                    && String::from_utf8_lossy(&out.stderr).contains("clippy.toml:")) =>
+        {
+            Ok(())
+        }
         Ok(out) => {
             // 출력 실패는 무시한다. 검사 결과는 아래 줄과 exit code가 말한다.
             let _ = io::stdout().write_all(&out.stdout);
