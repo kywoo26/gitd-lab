@@ -19,6 +19,9 @@ const kept = [
   ['merge-base -- main topic', 'merge-base --', 'merge-base --is-ancestor -- main topic'],
   ['-c color.ui=false rev-parse --verify --end-of-options topic^{commit}', 'rev-parse --end-of-options', 'rev-parse --end-of-options topic'],
   ['log --follow -n5 --format=%H%b -- a.txt', 'log --follow', 'log --follow -n5 --format=%H%H -- a.txt'],
+  ['log --format=%H%x00%P%x00%D --date-order --follow -- docs/readme.txt', 'log -- <경로>', 'log -n1 --format=%H%x00%P%x00%D -- docs/readme.txt'],
+  ['log --format=%H --follow -- a.txt', 'log --follow', 'log -n1 --format=%H --follow -- a.txt'],
+  ['log --format=%H --all HEAD --', 'log 여러 ref에서 시작', 'log -n1 --format=%H --all HEAD'],
   ['log -M --raw -n5 --format=%H', 'log 이름 바꿈 탐지(-M/-C/--no-renames)', 'log -M --raw -n5 --format=%H'],
   ['stash list --format=%gd', 'stash list', 'stash list -n1 --format=%H'],
   ['stash show stash@{0} --name-status -z -u', 'stash show -u', 'stash show stash@{0} -u --name-status -z'],
@@ -29,15 +32,38 @@ for (const [call, piece, left] of kept) {
   test(`keeping "${piece}" of: ${call}`, () => assert.deepEqual(rewrite(words(call), undefined, piece).argv, words(left)));
 }
 
+// Options before a commit, and the `--` before paths, are not pieces of their own.
+const needs = [
+  ['log -n1 --format=%H main -- a.txt', ['log -- <경로>']],
+  ['log -n1 --name-status -z main --', ['log 커밋별 파일 목록(--raw/--name-status)', '사람용 글자 출력']],
+  ['log --format=%H main -n1 --', ['log <커밋> 뒤의 옵션']],
+  ['diff-tree -r --name-status main', ['diff-tree']],
+];
+for (const [call, pieces] of needs) test(`needs of: ${call}`, () => assert.deepEqual(rewrite(words(call)).pieces, pieces));
+
 const unknown = [
   'config --type=bool --get-all core.bare', 'rev-list --left-right --count --cherry-pick main...topic', 'log -n1 --format=%H --no-patch',
   'diff --name-status --ignore-all-space HEAD', 'status --porcelain --ignored', 'rev-parse --sq HEAD', 'merge-base --all main topic',
-  'blame --incremental -w HEAD -- a.txt', 'worktree list --porcelain -v', 'stash list --no-patch', 'stash show --name-status', 'branch --list',
+  'blame --incremental -w HEAD -- a.txt', 'blame -f -t --line-porcelain -- a.txt', 'blame -f -t --incremental -- a.txt',
+  'reflog exists refs/heads/topic', 'log -g --format=%H HEAD -- a.txt', 'worktree list --porcelain -v', 'stash list --no-patch', 'stash show --name-status', 'branch --list',
   'for-each-ref --merged main', 'describe --tags', 'log --stdin -n1 --format=%H', '--literal-pathspecs status --porcelain',
 ];
 for (const call of unknown) test(`refuses: ${call}`, () => assert.throws(() => rewrite(words(call)), /unknown/));
 
-test('every kept form of the collected calls still counts the kept piece', async () => {
+// Pieces that stay with the kept one, because it means nothing without them.
+const companions = {
+  'stash list': ['log -g (reflog 순회)'],
+  'reflog [show]': ['log -g (reflog 순회)'],
+  'stash show': ['diff A B (두 커밋)'],
+  'stash show -u': ['stash show', 'diff A B (두 커밋)'],
+  'diff A...B (공통 조상 기준)': ['diff A B (두 커밋)'],
+  'diff --raw의 전체 객체 ID': ['diff --raw'],
+  'log --follow': ['log -- <경로>'],
+  'log --raw의 전체 객체 ID': ['log 커밋별 파일 목록(--raw/--name-status)'],
+  'log 이름 바꿈 탐지(-M/-C/--no-renames)': ['log 커밋별 파일 목록(--raw/--name-status)', '줄 수(--numstat)'],
+};
+
+test('a kept form of a collected call counts the kept piece alone, or with its companions', async () => {
   const old = ['calls-agent-loop.json', 'calls-r8-holdout.json', 'calls-app-best.json', 'calls-app-typical-extra.json'];
   const calls = (await Promise.all(old.map(read))).flat().map(row => Array.isArray(row) ? { argv: row } : row);
   for (const { prefix, calls: rows } of await read('calls-apps.json')) {
@@ -48,7 +74,8 @@ test('every kept form of the collected calls still counts the kept piece', async
     for (const piece of rewrite(argv, input).pieces) {
       const left = rewrite(argv, input, piece).argv;
       const again = rewrite(left, piece === 'stdin 입력' ? input : undefined).pieces;
-      assert.ok(again.includes(piece), `${argv.join(' ')}\n  keeping ${piece}: ${left.join(' ')}`);
+      const rest = again.filter(other => !companions[piece]?.includes(other));
+      assert.deepEqual(rest, [piece], `${argv.join(' ')}\n  keeping ${piece}: ${left.join(' ')}`);
     }
   }
 });

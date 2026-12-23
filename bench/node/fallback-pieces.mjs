@@ -41,36 +41,36 @@ export const bundles = {
   '앞의 -c 설정': [lead],
   '커밋 확인과 심볼릭 ref': ['rev-parse --verify [-q]', 'rev-parse --end-of-options', '<리비전>^{commit}', 'symbolic-ref (--short 없이)',
     'symbolic-ref (-q 없이)', 'symbolic-ref refs/remotes/<원격>/HEAD', 'branch --show-current'],
-  '공통 조상과 개수': ['merge-base A B', 'merge-base --', 'rev-list --left-right --count A...B', 'rev-list --left-right A...B',
-    'rev-list --count의 끝 --', 'rev-list --end-of-options', 'rev-list A..B (ID만)', 'rev-list A ^B', 'rev-list --max-parents=0 <커밋>'],
   '저장소 위치': fields('rev-parse', '--git-dir --git-common-dir --show-superproject-working-tree --is-inside-work-tree --is-bare-repository --show-cdup --show-prefix --path-format=absolute'),
-  '환경 변수 조건': fields('환경 변수', 'GIT_EXEC_PATH GIT_TEST_DISALLOW_ABBREVIATED_OPTIONS'),
-  'config 조회': fields('config', '-z --local --get-all --get-regexp -l --show-origin <키>'),
-  'remote 목록': ['remote', 'remote -v', 'remote get-url', 'ls-remote --get-url'],
-  'ref의 커밋 필드와 정렬': ['ref 포맷의 글자와 %xx', 'for-each-ref --sort', 'for-each-ref --contains',
-    ...refs('parent authorname subject contents:subject committerdate:unix upstream refname:lstrip=2')],
-  'status 표기와 v1 브랜치 줄': ['status (-u 값 없이)', ...fields('status', '-s --null --find-renames --no-renames --no-ahead-behind --'),
-    'status -b (v1)', 'status -- <경로>'],
-  'upstream 이름': ['<브랜치>@{upstream}', ...fields('rev-parse', '--abbrev-ref --symbolic-full-name --revs-only')],
   '객체와 경로 표기': ['cat-file -s <객체 ID>', 'cat-file -e <리비전>^{tree}', 'ls-tree -l <리비전> -- <경로>', 'ls-tree <리비전> (한 단계)',
     'ls-files --others (끝의 -- 없이)', 'ls-files --others (-z 없이)', '경로의 :(literal)', 'show <리비전>:./<경로>', 'show <리비전>:<경로> --',
     'submodule status --'],
-  'ref의 나머지 필드와 tag': ['branch -l --format', 'tag -l', 'show-ref', ...refs('push push:track worktreepath upstream:trackshort committerdate:iso8601'),
-    ...refs('authordate:iso8601 creatordate:iso8601 creatordate:unix contents:body objecttype taggername taggeremail:trim')],
-  'worktree list': ['worktree list --porcelain [-z]'],
-  'reflog': ['reflog [show]', 'log -g (reflog 순회)', 'log 출력을 안 바꾸는 옵션', 'log %xNN(%x00 밖)', 'log --pretty=oneline',
-    ...fields('log', '%gD %gs %T')],
+  '환경 변수 조건': fields('환경 변수', 'GIT_EXEC_PATH GIT_TEST_DISALLOW_ABBREVIATED_OPTIONS'),
+  '공통 조상과 개수': ['merge-base A B', 'merge-base --', 'rev-list --left-right --count A...B', 'rev-list --left-right A...B',
+    'rev-list --count의 끝 --', 'rev-list --end-of-options', 'rev-list A..B (ID만)', 'rev-list A ^B', 'rev-list --max-parents=0 <커밋>'],
+  'config 조회': fields('config', '-z --local --get-all --get-regexp -l --show-origin <키>'),
+  'remote 목록': ['remote', 'remote -v', 'remote get-url', 'ls-remote --get-url'],
+  'status 표기와 v1 브랜치 줄': ['status (-u 값 없이)', ...fields('status', '-s --null --find-renames --no-renames --no-ahead-behind --'),
+    'status -b (v1)', 'status -- <경로>'],
+  'ref의 커밋 필드와 정렬': ['ref 포맷의 글자와 %xx', 'for-each-ref --sort', 'for-each-ref --contains',
+    ...refs('parent authorname subject contents:subject committerdate:unix upstream refname:lstrip=2')],
+  '-C 디렉터리': ['-C <디렉터리>'],
   '두 커밋의 파일 목록': ['diff A B (두 커밋)', 'diff A...B (공통 조상 기준)', 'diff <빈 트리>', 'diff --raw', 'diff --raw의 전체 객체 ID',
     'diff 이름 목록과 무관한 옵션', 'diff --end-of-options', 'stash show', 'stash show -u', 'diff --diff-filter (리비전 비교)',
     'diff 이름 바꿈 탐지(-M/-C)', 'diff -- <경로>', 'diff-index', 'diff-tree'],
   '줄 수': [lines, 'diff 인덱스와 작업 트리', 'diff --cached (HEAD 생략)', 'diff --summary'],
-  '-C 디렉터리': ['-C <디렉터리>'],
+  'worktree list': ['worktree list --porcelain [-z]'],
+  'upstream 이름': ['<브랜치>@{upstream}', ...fields('rev-parse', '--abbrev-ref --symbolic-full-name --revs-only')],
+  'reflog': ['reflog [show]', 'log -g (reflog 순회)', 'log 출력을 안 바꾸는 옵션', 'log %xNN(%x00 밖)', 'log --pretty=oneline',
+    ...fields('log', '%gD %gs %T')],
   'stash list': ['stash list', 'log %gd'],
+  'ref의 나머지 필드와 tag': ['branch -l --format', 'tag -l', 'show-ref', ...refs('push push:track worktreepath upstream:trackshort committerdate:iso8601'),
+    ...refs('authordate:iso8601 creatordate:iso8601 creatordate:unix contents:body objecttype taggername taggeremail:trim')],
   '커밋 필드와 로그 표기': ['show <커밋>', 'log <커밋> 뒤의 옵션', 'log -1 <커밋> (끝의 -- 없이)', 'log <시작 커밋>', 'log -- (경로 없이)',
     'log --decorate=full', 'log --skip=<N>', 'log --end-of-options', ...fields('log', '%b %an %ae %cN %cE %cn %ce')],
+  '날짜와 줄인 ID': ['log --date=<형식>', ...fields('log', '%h %ad %aI %cd %m %(trailers:unfold,only)')],
   '커밋별 파일과 이력 거르기': ['log 커밋별 파일 목록(--raw/--name-status)', 'log --raw의 전체 객체 ID', 'log 빈 포맷', 'log 이름 바꿈 탐지(-M/-C/--no-renames)',
     'log 병합 커밋의 첫 부모(-m/--first-parent)', 'log --follow', 'log -- <경로>', 'log --grep [-i]'],
-  '날짜와 줄인 ID': ['log --date=<형식>', ...fields('log', '%h %ad %aI %cd %m %(trailers:unfold,only)')],
   '그래프 순회': ['log 여러 ref에서 시작', 'log 개수 제한 없음', 'log --topo-order', 'log --date-order'],
   'check-ignore와 stdin': ['check-ignore', 'stdin 입력'],
   'blame': ['blame --incremental'],
@@ -142,10 +142,12 @@ const whole = [
   ['worktree list --porcelain [-z]', /^worktree list --porcelain(?: -z)?$/],
   ['check-ignore', /^check-ignore(?: (?:-v|-n|-z|--stdin))*(?: [^-]\S*)?$/],
   ['blame --incremental', /^blame(?: --root)? --incremental(?: --encoding=utf-8| --contents -)*(?: [^-]\S*)? -- [^-]\S*$/],
-  [human, /^blame -f -t \S+ -- \S+$/],
+  [human, /^blame -f -t [^-]\S* -- [^-]\S*$/],
   ['show-ref', /^show-ref(?: --tags)? -d$/],
   [batch, /^cat-file --batch(?:-check=\S+)?$/],
 ];
+
+const diffOutput = /^--(?:name-only|name-status|raw|numstat|shortstat|stat.*|patch.*|summary)$/;
 
 export function rewrite(argv, input, skip) {
   const pieces = new Set();
@@ -203,13 +205,15 @@ export function rewrite(argv, input, skip) {
         : ['stash', 'show', args[1], ...kept, ...left.filter(arg => !['main', 'topic', '--'].includes(arg))];
     }
     if (command === 'reflog') {
+      if (/^(?:delete|drop|exists|expire|list|write)$/.test(args[0])) throw new Error(`unknown form: reflog ${args[0]}`);
       return alias('reflog [show]', ['log', '-g', ...args.slice(args[0] === 'show' ? 1 : 0)], rest => ['reflog', 'show', ...rest]);
     }
     if (command === 'diff-index') return alias('diff-index', ['diff', ...args], rest => ['diff-index', ...rest]);
     if (command === 'diff-tree') {
       if (!has('-r')) throw new Error('diff-tree without -r');
       const inner = args.filter(arg => arg !== '-r');
-      return alias('diff-tree', ['diff', ...(has('--raw') ? [] : ['--raw']), ...inner], rest => ['diff-tree', '-r', ...rest]);
+      const raw = inner.some(arg => diffOutput.test(arg)) ? [] : ['--raw'];
+      return alias('diff-tree', ['diff', ...raw, ...inner], rest => ['diff-tree', '-r', ...rest]);
     }
     if (command === 'branch' || command === 'tag') {
       const known = command === 'tag' ? ['-l'] : ['-l', '--all', '-v'];
@@ -353,13 +357,15 @@ export function rewrite(argv, input, skip) {
     const written = argv.join('\n');
     const files = /^--(?:raw|name-status|numstat)$/m.test(written);
     const has = name => options.includes(name);
-    options = options.filter(arg => {
+    const tidy = list => list.filter(arg => {
       if (['-M', '-C', '--no-renames'].includes(arg)) return !undo(files ? 'log 이름 바꿈 탐지(-M/-C/--no-renames)' : 'log 출력을 안 바꾸는 옵션');
       // These two only act on what the format does not print.
       if (arg === '--abbrev=40' && !/%h|--raw/.test(written)) return !undo('log 출력을 안 바꾸는 옵션');
       if (arg === '--decorate=no' && !/%[dD]/.test(written)) return !undo('log 출력을 안 바꾸는 옵션');
       return true;
     }).map(arg => /^--(?:format|pretty)=/.test(arg) ? logFormat(arg) : arg);
+    const late = revs.length ? tidy(options.slice(revs[0].at)) : [];
+    options = [...tidy(revs.length ? options.slice(0, revs[0].at) : options), ...late];
     if (!options.some(arg => /^--(?:format|pretty)=/.test(arg)) && undo(human)) options.push('--format=%H');
     let names = revs.map(({ text }) => text);
     names = names.map(rev => rev.endsWith('^{commit}') && undo('<리비전>^{commit}') ? rev.slice(0, -9) : rev);
@@ -367,16 +373,18 @@ export function rewrite(argv, input, skip) {
 
     // The reflog has one start of its own, and no commit to begin from.
     if (has('-g')) {
+      if (paths.length) throw new Error('unknown form: log -g -- <path>');
       const kept = !undo('log -g (reflog 순회)');
       if (kept || options.some(arg => arg.startsWith('--grep-reflog='))) return [...options, ...names, ...(end ? ['--'] : [])];
       options = options.filter(arg => arg !== '-g');
       return counted() ? options : ['-n1', ...options];
     }
-    if (paths.length && undo('log -- <경로>')) { paths = []; end = false; }
-    if (paths.length) return [...options, ...names, '--', ...paths];
+    // A commit keeps the `--` that stood before the paths.
+    if (paths.length && undo('log -- <경로>')) { paths = []; end = names.length > 0; }
+    if (paths.length) return [...(counted() ? [] : ['-n1']), ...options, ...names, '--', ...paths];
     // All starting points belong to one piece.
     if (pieces.has('log 여러 ref에서 시작')) {
-      if (skip === 'log 여러 ref에서 시작') return [...(counted() ? [] : ['-n1']), ...options, ...names, ...(end ? ['--'] : [])];
+      if (skip === 'log 여러 ref에서 시작') return [...(counted() ? [] : ['-n1']), ...options, ...names];
       names = [];
     }
     if (names.some(name => name.includes('..'))) return [...options, ...names, ...(end ? ['--'] : [])];
@@ -384,14 +392,13 @@ export function rewrite(argv, input, skip) {
     if (!counted() && undo('log 개수 제한 없음')) options.unshift('-n1');
     if (!names.length) return [...options, ...(end && !undo('log -- (경로 없이)') ? ['--'] : [])];
     if (!one) return undo('log <시작 커밋>') ? options : [...options, ...names, '--'];
-    if (revs[0].at < options.length && !undo('log <커밋> 뒤의 옵션')) return [...names, ...options, '--'];
+    if (late.length && !undo('log <커밋> 뒤의 옵션')) return [...names, ...options, '--'];
     if (!end && !undo('log -1 <커밋> (끝의 -- 없이)')) return [...options, ...names];
     return [...options, ...names, '--'];
   }
 
   function diffCall(options, revs, paths, end) {
-    const output = /^--(?:name-only|name-status|raw|numstat|shortstat|stat.*|patch.*|summary)$/;
-    if (!options.some(arg => output.test(arg))) {
+    if (!options.some(arg => diffOutput.test(arg))) {
       // Something else was the output, or nothing was and git prints a patch.
       const other = ['diff --raw', 'diff --summary', lines, human, patch].some(piece => pieces.has(piece));
       if (other || undo(patch)) options.unshift('--name-status');
