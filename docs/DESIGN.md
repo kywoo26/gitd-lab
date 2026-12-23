@@ -62,6 +62,33 @@ native git 2.56.0 기준선([R5](research/R5-target-repos-baseline.md))에서 �
 
 미지원 조각 하나, 모호한 리비전, 재현할 수 없는 진단 중 하나라도 만나면 요청 전체를 fallback한다. 엔진은 결과를 메모리에 모으고 전송은 모든 검사가 성공한 뒤 시작한다. 뒤쪽 레코드에서 실패해도 첫 프레임은 [규약](PROTOCOL.md)의 fallback이다. 엔진을 확장하는 PR은 허용·미지원 조각을 고정된 순서로 조합해 route를 검사하고, native인 경우 git 2.44와 2.56의 stdout·stderr·종료 코드와 대조한다.
 
+리비전 하나는 `form/revision.rs`의 `Rev`로 읽는다. 파싱할 때 종류(HEAD, 전체 ID, 이름)를 정하고, 데몬은 문자열을 보고 종류를 다시 판정하지 않는다. 문법은 `Rev::parse` 하나다. 명령마다 다른 허용 범위는 그 결과에 거는 제한으로 적는다. 데몬이 `Rev`에서 객체 ID를 얻는 길은 `native/revision.rs`의 `resolve` 하나이고, 호출부별 차이는 인자 `Take`로 드러낸다. 이 차이는 #246에서 없앤다.
+
+| 명령 | 리비전 인자 | `Take` |
+|---|---|---|
+| `rev-parse` | HEAD | `Direct` |
+| `ls-tree` | HEAD | `Branch` |
+| `cat-file`, `show` | HEAD, 전체 ID (`unnamed`) | `Branch` |
+| 단일 커밋 `log` | HEAD, 전체 ID, 이름 (`local`) | `Branch` |
+| `diff <기준>` | HEAD, 전체 ID, 이름 (`local`) | `Direct` |
+| 범위 `log`·`rev-list`, `merge-base` | HEAD, 전체 ID, 이름 (`endpoint`) | `AnyRef` |
+| `status`, `submodule status` | 받지 않는다. 저장소나 서브모듈의 HEAD를 안에서 해석한다 | `Branch` |
+
+파서가 이름에 거는 제한은 다음과 같다. `Rev::parse`가 이미 거절한 축약·대문자 ID, 연산자, ASCII 영숫자와 `.`·`_`·`-`·`/` 밖의 글자가 든 이름, `main-worktree/`나 `worktrees/`로 시작하는 이름은 어느 명령도 받지 않는다.
+
+- `local`은 앞에 붙은 `refs/heads/`를 뺀 나머지가 영문자로 시작하고 점이 없어야 받는다. 인자 전체가 40자를 넘는 16진수여도 거절한다. 같은 이름에 `refs/heads/`를 붙이면 받는다.
+- `endpoint`는 `/-`가 든 이름을 거절한다. 점이 든 이름, 숫자나 `_`로 시작하는 이름, 40자를 넘는 16진수는 받는다.
+
+`Take`는 HEAD, 전체 ID, 이름을 각각 다르게 다룬다.
+
+- **HEAD:** 이름이 HEAD인 다른 ref가 있으면 모두 fallback한다. `Direct`는 HEAD가 ID이거나 ID를 직접 담은 로컬 브랜치를 가리킬 때만 받는다. `Branch`와 `AnyRef`는 HEAD에서 이어지는 symbolic ref를 끝까지 따라간다.
+- **전체 ID:** ID 자체가 답이므로 이름이 같은 ref가 **하나도 없어야** 받는다. 있으면 git이 모호하다고 경고한다. `Direct`와 `Branch`는 같은 이름이 될 수 있는 모든 경로를 디스크에서 확인하고 디렉터리는 허용한다. `AnyRef`는 `refs/` 밖의 경로만 디스크에서 확인하고, 거기 디렉터리만 있어도 fallback한다.
+- **이름:** `Direct`와 `Branch`는 로컬 브랜치로만 해석한다. 같은 이름이 될 수 있는 다른 경로에 파일, 심볼릭 링크, 디렉터리 가운데 하나라도 있거나, 브랜치 파일이 git이 쓰는 형식이 아니면 fallback한다. `AnyRef`는 종류를 가리지 않고, gix가 찾은 ref가 **정확히 하나**이며 ID를 직접 담고 있을 때 받는다. `refs/` 밖의 경로는 전체 ID와 같게 확인한다.
+
+`AnyRef`가 `refs/` 아래를 디스크에서 확인하지 않는 것은 파일 접근을 늘리지 않으려는 것이다. 그래서 gix가 따라가지 않는 심볼릭 링크를 놓친다(#253).
+
+표기나 명령을 더하면 `crates/gitc/tests/common/rev_spellings.rs`의 표에 한 줄을 더한다.
+
 객체를 읽는 명령은 `native/objects.rs`의 공용 판정을 거친다. Git은 객체를 읽을 때마다 `refs/replace/`를, 커밋을 해석할 때마다 `info/grafts`를 적용하고 경고도 내므로, 둘 중 하나라도 있으면 출력 전에 fallback한다. 새 명령이 지킬 규칙은 다음과 같다.
 
 - 객체를 읽기 전에 `Objects::new`를 부른다. index가 가리키는 blob을 읽거나 gix가 안에서 트리를 읽는 경우도 같다. 이 판정은 심볼릭 링크, ID가 아닌 이름, 하위 폴더에 있는 replace ref까지 본다. `refs/replace` 아래에 폴더나 Git이 건너뛰는 이름(`.`으로 시작하거나 `.lock`으로 끝남)의 파일만 있거나, 이름이 정확히 `refs/replace`인 ref만 있으면 교체 ref가 없는 것이다. 건너뛰는 이름이 폴더이면 gix가 그 안을 열므로 fallback한다. `info/grafts`는 파일이 없다고 확인될 때만 없는 것이다. `.git/info`가 폴더가 아니어서 조회가 실패하는 때도 fallback한다. ref 이름이나 index만 읽는 명령은 부르지 않는다.

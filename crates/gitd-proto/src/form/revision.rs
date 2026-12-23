@@ -1,25 +1,87 @@
-//! The plain revision names used by single-commit and reachability queries.
+//! One revision, as an argument names it.
+//!
+//! `Rev::parse` is the only grammar. Commands still differ in what they take,
+//! and say so with a limit on the parsed revision (`unnamed`, `local`,
+//! `endpoint`) in place of a grammar of their own.
 
-// Git은 같은 이름의 브랜치보다 작업 트리 전용 ref를 먼저 찾는다.
-// refs/heads/를 명시한 이름은 이 표기와 구분한다.
-fn worktree_qualified(name: &str) -> bool {
-    name.starts_with("main-worktree/") || name.starts_with("worktrees/")
+/// A revision, with its kind settled here. The daemon does not read the
+/// string again to tell an ID from a name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Rev {
+    Head,
+    /// Forty lower-case hex digits.
+    Id(String),
+    /// The name of a ref as it was written, short or in full.
+    Name(String),
 }
 
-/// A single diff base or log starting point. Bare hex names can compete
-/// with abbreviated object IDs. Only take a full lower-case ID.
-pub(super) fn single(name: &str) -> bool {
-    if name.len() >= 4 && name.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return name.len() == 40 && !name.bytes().any(|b| b.is_ascii_uppercase());
+impl Rev {
+    /// Any other syntax is for git to resolve: abbreviated and upper-case
+    /// IDs, which compete with refs, the operators, and the names git looks
+    /// up in another worktree, before a branch of the same name.
+    pub(super) fn parse(name: &str) -> Option<Self> {
+        if name == "HEAD" {
+            return Some(Self::Head);
+        }
+        if (4..=40).contains(&name.len()) && hex(name) {
+            let full = name.len() == 40 && !name.bytes().any(|b| b.is_ascii_uppercase());
+            return full.then(|| Self::Id(name.to_owned()));
+        }
+        let part = |part: &str| {
+            !part.is_empty()
+                && !part.starts_with('.')
+                && !part.ends_with('.')
+                && part
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+        };
+        let elsewhere = name.starts_with("main-worktree/") || name.starts_with("worktrees/");
+        (!elsewhere && !name.starts_with('-') && !name.contains("..") && name.split('/').all(part))
+            .then(|| Self::Name(name.to_owned()))
     }
-    let branch = name.strip_prefix("refs/heads/").unwrap_or(name);
-    !worktree_qualified(name)
-        && branch.starts_with(|c: char| c.is_ascii_alphabetic())
-        && branch
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"-_/".contains(&b))
-        && !branch.ends_with('/')
-        && !branch.contains("//")
+
+    /// The argument it was parsed from.
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Head => "HEAD",
+            Self::Id(name) | Self::Name(name) => name,
+        }
+    }
+
+    /// The full name of the local branch that a name may stand for.
+    pub fn branch(&self) -> Option<String> {
+        let Self::Name(name) = self else { return None };
+        let short = name.strip_prefix("refs/heads/").unwrap_or(name);
+        Some(format!("refs/heads/{short}"))
+    }
+
+    /// `<rev>:<path>` and `<rev>^{commit}` take no name.
+    pub(super) fn unnamed(self) -> Option<Self> {
+        (!matches!(self, Self::Name(_))).then_some(self)
+    }
+
+    /// `log -1 <rev> --` and `diff <rev>` take the plain name of a local
+    /// branch, with or without `refs/heads/`: a letter first, no dot, and not
+    /// all hex digits where that is longer than an ID.
+    pub(super) fn local(self) -> Option<Self> {
+        if let Self::Name(name) = &self {
+            let branch = name.strip_prefix("refs/heads/").unwrap_or(name);
+            let letter = branch.starts_with(|c: char| c.is_ascii_alphabetic());
+            let long_hex = name.len() > 40 && hex(name);
+            (letter && !branch.contains('.') && !long_hex).then_some(())?;
+        }
+        Some(self)
+    }
+
+    /// The ends of a range and `merge-base` take any name but one with a
+    /// component that starts with `-`.
+    pub(super) fn endpoint(self) -> Option<Self> {
+        (!self.as_str().contains("/-")).then_some(self)
+    }
+}
+
+fn hex(name: &str) -> bool {
+    name.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 pub(super) fn operands<'a>(
@@ -33,63 +95,80 @@ pub(super) fn operands<'a>(
     })
 }
 
-pub(super) fn range(name: &str) -> Option<[String; 2]> {
+pub(super) fn range(name: &str) -> Option<[Rev; 2]> {
     let (left, right) = name.split_once("..")?;
     pair(left, right)
 }
 
-pub(super) fn pair(left: &str, right: &str) -> Option<[String; 2]> {
-    [left, right]
-        .iter()
-        .all(|name| {
-            // Abbreviated object IDs can compete with refs.
-            if (4..=40).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_hexdigit()) {
-                return name.len() == 40 && !name.bytes().any(|b| b.is_ascii_uppercase());
-            }
-            !worktree_qualified(name)
-                && !name.contains("..")
-                && name.split('/').all(|part| {
-                    part.starts_with(|ch: char| ch.is_ascii_alphanumeric() || ch == '_')
-                        && !part.ends_with('.')
-                        && part
-                            .bytes()
-                            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
-                })
-        })
-        .then(|| [left.to_owned(), right.to_owned()])
+pub(super) fn pair(left: &str, right: &str) -> Option<[Rev; 2]> {
+    let end = |name| Rev::parse(name)?.endpoint();
+    Some([end(left)?, end(right)?])
 }
 
 #[cfg(test)]
 mod tests {
-    use super::single;
+    use super::Rev;
+
+    /// Every spelling with the limits it is within: `unnamed`, `local` and
+    /// `endpoint`. `None` is a spelling no command takes.
+    #[test]
+    fn one_grammar_and_the_limits_of_the_commands() {
+        let [id, long, upper] = ["a".repeat(40), "a".repeat(41), "A".repeat(40)];
+        let [digits, short] = ["1".repeat(40), "1".repeat(39)];
+        for (name, limits) in [
+            ("HEAD", Some([true, true, true])),
+            (&id, Some([true, true, true])),
+            (&digits, Some([true, true, true])),
+            ("main", Some([false, true, true])),
+            ("abc", Some([false, true, true])),
+            ("team/_topic-", Some([false, true, true])),
+            ("worktrees-old/topic", Some([false, true, true])),
+            ("refs/heads/main", Some([false, true, true])),
+            ("refs/heads/deadbeef", Some([false, true, true])),
+            ("refs/heads/main-worktree/HEAD", Some([false, true, true])),
+            (
+                "refs/heads/worktrees/linked/HEAD",
+                Some([false, true, true]),
+            ),
+            ("team/-topic", Some([false, true, false])),
+            ("feat.x", Some([false, false, true])),
+            ("1topic", Some([false, false, true])),
+            ("_topic", Some([false, false, true])),
+            ("refs/heads/1topic", Some([false, false, true])),
+            (&long, Some([false, false, true])),
+            ("", None),
+            ("@", None),
+            ("-topic", None),
+            ("deadbeef", None),
+            (&upper, None),
+            (&short, None),
+            ("topic/", None),
+            ("topic//x", None),
+            ("topic/.x", None),
+            ("topic.", None),
+            ("a..b", None),
+            ("HEAD~1", None),
+            ("HEAD^", None),
+            ("@{u}", None),
+            ("main-worktree/HEAD", None),
+            ("main-worktree/ORIG_HEAD", None),
+            ("worktrees/linked/HEAD", None),
+        ] {
+            let rev = Rev::parse(name);
+            assert!(rev.iter().all(|rev| rev.as_str() == name), "{name}");
+            let within = rev.map(|rev| {
+                let limits = [Rev::unnamed, Rev::local, Rev::endpoint];
+                limits.map(|limit| limit(rev.clone()).is_some())
+            });
+            assert_eq!(within, limits, "{name}");
+        }
+    }
 
     #[test]
-    fn single_commit_ids_and_local_names() {
-        for name in [
-            "HEAD",
-            "main",
-            "refs/heads/deadbeef",
-            "refs/heads/main-worktree/HEAD",
-            "refs/heads/worktrees/linked/HEAD",
-            "worktrees-old/topic",
-            &"1".repeat(40),
-            &"a".repeat(40),
-        ] {
-            assert!(single(name), "{name}");
-        }
-        for name in [
-            "deadbeef",
-            "1topic",
-            "refs/heads/1topic",
-            "topic//x",
-            "main-worktree/HEAD",
-            "main-worktree/ORIG_HEAD",
-            "worktrees/linked/HEAD",
-            &"A".repeat(40),
-            &"1".repeat(39),
-            &"a".repeat(41),
-        ] {
-            assert!(!single(name), "{name}");
-        }
+    fn the_kind_is_settled_when_parsed() {
+        let id = "0123456789abcdef0123456789abcdef01234567";
+        assert_eq!(Rev::parse("HEAD"), Some(Rev::Head));
+        assert_eq!(Rev::parse(id), Some(Rev::Id(id.to_owned())));
+        assert_eq!(Rev::parse("head"), Some(Rev::Name("head".to_owned())));
     }
 }

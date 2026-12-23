@@ -16,7 +16,6 @@ mod config_files;
 mod environment;
 mod gitdir;
 mod history;
-mod local_ref;
 mod loose_commit;
 mod mailmap_files;
 mod objects;
@@ -38,7 +37,6 @@ use gitd_proto::request::Request;
 use crate::git;
 
 pub(crate) use reason::Reason;
-use revision::head;
 
 /// The command's whole stdout and its exit code. It wrote nothing to
 /// stderr.

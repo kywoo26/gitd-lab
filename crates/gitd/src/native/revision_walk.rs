@@ -2,13 +2,14 @@
 
 use std::collections::HashMap;
 
-use gix::{ObjectId, Repository};
+use gitd_proto::form::Rev;
+use gix::ObjectId;
 
 use super::{
     commit_graph,
     log::{Commit, walk},
     objects::{Objects, no_loose_replace_refs},
-    revision::{absent, candidates},
+    revision::{Take, absent, resolve},
 };
 
 pub(super) struct History<'repo> {
@@ -37,9 +38,9 @@ impl<'repo> History<'repo> {
         Some(Self { objects, graph })
     }
 
-    pub(super) fn endpoints(&self, [left, right]: &[String; 2]) -> Option<[ObjectId; 2]> {
-        let repo = self.objects.repo();
-        Some([resolve(repo, left)?, resolve(repo, right)?])
+    pub(super) fn endpoints(&self, [left, right]: &[Rev; 2]) -> Option<[ObjectId; 2]> {
+        let end = |rev| resolve(self.objects.repo(), rev, Take::AnyRef);
+        Some([end(left)?, end(right)?])
     }
 
     fn commit(&self, id: ObjectId) -> Option<Commit<ObjectId>> {
@@ -51,7 +52,7 @@ impl<'repo> History<'repo> {
     /// which cannot change the order of the included commits.
     pub(super) fn ordered_range(
         &self,
-        range: &[String; 2],
+        range: &[Rev; 2],
         count: usize,
     ) -> Option<Vec<(ObjectId, Commit<ObjectId>)>> {
         let [left, right] = self.endpoints(range)?;
@@ -150,35 +151,4 @@ impl Iterator for Walk<'_> {
     fn next(&mut self) -> Option<Self::Item> {
         self.next_commit().map(|result| result.map(|(id, _)| id))
     }
-}
-
-fn resolve(repo: &Repository, name: &str) -> Option<ObjectId> {
-    if name == "HEAD" {
-        return super::head(repo);
-    }
-    // Git tries the spelling as written first, including files like ORIG_HEAD.
-    // Outside refs/ those can have command-specific semantics.
-    if !name.starts_with("refs/")
-        && (!absent(&repo.git_dir().join(name)) || !absent(&repo.common_dir().join(name)))
-    {
-        return None;
-    }
-    let mut found = None;
-    for candidate in candidates(name) {
-        if candidate.starts_with("refs/")
-            && let Some(reference) = repo.try_find_reference(candidate.as_str()).ok()?
-            && reference.name().as_bstr() == candidate.as_bytes()
-        {
-            if found.is_some() {
-                return None;
-            }
-            found = Some(reference.try_id()?.detach());
-        }
-    }
-    if name.len() == 40 && name.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return found
-            .is_none()
-            .then(|| ObjectId::from_hex(name.as_bytes()).ok())?;
-    }
-    found
 }

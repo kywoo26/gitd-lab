@@ -1,11 +1,11 @@
 //! `git diff --name-status -z --diff-filter=ADMR --`: the files of the work
 //! tree that differ from the index.
 
-use super::Form;
+use super::{Form, Rev};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DiffNames {
-    pub base: String,
+    pub base: Rev,
     pub target: DiffTarget,
     pub output: DiffOutput,
     pub nul: bool,
@@ -41,7 +41,7 @@ fn tree_diff(args: &[String], separator: bool) -> Option<Form> {
             "--no-renames" if !no_renames => no_renames = true,
             "--name-status" if output.is_none() => output = Some(DiffOutput::NameStatus),
             "--name-only" if output.is_none() => output = Some(DiffOutput::NameOnly),
-            name if base.is_none() && super::revision::single(name) => base = Some(arg.clone()),
+            name if base.is_none() => base = Some(Rev::parse(name)?.local()?),
             _ => return None,
         }
     }
@@ -76,7 +76,7 @@ pub(super) fn examples() -> [Form; 2] {
     [
         Form::DiffNameStatus,
         Form::DiffNames(DiffNames {
-            base: "HEAD".into(),
+            base: Rev::Head,
             target: DiffTarget::Index,
             output: DiffOutput::NameOnly,
             nul: false,

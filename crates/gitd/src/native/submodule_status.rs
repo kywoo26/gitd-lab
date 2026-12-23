@@ -12,7 +12,8 @@ use gix::index::entry::{Flags, Mode};
 use gix::{ObjectId, Repository};
 
 use super::config::{Value, valid};
-use gitd_proto::form::Form;
+use super::revision::{Take, resolve};
+use gitd_proto::form::{Form, Rev};
 
 pub(super) fn answer(repo: &Repository, cwd: &Path) -> Option<Vec<u8>> {
     let config = repo.config_snapshot();
@@ -99,7 +100,7 @@ pub(super) fn answer(repo: &Repository, cwd: &Path) -> Option<Vec<u8>> {
         {
             return None;
         }
-        let id = super::head(&child)?;
+        let id = resolve(&child, &Rev::Head, Take::Branch)?;
         let state = if id == entry.id { ' ' } else { '+' };
         let label = describe::label(&child, id)?;
         writeln!(out, "{state}{id} {display} ({label})").ok()?;

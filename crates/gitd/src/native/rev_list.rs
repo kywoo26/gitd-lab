@@ -2,7 +2,7 @@
 
 use std::{io::Write as _, path::Path};
 
-use gitd_proto::form::RevList;
+use gitd_proto::form::{Rev, RevList};
 
 use super::{objects::Objects, revision::absent, revision_walk::History};
 
@@ -13,7 +13,7 @@ pub(super) fn answer(list: &RevList, repo: &gix::Repository, cwd: &Path) -> Opti
     };
     let [left, right] = range;
     // With no explicit `--`, a range can also name a worktree path.
-    if !explicit && !absent(&cwd.join(format!("{left}..{right}"))) {
+    if !explicit && !absent(&cwd.join(format!("{}..{}", left.as_str(), right.as_str()))) {
         return None;
     }
     let history = History::new(Objects::new(repo)?)?;
@@ -23,7 +23,7 @@ pub(super) fn answer(list: &RevList, repo: &gix::Repository, cwd: &Path) -> Opti
     }
 }
 
-fn count(history: &History<'_>, revs: &[String; 2]) -> Option<Vec<u8>> {
+fn count(history: &History<'_>, revs: &[Rev; 2]) -> Option<Vec<u8>> {
     let [left, right] = history.endpoints(revs)?;
     let mut walk = history.walk(left);
     for id in walk.by_ref() {
@@ -39,7 +39,7 @@ fn count(history: &History<'_>, revs: &[String; 2]) -> Option<Vec<u8>> {
     Some(format!("{count}\n").into_bytes())
 }
 
-fn parents(history: &History<'_>, revs: &[String; 2]) -> Option<Vec<u8>> {
+fn parents(history: &History<'_>, revs: &[Rev; 2]) -> Option<Vec<u8>> {
     let mut out = Vec::new();
     for (id, commit) in history.ordered_range(revs, usize::MAX)? {
         write!(out, "{id}").ok()?;
