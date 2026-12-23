@@ -12,6 +12,7 @@ use std::io::ErrorKind::NotFound;
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
+use gix::odb::{Header as _, find};
 use gix::refs::file::Store;
 use gix::{ObjectId, Repository};
 
@@ -29,7 +30,31 @@ impl<'repo> Objects<'repo> {
         self.0
     }
 
+    /// An object of any kind. Only `commit` checks the header of a commit.
+    #[expect(clippy::disallowed_methods, reason = "judged by `new`")]
+    pub(super) fn find(self, id: ObjectId) -> Option<gix::Object<'repo>> {
+        self.0.find_object(id).ok()
+    }
+
+    pub(super) fn blob(self, id: ObjectId) -> Option<gix::Blob<'repo>> {
+        self.find(id)?.try_into_blob().ok()
+    }
+
+    /// The kind and size. As for git, an empty tree is always there.
+    #[expect(clippy::disallowed_methods, reason = "judged by `new`")]
+    pub(super) fn stat(self, id: ObjectId) -> Option<find::Header> {
+        self.0.find_header(id).ok()
+    }
+
+    /// As `stat`, but an empty tree is there only if it is stored.
+    #[expect(clippy::disallowed_methods, reason = "judged by `new`")]
+    #[expect(clippy::disallowed_fields, reason = "judged by `new`")]
+    pub(super) fn stored(self, id: ObjectId) -> Option<find::Header> {
+        self.0.objects.try_header(&id).ok()?
+    }
+
     /// A commit whose `header` git takes.
+    #[expect(clippy::disallowed_methods, reason = "judged by `new`")]
     pub(super) fn commit(self, id: ObjectId) -> Option<gix::Commit<'repo>> {
         let commit = self.0.find_commit(id).ok()?;
         header(&commit.data)?;
@@ -103,6 +128,7 @@ pub(super) struct Judged<'repo> {
 }
 
 impl<'repo> Judged<'repo> {
+    #[expect(clippy::disallowed_fields, reason = "sets the cache that judges")]
     pub(super) fn when_read(repo: &Repository) -> Self {
         let mut repo = repo.clone();
         let verdict = Arc::<OnceLock<bool>>::default();
@@ -133,8 +159,8 @@ impl<'repo> Judged<'repo> {
 
     /// For a read gix's cache does not see: of a header, or one that git
     /// makes and gix does not.
-    pub(super) fn judge(&self) -> Option<()> {
-        judge(&self.repo.refs, &self.verdict).then_some(())
+    pub(super) fn judge(&self) -> Option<Objects<'_>> {
+        judge(&self.repo.refs, &self.verdict).then_some(Objects(&self.repo))
     }
 
     /// `None` if gix asked for an object that git would read in another way,

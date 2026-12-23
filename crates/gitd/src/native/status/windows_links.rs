@@ -53,13 +53,13 @@ pub(super) fn checked<'a>(
                 }
                 None => plain_target(judged, index, name, path, now.size)?,
             };
+            let objects = judged.judge()?;
             if !checked_packs {
-                judged.judge()?;
                 crate::native::pack_index::check(repo)?;
                 checked_packs = true;
             }
-            if repo.find_header(entry.id).ok()?.size() != u64::try_from(bytes.len()).ok()?
-                || repo.find_blob(entry.id).ok()?.data.as_slice() != bytes.as_slice()
+            if objects.stat(entry.id)?.size() != u64::try_from(bytes.len()).ok()?
+                || objects.blob(entry.id)?.data.as_slice() != bytes.as_slice()
             {
                 return None;
             }

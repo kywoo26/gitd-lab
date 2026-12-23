@@ -1,19 +1,19 @@
 //! Git 2.44+ recursively peels %(*objectname), as of Git commit 188782ecb1.
 
-use gix::{ObjectId, Repository, objs::Kind, odb::Header as _};
+use gix::{ObjectId, objs::Kind};
 
 use super::check_kind;
-use crate::native::objects;
+use crate::native::objects::{self, Objects};
 
-pub(super) fn peeled(repo: &Repository, id: ObjectId, hint: Option<ObjectId>) -> Option<String> {
+pub(super) fn peeled(odb: Objects<'_>, id: ObjectId, hint: Option<ObjectId>) -> Option<String> {
     let (mut current, mut expected_kind) = (id, None);
     // Bound work on malformed cycles, long chains and unusually large objects.
     for _ in 0..32 {
-        let header = repo.objects.try_header(&current).ok()??;
+        let header = odb.stored(current)?;
         if header.size() > 16 * 1024 * 1024 {
             return None;
         }
-        let object = repo.find_object(current).ok()?;
+        let object = odb.find(current)?;
         if expected_kind.is_some_and(|kind| kind != object.kind) {
             return None;
         }
@@ -30,9 +30,9 @@ pub(super) fn peeled(repo: &Repository, id: ObjectId, hint: Option<ObjectId>) ->
                 gix::objs::CommitRef::from_bytes(&object.data, id.kind()).ok()?;
                 // Git 2.44 and 2.56 disagree when a blob is declared as a tree.
                 // Check the on-disk kinds before Git's object-cache order matters.
-                check_kind(repo, commit.tree, Kind::Tree)?;
+                check_kind(odb, commit.tree, Kind::Tree)?;
                 for parent in commit.parents {
-                    check_kind(repo, parent, Kind::Commit)?;
+                    check_kind(odb, parent, Kind::Commit)?;
                 }
             }
             Kind::Tree => {

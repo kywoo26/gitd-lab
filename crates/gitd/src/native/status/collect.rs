@@ -83,7 +83,7 @@ pub(super) fn changes(
     let repo = objects.repo();
     let index = plain_index(repo)?;
     super::rules::standard_excludes_quiet(repo)?;
-    let mut tracked = super::staged::staged(repo, &head_tree, &index, Some(copies))?;
+    let mut tracked = super::staged::staged(objects, &head_tree, &index, Some(copies))?;
     let judged = Judged::already(objects);
     let seen = compared(&judged, &index, untracked, Compare::SizeFirst, look)?;
     for (path, mode, id, state) in seen.changed {
@@ -217,6 +217,7 @@ mod tests {
             .map(|name| fixture.path().join(name))
             .into();
         // The paths that differ, and whether the object database was opened.
+        #[expect(clippy::disallowed_fields, reason = "looks at the store alone")]
         let unstaged = || {
             let repo = gix::open(fixture.path()).unwrap();
             let paths = unstaged(&repo, Some(true)).map(|changed| changed.len());

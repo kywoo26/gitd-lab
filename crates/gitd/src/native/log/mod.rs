@@ -39,7 +39,7 @@ pub(super) fn answer(log: &Log, repo: &gix::Repository) -> Option<Vec<u8>> {
     let graph = super::commit_graph::load(repo).ok()?;
     let packs = OnceCell::new();
     let check_packs = || *packs.get_or_init(|| super::pack_index::check(repo));
-    let readers = Readers::new(log, repo, check_packs)?;
+    let readers = Readers::new(log, objects, check_packs)?;
     let max_count = match log.max_count {
         Some(count) => usize::try_from(count).ok()?,
         None => usize::MAX,
@@ -176,9 +176,10 @@ struct Readers {
 impl Readers {
     fn new(
         log: &Log,
-        repo: &gix::Repository,
+        objects: Objects<'_>,
         check_packs: impl FnOnce() -> Option<()>,
     ) -> Option<Self> {
+        let repo = objects.repo();
         let mut readers = Self::default();
         // git formats in UTF-8 and converts the whole output, ids too, to
         // the log output encoding.
@@ -207,7 +208,7 @@ impl Readers {
                 return None;
             }
             check_packs()?;
-            readers.decorations = Some(decorations::load(repo)?);
+            readers.decorations = Some(decorations::load(objects)?);
         }
         Some(readers)
     }

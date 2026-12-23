@@ -19,12 +19,12 @@ pub(super) fn answer(repo: &gix::Repository, cwd: &Path) -> Option<Vec<u8>> {
     let head = super::tree_path::revision(objects, &Rev::Head)?;
     let tree = super::tree_path::tree_of(objects, head)?;
     let mut out = Vec::new();
-    names(repo, tree, &mut Vec::new(), &mut out, 0)?;
+    names(objects, tree, &mut Vec::new(), &mut out, 0)?;
     Some(out)
 }
 
 fn names(
-    repo: &gix::Repository,
+    objects: Objects<'_>,
     tree: ObjectId,
     path: &mut Vec<u8>,
     out: &mut Vec<u8>,
@@ -33,13 +33,13 @@ fn names(
     if depth > 256 {
         return None;
     }
-    let object = repo.find_object(tree).ok()?;
+    let object = objects.find(tree)?;
     if object.kind != Kind::Tree {
         return None;
     }
     let mut previous = None;
     let prefix = path.len();
-    for entry in TreeRefIter::from_bytes(&object.data, repo.object_hash()) {
+    for entry in TreeRefIter::from_bytes(&object.data, objects.repo().object_hash()) {
         let entry = entry.ok()?;
         let name: &[u8] = entry.filename.as_ref();
         let directory = entry.mode.is_tree();
@@ -55,7 +55,7 @@ fn names(
         path.extend_from_slice(name);
         if directory {
             path.push(b'/');
-            names(repo, entry.oid.to_owned(), path, out, depth + 1)?;
+            names(objects, entry.oid.to_owned(), path, out, depth + 1)?;
         } else {
             out.extend_from_slice(path);
             out.push(0);

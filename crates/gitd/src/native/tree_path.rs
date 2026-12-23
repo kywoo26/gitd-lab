@@ -31,7 +31,7 @@ pub(super) fn lookup(objects: Objects<'_>, target: &TreePath) -> Option<(EntryMo
     let mut tree = tree_of(objects, revision(objects, &target.rev)?)?;
     let mut names = target.path.split('/').peekable();
     while let Some(name) = names.next() {
-        let (mode, id) = entry(objects.repo(), tree, name.as_bytes())?;
+        let (mode, id) = entry(objects, tree, name.as_bytes())?;
         if names.peek().is_some() {
             if !mode.is_tree() {
                 return None;
@@ -54,14 +54,14 @@ pub(super) fn tree_of(objects: Objects<'_>, commit: ObjectId) -> Option<ObjectId
 
 /// The first entry of the tree with this name. git stops looking where a
 /// tree is out of order, so a tree that is not in git's order is `None`.
-fn entry(repo: &gix::Repository, tree: ObjectId, name: &[u8]) -> Option<(EntryMode, ObjectId)> {
-    let object = repo.find_object(tree).ok()?;
+fn entry(objects: Objects<'_>, tree: ObjectId, name: &[u8]) -> Option<(EntryMode, ObjectId)> {
+    let object = objects.find(tree)?;
     if object.kind != Kind::Tree {
         return None;
     }
     let mut found = None;
     let mut last: Option<(&[u8], bool)> = None;
-    for entry in TreeRefIter::from_bytes(&object.data, repo.object_hash()) {
+    for entry in TreeRefIter::from_bytes(&object.data, objects.repo().object_hash()) {
         let entry = entry.ok()?;
         let this = (entry.filename.as_ref(), entry.mode.is_tree());
         if let Some((before, before_is_tree)) = last

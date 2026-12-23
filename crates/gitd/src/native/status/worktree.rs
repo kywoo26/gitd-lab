@@ -66,6 +66,10 @@ pub(super) struct Compared {
 
 /// Compares, or `None` in the states `collect::changes` lists for the work
 /// tree.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "compares in a clone of the repository `judged` has"
+)]
 pub(super) fn compared(
     judged: &Judged<'_>,
     index: &gix::index::State,
