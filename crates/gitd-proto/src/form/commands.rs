@@ -8,7 +8,7 @@ macro_rules! gitd_commands {
         $consumer! {
             (args, encoding, repo, cwd, request)
             rev_parse "rev-parse" => rev_parse::parse(args);
-                RevParseHead => rev_parse::head(repo);
+                RevParseRev(rev: Rev) => rev_parse::revision(rev, repo);
                 | RevParse(parts: Vec<RevParsePart>) => rev_parse::answer(parts, repo, cwd);
             symbolic_ref "symbolic-ref" => symbolic_ref::parse(args);
                 SymbolicRef => symbolic_ref::answer(repo);
@@ -27,7 +27,7 @@ macro_rules! gitd_commands {
             status "status" => status::parse(args).map(Form::Status);
                 Status(status: Status) => status::answer(status, repo, request);
             ls_tree "ls-tree" => ls_tree::parse(args);
-                LsTree => ls_tree::answer(repo, cwd);
+                LsTree(rev: Rev) => ls_tree::answer(rev, repo, cwd);
             ls_files "ls-files" => ls_files::parse(args);
                 LsFilesOthers => ls_files::others(repo, cwd);
                 | LsFilesStage(files: LsFiles) => ls_files::answer(files, repo, cwd);

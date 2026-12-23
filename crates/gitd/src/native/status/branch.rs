@@ -4,7 +4,9 @@
 
 use gix::bstr::{BStr, BString, ByteSlice as _};
 
+use crate::native::history;
 use crate::native::objects::Objects;
+use crate::native::revision::{self, Found};
 
 /// What the lines say.
 #[derive(Debug, PartialEq, Eq)]
@@ -111,20 +113,11 @@ pub(super) fn branch(objects: Objects<'_>, head: gix::ObjectId) -> Option<Branch
             || (!prefix.is_empty() && repo.try_find_reference(shadow.as_bstr()).ok()?.is_some());
         (!exists).then_some(())?;
     }
-    let ahead_behind = match repo.try_find_reference(full.as_bstr()).ok()? {
-        None => None,
-        Some(upstream) => {
-            (upstream.name().as_bstr() == full).then_some(())?;
-            let gix::refs::TargetRef::Object(theirs) = upstream.target() else {
-                return None;
-            };
-            Some(crate::native::history::between(
-                objects,
-                head,
-                theirs.to_owned(),
-                None,
-            )?)
-        }
+    // Git shows a symbolic ref by the name of the one it leads to.
+    let ahead_behind = match revision::read(repo, full.as_ref())? {
+        Found::Nothing => None,
+        Found::Object(theirs) => Some(history::between(objects, head, theirs, None)?),
+        Found::Symbolic(_) => return None,
     };
     Some(Branch {
         name: Some(name),

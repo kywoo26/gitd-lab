@@ -22,7 +22,7 @@ fn check(name: &str, respell: fn(&str) -> String, peel: Expect, tree: Expect) {
         Form::Status(status) => status.branch,
         Form::ForEachRef(refs) if refs.atoms.contains(&Atom::Track) => true,
         Form::ForEachRef(_) => peel == Expect::Fallback,
-        Form::CatFile(_) | Form::Show(_) | Form::LsTree => tree == Expect::Fallback,
+        Form::CatFile(_) | Form::Show(_) | Form::LsTree(_) => tree == Expect::Fallback,
         _ => walks(form),
     });
     lab.h.assert(COMMIT, peel);

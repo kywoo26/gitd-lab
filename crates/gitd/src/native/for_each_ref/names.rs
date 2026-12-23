@@ -1,7 +1,7 @@
 //! Git's `ref_rev_parse_rules` and `refs_shorten_unambiguous_ref` in refs.c.
 use gix::{Repository, bstr::ByteSlice, refs::TargetRef};
 
-use super::super::revision::{REF_RULES, absent_or_directory};
+use super::super::revision::{REF_RULES, absent_or_directory, private_ref};
 use super::Refs;
 
 pub(super) fn check_includes(repo: &Repository, refs: &Refs<'_>) -> Option<()> {
@@ -65,7 +65,7 @@ pub(super) fn short<'a>(
 // A loose root ref or a case-insensitive filesystem alias can resolve
 // outside the exact names in the iterator. Root names can use either dir.
 pub(super) fn loose_alias(repo: &Repository, name: &str) -> bool {
-    let dir = if super::private_ref(name) {
+    let dir = if private_ref(name.as_bytes()) {
         repo.git_dir()
     } else {
         repo.common_dir()

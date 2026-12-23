@@ -17,7 +17,7 @@ fn check(harness: &Harness, expected: Expect) {
         let route = match form {
             // `cat-file -s` and `ls-files` read one object by name and the
             // index, and do not open it.
-            gitd_proto::form::Form::RevParseHead
+            gitd_proto::form::Form::RevParseRev(_)
             | gitd_proto::form::Form::RevParse(_)
             | gitd_proto::form::Form::SymbolicRef
             | gitd_proto::form::Form::ConfigGet(_)
@@ -32,7 +32,7 @@ fn check(harness: &Harness, expected: Expect) {
             | gitd_proto::form::Form::Status(_)
             | gitd_proto::form::Form::Show(_)
             | gitd_proto::form::Form::DiffNames(_)
-            | gitd_proto::form::Form::LsTree => expected,
+            | gitd_proto::form::Form::LsTree(_) => expected,
             gitd_proto::form::Form::SubmoduleStatus => continue,
         };
         harness.assert(argv, route);

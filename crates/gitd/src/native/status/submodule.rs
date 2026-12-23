@@ -16,7 +16,7 @@ use gitd_proto::form::{Form, Format, Rev, Status, Untracked};
 use gix::bstr::BStr;
 use gix::status::plumbing::index_as_worktree::traits::SubmoduleStatus;
 
-use crate::native::revision::{Take, resolve};
+use crate::native::revision::resolve;
 
 /// How a submodule differs from what the index records.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -92,7 +92,7 @@ impl Submodules {
         let repo = crate::native::open(&dir, &Form::Status(status.clone()), None).ok()?;
         (repo.workdir() == Some(dir.as_path())).then_some(())?;
         let mut dirty = Dirty {
-            new_commits: resolve(&repo, &Rev::Head, Take::Branch)? != recorded,
+            new_commits: resolve(&repo, &Rev::Head)? != recorded,
             ..Default::default()
         };
         // Even when diff already knows the gitlink changed, establish that

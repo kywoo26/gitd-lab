@@ -9,7 +9,7 @@ use super::{
     commit_graph,
     log::{Commit, walk},
     objects::{Objects, no_loose_replace_refs},
-    revision::{Take, absent, resolve},
+    revision::{absent, resolve},
 };
 
 pub(super) struct History<'repo> {
@@ -39,7 +39,7 @@ impl<'repo> History<'repo> {
     }
 
     pub(super) fn endpoints(&self, [left, right]: &[Rev; 2]) -> Option<[ObjectId; 2]> {
-        let end = |rev| resolve(self.objects.repo(), rev, Take::AnyRef);
+        let end = |rev| resolve(self.objects.repo(), rev);
         Some([end(left)?, end(right)?])
     }
 

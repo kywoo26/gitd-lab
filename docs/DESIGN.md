@@ -62,32 +62,24 @@ native git 2.56.0 기준선([R5](research/R5-target-repos-baseline.md))에서 �
 
 미지원 조각 하나, 모호한 리비전, 재현할 수 없는 진단 중 하나라도 만나면 요청 전체를 fallback한다. 엔진은 결과를 메모리에 모으고 전송은 모든 검사가 성공한 뒤 시작한다. 뒤쪽 레코드에서 실패해도 첫 프레임은 [규약](PROTOCOL.md)의 fallback이다. 엔진을 확장하는 PR은 허용·미지원 조각을 고정된 순서로 조합해 route를 검사하고, native인 경우 git 2.44와 2.56의 stdout·stderr·종료 코드와 대조한다.
 
-리비전 하나는 `form/revision.rs`의 `Rev`로 읽는다. 파싱할 때 종류(HEAD, 전체 ID, 이름)를 정하고, 데몬은 문자열을 보고 종류를 다시 판정하지 않는다. 문법은 `Rev::parse` 하나다. 명령마다 다른 허용 범위는 그 결과에 거는 제한으로 적는다. 데몬이 `Rev`에서 객체 ID를 얻는 길은 `native/revision.rs`의 `resolve` 하나이고, 호출부별 차이는 인자 `Take`로 드러낸다. 이 차이는 #246에서 없앤다.
+리비전을 받는 명령은 모두 같은 표기를 받는다. 문법은 `form/revision.rs`의 `Rev::parse` 하나, 객체 ID를 얻는 길은 `native/revision.rs`의 `resolve` 하나다. 명령마다 제한을 따로 두지 않는다. `status`와 `submodule status`가 안에서 읽는 HEAD도 `resolve`로 해석한다.
 
-| 명령 | 리비전 인자 | `Take` |
-|---|---|---|
-| `rev-parse` | HEAD | `Direct` |
-| `ls-tree` | HEAD | `Branch` |
-| `cat-file`, `show` | HEAD, 전체 ID (`unnamed`) | `Branch` |
-| 단일 커밋 `log` | HEAD, 전체 ID, 이름 (`local`) | `Branch` |
-| `diff <기준>` | HEAD, 전체 ID, 이름 (`local`) | `Direct` |
-| 범위 `log`·`rev-list`, `merge-base` | HEAD, 전체 ID, 이름 (`endpoint`) | `AnyRef` |
-| `status`, `submodule status` | 받지 않는다. 저장소나 서브모듈의 HEAD를 안에서 해석한다 | `Branch` |
+- **받는 표기:** HEAD, 소문자 40자리 전체 ID, ref 이름. 이름은 짧은 이름(`main`, `v1.0`, `origin/main`, `origin`)과 전체 이름(`refs/heads/main`)이 모두 되고 브랜치, 태그, 원격 추적 ref를 가리지 않는다.
+- **git에 넘기는 표기:** 축약·대문자 ID, 연산자(`~`, `^`, `@{…}`, `@`), ASCII 영숫자와 `.`·`_`·`-`·`/` 밖의 글자가 든 이름, 다른 작업 트리의 ref를 가리킬 수 있는 `main-worktree/`·`worktrees/`로 시작하는 이름.
 
-파서가 이름에 거는 제한은 다음과 같다. `Rev::parse`가 이미 거절한 축약·대문자 ID, 연산자, ASCII 영숫자와 `.`·`_`·`-`·`/` 밖의 글자가 든 이름, `main-worktree/`나 `worktrees/`로 시작하는 이름은 어느 명령도 받지 않는다.
+`resolve`는 gix로 ref를 찾지 않고 git의 files backend처럼 ref 파일을 직접 읽는다. gix는 ref로 가는 심볼릭 링크를 따라가지 않고 ID 바로 뒤에 붙은 글자를 넘어가는데, git은 그 링크를 ref로 읽고 그 글자는 깨진 ref로 보아 경고한다.
 
-- `local`은 앞에 붙은 `refs/heads/`를 뺀 나머지가 영문자로 시작하고 점이 없어야 받는다. 인자 전체가 40자를 넘는 16진수여도 거절한다. 같은 이름에 `refs/heads/`를 붙이면 받는다.
-- `endpoint`는 `/-`가 든 이름을 거절한다. 점이 든 이름, 숫자나 `_`로 시작하는 이름, 40자를 넘는 16진수는 받는다.
+- git이 이름을 찾는 여섯 자리(`REF_RULES`)를 모두 읽는다. 이름은 ref가 **정확히 하나**일 때, 전체 ID는 **하나도 없을 때** 받는다. 둘 이상이면 git이 경고하거나, 경고를 껐으면(`core.warnAmbiguousRefs=false`) 먼저 찾은 것을 고르므로 넘긴다. 같은 자리의 디렉터리는 ref가 아니다.
+- symbolic ref는 git과 같은 깊이까지 따라간다. 대상이 없거나 더 깊으면 넘긴다. 심볼릭 링크는 다른 ref 파일로 이어질 때 그 파일을 읽고, 대상이 `refs/`로 시작하거나 끊어졌으면 넘긴다.
+- 파일의 내용이 git이 읽는 형식이 아니면 넘긴다. loose 파일이 없을 때만 packed-refs를 본다.
+- `refs/` 밖에서 읽는 파일은 HEAD뿐이다. `.git`에 `ORIG_HEAD`나 `config`처럼 이름이 같은 다른 파일이 있으면 넘긴다.
+- `refs/bisect/`, `refs/worktree/`, `refs/rewritten/`과 HEAD는 그 작업 트리의 git 디렉터리에서, 나머지는 공용 디렉터리에서 읽는다.
 
-`Take`는 HEAD, 전체 ID, 이름을 각각 다르게 다룬다.
+`resolve`가 준 ID가 커밋이라는 보장은 없다. 태그 객체, 트리, blob을 가리키는 ref와 없는 객체의 ID도 그대로 나온다. `rev-parse`는 git처럼 그 ID를 출력하고, 나머지 명령은 커밋을 읽지 못하면 넘긴다. 주석 태그를 커밋으로 벗기지 않는다.
 
-- **HEAD:** 이름이 HEAD인 다른 ref가 있으면 모두 fallback한다. `Direct`는 HEAD가 ID이거나 ID를 직접 담은 로컬 브랜치를 가리킬 때만 받는다. `Branch`와 `AnyRef`는 HEAD에서 이어지는 symbolic ref를 끝까지 따라간다.
-- **전체 ID:** ID 자체가 답이므로 이름이 같은 ref가 **하나도 없어야** 받는다. 있으면 git이 모호하다고 경고한다. `Direct`와 `Branch`는 같은 이름이 될 수 있는 모든 경로를 디스크에서 확인하고 디렉터리는 허용한다. `AnyRef`는 `refs/` 밖의 경로만 디스크에서 확인하고, 거기 디렉터리만 있어도 fallback한다.
-- **이름:** `Direct`와 `Branch`는 로컬 브랜치로만 해석한다. 같은 이름이 될 수 있는 다른 경로에 파일, 심볼릭 링크, 디렉터리 가운데 하나라도 있거나, 브랜치 파일이 git이 쓰는 형식이 아니면 fallback한다. `AnyRef`는 종류를 가리지 않고, gix가 찾은 ref가 **정확히 하나**이며 ID를 직접 담고 있을 때 받는다. `refs/` 밖의 경로는 전체 ID와 같게 확인한다.
+같은 이름의 파일이 작업 트리에 있을 때는 git의 답이 달라지는 호출만 넘긴다. `--`를 생략한 `diff`와 범위, 인자 전체가 파일 이름인 `show <rev>:<path>`다. `rev-parse`, `ls-tree`, `cat-file`, `merge-base`와 `--`를 붙인 호출은 파일이 있어도 답이 같다.
 
-`AnyRef`가 `refs/` 아래를 디스크에서 확인하지 않는 것은 파일 접근을 늘리지 않으려는 것이다. 그래서 gix가 따라가지 않는 심볼릭 링크를 놓친다(#253).
-
-표기나 명령을 더하면 `crates/gitc/tests/common/rev_spellings.rs`의 표에 한 줄을 더한다.
+표기, 명령, ref의 상태를 더하면 `crates/gitc/tests/common/rev_spellings.rs`의 표에 한 줄을 더한다. 표기 한 줄은 모든 명령에 걸린다.
 
 객체를 읽는 명령은 `native/objects.rs`의 공용 판정을 거친다. Git은 객체를 읽을 때마다 `refs/replace/`를, 커밋을 해석할 때마다 `info/grafts`를 적용하고 경고도 내므로, 둘 중 하나라도 있으면 출력 전에 fallback한다. 새 명령이 지킬 규칙은 다음과 같다.
 
@@ -190,14 +182,10 @@ C1u는 같은 Node 재생 벤치에서 Windows 파이프 비용을 따로 측정
 
 ## 단일 커밋과 범위 순회 직접 처리
 
-- `diff [--cached] --name-only`와 `--name-status`의 단일 기준, `log -1 --format=<템플릿> <기준> --`의 기준은 HEAD·로컬 브랜치·40자리 소문자 16진수 커밋 ID다. ID와 이름이 같은 ref가 있거나 커밋을 확인할 수 없으면 출력 전에 fallback한다. `diff`에서 마지막 `--`를 생략하면 같은 이름의 작업 트리 경로가 있어도 fallback한다.
+- `diff [--cached] --name-only`와 `--name-status`의 단일 기준, `log -1 --format=<템플릿> <기준> --`의 기준은 [공용 리비전 표기](#읽기-엔진과-명령-등록)다. 커밋을 확인할 수 없으면 출력 전에 fallback한다. `diff`에서 마지막 `--`를 생략하면 같은 이름의 작업 트리 경로가 있어도 fallback한다.
 - `rev-list --parents A..B [--]`는 기본 날짜순으로 커밋 ID와 원래 부모 ID를 출력한다. 범위 밖의 부모도 출력한다. `--parents`는 범위 앞뒤에 둘 수 있다. `--`를 생략하면 같은 이름의 작업 트리 경로가 있는 요청은 fallback한다.
 - `log [--reverse] [<개수 제한>] --format=<템플릿> [-z] A..B --`는 기존 포맷 조각과 개수 표기, `--pretty=` 별칭을 조합한다. 옵션과 범위는 마지막 `--` 앞에서 순서를 바꿀 수 있다. 개수 제한은 역순으로 바꾸기 전에 적용한다. 기존의 개수 제한이 있는 HEAD 및 단건 ref 요청도 `--reverse`를 쓸 수 있다.
-- 두 점 범위의 양 끝은 #120에서 허용한 단순 ref 이름이나 전체 커밋 ID다. 생략한 끝점, 세 점 범위, 축약 ID, revision 연산자, 모호한 이름, 경로 필터, 순서·이력 필터와 `rev-list --parents`에 덧붙인 다른 옵션은 fallback한다. 저장소의 shallow 경계, graft, replace ref, 검증에 실패한 객체, 부모가 자식보다 최신인 커밋 시각도 범위 순회에서는 fallback한다. 범위 순회에서 읽은 commit-graph의 부모나 시각이 커밋 객체와 다르면 fallback한다.
-
-단일 커밋 `log`의 시작점이나 `diff`의 단일 기준이 `main-worktree/` 또는 `worktrees/`로 시작하면 출력 전에 요청 전체를 Git에 맡긴다. `log`, `rev-list --count`, `rev-list --parents`의 두 점 범위 `A..B`와 `merge-base --is-ancestor A B`는 기존대로 A와 B 중 하나라도 이 접두어로 시작하면 위임한다.
-
-Git은 같은 이름의 브랜치보다 작업 트리 전용 ref를 먼저 찾을 수 있고, 기본 설정에서는 두 ref의 커밋이 같아도 경고를 낸다. 깨진 ref나 대상이 없는 심볼릭 ref를 건너뛰고 브랜치를 선택할 때도 경고가 날 수 있다. `refs/heads/main-worktree/HEAD`처럼 브랜치 전체 이름을 명시하면 기존의 모호성 검사를 적용한다.
+- 두 점 범위의 양 끝도 공용 리비전 표기다. 생략한 끝점, 세 점 범위, 축약 ID, revision 연산자, 모호한 이름, 경로 필터, 순서·이력 필터와 `rev-list --parents`에 덧붙인 다른 옵션은 fallback한다. 저장소의 shallow 경계, graft, replace ref, 검증에 실패한 객체, 부모가 자식보다 최신인 커밋 시각도 범위 순회에서는 fallback한다. 범위 순회에서 읽은 commit-graph의 부모나 시각이 커밋 객체와 다르면 fallback한다.
 
 ## crate
 

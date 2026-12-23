@@ -1,4 +1,4 @@
-//! Walk HEAD's tree in Git's tree order, treating gitlinks as leaves.
+//! Walk a commit's tree in Git's tree order, treating gitlinks as leaves.
 
 use std::path::Path;
 
@@ -9,15 +9,15 @@ use gix::objs::{TreeRefIter, tree::name_order};
 
 use super::objects::Objects;
 
-pub(super) fn answer(repo: &gix::Repository, cwd: &Path) -> Option<Vec<u8>> {
+pub(super) fn answer(rev: &Rev, repo: &gix::Repository, cwd: &Path) -> Option<Vec<u8>> {
     // Git can emit earlier names before exceeding a configured tree depth.
     if repo.workdir()? != cwd || repo.config_snapshot().string("core.maxTreeDepth").is_some() {
         return None;
     }
     super::commit_graph::load(repo).ok()?;
     let objects = Objects::new(repo)?;
-    let head = super::tree_path::revision(objects, &Rev::Head)?;
-    let tree = super::tree_path::tree_of(objects, head)?;
+    let commit = super::tree_path::revision(objects, rev)?;
+    let tree = super::tree_path::tree_of(objects, commit)?;
     let mut out = Vec::new();
     names(repo, tree, &mut Vec::new(), &mut out, 0)?;
     Some(out)

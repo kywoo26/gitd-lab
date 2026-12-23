@@ -17,7 +17,7 @@ use gitd_proto::{
 use gix::bstr::BString;
 
 use super::objects::{Judged, Objects};
-use super::revision::{Take, absent, resolve};
+use super::revision::{absent, resolve};
 use super::status::{collect, staged};
 
 /// Between the index and the work tree a file is modified (`M`), deleted
@@ -74,7 +74,7 @@ pub(super) fn names(
     }
     let objects = Objects::new(repo)?;
     super::revision_walk::History::new(objects)?;
-    let base = resolve(repo, &form.base, Take::Direct)?;
+    let base = resolve(repo, &form.base)?;
     let commit = if matches!(form.base, Rev::Id(_)) {
         super::revision_walk::checked_commit(objects, base)?
     } else {

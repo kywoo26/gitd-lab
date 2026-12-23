@@ -23,7 +23,7 @@ fn forms(h: &Harness, objects: Expect, graph: bool) {
     for (form, args) in form::examples() {
         let route = match form {
             Form::ConfigGet(_)
-            | Form::RevParseHead
+            | Form::RevParseRev(_)
             | Form::RevParse(_)
             | Form::SymbolicRef
             | Form::DiffNameStatus
@@ -39,7 +39,7 @@ fn forms(h: &Harness, objects: Expect, graph: bool) {
             | Form::CatFile(_)
             | Form::Show(_)
             | Form::DiffNames(_)
-            | Form::LsTree => objects,
+            | Form::LsTree(_) => objects,
         };
         h.assert(args, route);
     }

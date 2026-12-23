@@ -15,7 +15,7 @@ pub(super) fn parse(args: &[String]) -> Option<Form> {
         "-s" => CatFile::Size(TreePath::parse(name)?),
         "-e" => match TreePath::parse(name) {
             Some(path) => CatFile::Exists(path),
-            None => CatFile::Commit(Rev::parse(name.strip_suffix("^{commit}")?)?.unnamed()?),
+            None => CatFile::Commit(Rev::parse(name.strip_suffix("^{commit}")?)?),
         },
         _ => return None,
     };

@@ -1,30 +1,27 @@
 //! The revision and path queries accepted by `rev-parse`.
 
-use super::Form;
+use super::{Form, Rev};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RevParsePart {
-    Head,
+    Rev(Rev),
     ShowToplevel,
     AbsoluteGitDir,
 }
 
 pub(super) fn parse(args: &[String]) -> Option<Form> {
-    use RevParsePart::{AbsoluteGitDir, Head, ShowToplevel};
-
-    match args {
-        [] => None,
-        [head] if head == "HEAD" => Some(Form::RevParseHead),
-        args => args
-            .iter()
-            .map(|arg| match arg.as_str() {
-                "HEAD" => Some(Head),
-                "--show-toplevel" => Some(ShowToplevel),
-                "--absolute-git-dir" => Some(AbsoluteGitDir),
-                _ => None,
-            })
-            .collect::<Option<_>>()
-            .map(Form::RevParse),
+    let part = |arg: &String| match arg.as_str() {
+        "--show-toplevel" => Some(RevParsePart::ShowToplevel),
+        "--absolute-git-dir" => Some(RevParsePart::AbsoluteGitDir),
+        name => Rev::parse(name).map(RevParsePart::Rev),
+    };
+    let mut parts: Vec<_> = args.iter().map(part).collect::<Option<_>>()?;
+    match parts.pop()? {
+        RevParsePart::Rev(rev) if parts.is_empty() => Some(Form::RevParseRev(rev)),
+        last => {
+            parts.push(last);
+            Some(Form::RevParse(parts))
+        }
     }
 }
 
@@ -38,10 +35,15 @@ mod tests {
             let args: Vec<String> = args.iter().map(|&arg| arg.to_owned()).collect();
             parse(&args)
         };
-        assert_eq!(parsed(&["HEAD"]), Some(Form::RevParseHead));
+        assert_eq!(parsed(&["HEAD"]), Some(Form::RevParseRev(Rev::Head)));
+        let topic = Rev::Name("topic".to_owned());
+        let parts = vec![RevParsePart::Rev(topic), RevParsePart::ShowToplevel];
+        assert_eq!(
+            parsed(&["topic", "--show-toplevel"]),
+            Some(Form::RevParse(parts))
+        );
         for args in [
             &[][..],
-            &["head"],
             &["HEAD", "--git-dir"],
             &["--verify", "HEAD"],
             &["HEAD", "--"],

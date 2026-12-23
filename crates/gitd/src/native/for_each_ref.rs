@@ -17,7 +17,7 @@ mod names;
 mod objects;
 mod upstream;
 
-use super::objects::Objects;
+use super::{objects::Objects, revision::private_ref};
 
 pub(super) use upstream::check_remotes;
 
@@ -157,12 +157,6 @@ fn check_repository(form: &ForEachRef, repo: &Repository) -> Option<()> {
     Some(())
 }
 
-fn private_ref(name: &str) -> bool {
-    ["refs/bisect/", "refs/rewritten/", "refs/worktree/"]
-        .iter()
-        .any(|prefix| name.starts_with(prefix))
-}
-
 fn check_kind(repo: &Repository, id: ObjectId, kind: Kind) -> Option<()> {
     (repo.objects.try_header(&id).ok()??.kind() == kind).then_some(())
 }
@@ -212,7 +206,7 @@ fn check_loose_refs(dir: &Path, prefix: &str, linked: bool) -> Option<()> {
         } else if kind.is_file() {
             // gix overlays every linked loose ref on the common ones. Git
             // consults the linked directory only for worktree-private refs.
-            if linked && !private_ref(&name) {
+            if linked && !private_ref(name.as_bytes()) {
                 return None;
             }
             // gix accepts trailing garbage after a hex id and reads only the

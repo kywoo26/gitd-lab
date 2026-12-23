@@ -1,7 +1,7 @@
 //! A path in the tree of a commit, as git resolves `<rev>:<path>`.
 //!
 //! What `get_oid_with_context` and `get_tree_entry` do for the spellings
-//! `gitd_proto::form::TreePath` takes: the commit `HEAD` or an id names, its
+//! `gitd_proto::form::TreePath` takes: the commit a revision names, its
 //! tree, and the entry along the path. Where git would report an error, or
 //! read something this does not, the answer is `None`.
 
@@ -12,7 +12,7 @@ use gix::objs::TreeRefIter;
 use gix::objs::tree::{EntryMode, name_order};
 
 use super::objects::Objects;
-use super::revision::{Take, resolve};
+use super::revision::resolve;
 
 /// The blob (or symbolic link) the path names. A directory, a submodule
 /// commit, a missing path and a missing object are all `None`.
@@ -24,7 +24,7 @@ pub(super) fn blob(objects: Objects<'_>, target: &TreePath) -> Option<ObjectId> 
 pub(super) fn revision(objects: Objects<'_>, rev: &Rev) -> Option<ObjectId> {
     let repo = objects.repo();
     super::pack_index::check(repo)?;
-    resolve(repo, rev, Take::Branch)
+    resolve(repo, rev)
 }
 
 pub(super) fn lookup(objects: Objects<'_>, target: &TreePath) -> Option<(EntryMode, ObjectId)> {

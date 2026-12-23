@@ -176,6 +176,7 @@ mod cat_file {
 
     const ARGS: &[(&str, Expect)] = &[
         ("HEAD:tracked.txt", Native),
+        ("main:tracked.txt", Native),
         // Not names of blobs: git prints a tree's size, or an error.
         ("HEAD:", Fallback),
         ("HEAD:missing", Fallback),
@@ -187,7 +188,6 @@ mod cat_file {
         ("head:tracked.txt", Fallback),
         ("HEAD~0:tracked.txt", Fallback),
         ("@:tracked.txt", Fallback),
-        ("main:tracked.txt", Fallback),
         (":tracked.txt", Fallback),
         (":0:tracked.txt", Fallback),
         ("HEAD^{tree}:tracked.txt", Fallback),
@@ -232,7 +232,12 @@ mod cat_file {
             }
             let harness = Harness::new(fixture);
             for &(name, native) in ARGS {
-                let expect = if native == Native { expect } else { Fallback };
+                let expect = match (native, fixture) {
+                    // Only HEAD is ambiguous there.
+                    (Native, Fixture::AmbiguousHead) if name.starts_with("main") => Native,
+                    (Native, _) => expect,
+                    _ => Fallback,
+                };
                 harness.assert(&["cat-file", "-s", name], expect);
             }
         }

@@ -16,13 +16,13 @@ impl TreePath {
         format!("{}:{}", self.rev.as_str(), self.path)
     }
 
-    /// `HEAD:<path>` or `<40 hex>:<path>`, where `<path>` is only names, as
-    /// stored in a tree. `./x` and `../x` are relative to the directory the
-    /// call runs in, and `a//b`, `a/./b`, `a/` and the empty path are not
-    /// names in a tree: git reads those in its own ways.
+    /// `<rev>:<path>`, where `<path>` is only names, as stored in a tree.
+    /// `./x` and `../x` are relative to the directory the call runs in, and
+    /// `a//b`, `a/./b`, `a/` and the empty path are not names in a tree: git
+    /// reads those in its own ways.
     pub(super) fn parse(arg: &str) -> Option<Self> {
         let (rev, path) = arg.split_once(':')?;
-        let rev = Rev::parse(rev)?.unnamed()?;
+        let rev = Rev::parse(rev)?;
         // Git 2.44 tries a describe suffix before splitting the object path.
         if path.rsplit_once("-g").is_some_and(|(_, suffix)| {
             (4..=40).contains(&suffix.len()) && suffix.bytes().all(|b| b.is_ascii_hexdigit())
@@ -51,7 +51,7 @@ mod tests {
     }
 
     #[test]
-    fn head_and_full_ids_with_names() {
+    fn revisions_with_names() {
         let path = |rev, path: &str| {
             Some(TreePath {
                 rev,
@@ -62,6 +62,8 @@ mod tests {
         assert_eq!(parsed("HEAD:a/b c/ü.txt"), path(Rev::Head, "a/b c/ü.txt"));
         assert_eq!(parsed("HEAD:a:b"), path(Rev::Head, "a:b"));
         assert_eq!(parsed("HEAD:a..b^@\t"), path(Rev::Head, "a..b^@\t"));
+        let main = Rev::Name("origin/main".to_owned());
+        assert_eq!(parsed("origin/main:a:b"), path(main, "a:b"));
         assert_eq!(
             parsed(&format!("{ID}:src/lib.rs")),
             path(Rev::Id(ID.to_owned()), "src/lib.rs")
@@ -88,9 +90,7 @@ mod tests {
             "HEAD",
             "HEAD:",
             ":a",
-            "head:a",
             "@:a",
-            "main:a",
             "HEAD~1:a",
             "HEAD^:a",
             "HEAD^{tree}:a",
