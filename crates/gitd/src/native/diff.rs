@@ -11,12 +11,13 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use gitd_proto::{
-    form::{DiffNames, DiffOutput, DiffTarget},
+    form::{DiffNames, DiffOutput, DiffTarget, Rev},
     request::Request,
 };
 use gix::bstr::BString;
 
 use super::objects::{Judged, Objects};
+use super::revision::{Take, absent, resolve};
 use super::status::{collect, staged};
 
 /// Between the index and the work tree a file is modified (`M`), deleted
@@ -67,18 +68,14 @@ pub(super) fn names(
         || config.string("core.maxTreeDepth").is_some()
         || config.boolean("core.fsmonitor") == Some(true)
         || compare_worktree && config.boolean("diff.autoRefreshIndex") == Some(false)
-        || !form.separator && !super::revision::absent(&cwd.join(&form.base))
+        || !form.separator && !absent(&cwd.join(form.base.as_str()))
     {
         return None;
     }
     let objects = Objects::new(repo)?;
     super::revision_walk::History::new(objects)?;
-    let base = if form.base == "HEAD" {
-        super::revision::direct_head(repo)?
-    } else {
-        super::local_ref::resolve(repo, Some(&form.base))?
-    };
-    let commit = if super::revision::oid(&form.base) {
+    let base = resolve(repo, &form.base, Take::Direct)?;
+    let commit = if matches!(form.base, Rev::Id(_)) {
         super::revision_walk::checked_commit(objects, base)?
     } else {
         objects.commit(base)?

@@ -13,7 +13,7 @@ pub(super) fn answer(list: &RevList, repo: &gix::Repository, cwd: &Path) -> Opti
     };
     let [left, right] = range;
     // With no explicit `--`, a range can also name a worktree path.
-    if !explicit && !absent(&cwd.join(format!("{left}..{right}"))) {
+    if !explicit && !absent(&cwd.join(format!("{}..{}", left.as_str(), right.as_str()))) {
         return None;
     }
     let commits = History::new(Objects::new(repo)?)?.range(range, |_| false)?;

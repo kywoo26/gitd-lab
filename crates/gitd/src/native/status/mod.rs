@@ -25,10 +25,11 @@ mod worktree;
 
 use std::path::Path;
 
-use gitd_proto::form::{Format, IgnoreSubmodules, Status, Untracked};
+use gitd_proto::form::{Format, IgnoreSubmodules, Rev, Status, Untracked};
 use gitd_proto::request::Request;
 
 use super::objects::Objects;
+use super::revision::{Take, resolve};
 
 pub(super) fn answer(
     status: &Status,
@@ -74,7 +75,7 @@ fn listed(
     // load one.
     let (head, head_tree) = gix::trace::coarse!("gitd.head").into_scope(|| {
         super::commit_graph::load(repo).ok()?;
-        let head = super::head(repo)?;
+        let head = resolve(repo, &Rev::Head, Take::Branch)?;
         Some((head, objects.commit(head)?.tree_id().ok()?.detach()))
     })?;
     let copies = ["status.renames", "diff.renames"]

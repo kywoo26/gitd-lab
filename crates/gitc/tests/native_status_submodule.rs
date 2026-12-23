@@ -140,6 +140,16 @@ const STATES: &[Case] = &[
     dirty("racy plain-file link inside", racy_link, Native),
     dirty("diverged superproject", cases::side_branch, Native),
     dirty("new commit", new_commit, Native),
+    dirty(
+        "HEAD through another symbolic ref",
+        |h| {
+            new_commit(h);
+            let alias = ["symbolic-ref", "refs/heads/alias", "refs/heads/main"];
+            git_in(h, "module", &alias);
+            git_in(h, "module", &["symbolic-ref", "HEAD", "refs/heads/alias"]);
+        },
+        Native,
+    ),
     dirty("modified file", modified, Native),
     dirty("untracked file", untracked, Native),
     dirty(

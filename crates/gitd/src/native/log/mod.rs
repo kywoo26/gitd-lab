@@ -24,7 +24,7 @@ pub(super) use walk::{Commit, parse};
 
 use std::{cell::OnceCell, collections::HashMap};
 
-use gitd_proto::form::{Ending, Log, Part};
+use gitd_proto::form::{Ending, Log, Part, Rev};
 use gix::ObjectId;
 
 use decorations::Decorations;
@@ -32,7 +32,7 @@ use mailmap::Mailmap;
 
 use super::mailmap_files;
 use super::objects::{Objects, no_loose_replace_refs};
-use super::revision::absent;
+use super::revision::{Take, absent, resolve};
 
 pub(super) fn answer(log: &Log, repo: &gix::Repository) -> Option<Vec<u8>> {
     let objects = plain_history(repo, log.range.is_none())?;
@@ -60,7 +60,7 @@ pub(super) fn answer(log: &Log, repo: &gix::Repository) -> Option<Vec<u8>> {
     let mut raw = HashMap::new();
     // An explicit ID must name an existing commit even if a stale graph
     // still has a record for it.
-    let by_id = log.reference.as_deref().is_some_and(super::revision::oid);
+    let by_id = matches!(log.reference, Some(Rev::Id(_)));
     let read = |id: &ObjectId| {
         let commit = if let Some((graph, commit)) = graph
             .as_ref()
@@ -100,7 +100,8 @@ pub(super) fn answer(log: &Log, repo: &gix::Repository) -> Option<Vec<u8>> {
         }
         ids
     } else {
-        let start = super::local_ref::resolve(repo, log.reference.as_deref())?;
+        let start = log.reference.as_ref().unwrap_or(&Rev::Head);
+        let start = resolve(repo, start, Take::Branch)?;
         walk::walk(start, max_count, read)?
     };
     if log.reverse {

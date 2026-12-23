@@ -36,6 +36,7 @@ const HISTORIES: &[(&str, Expect)] = &[
     ("update-ref refs/remotes/origin/main HEAD;checkout --detach;branch -D main", Native),
     ("merge", Native),
     ("old-layout", Native),
+    ("symbolic-ref refs/heads/alias refs/heads/main;symbolic-ref HEAD refs/heads/alias", Native),
     ("bad-child-config", Fallback),
 ];
 #[test]

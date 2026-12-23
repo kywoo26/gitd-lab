@@ -11,13 +11,14 @@ mod tests;
 
 use std::collections::{HashMap, HashSet};
 
-use gix::{ObjectId, Repository, objs::Kind, odb::Header as _};
+use gitd_proto::form::Rev;
+use gix::{ObjectId, objs::Kind, odb::Header as _};
 
 use super::{
     commit_graph,
     log::Commit,
     objects::{Objects, no_loose_replace_refs},
-    revision::{absent, candidates},
+    revision::{Take, absent, resolve},
 };
 use commits::Commits;
 
@@ -50,16 +51,16 @@ impl<'repo> History<'repo> {
         Some(Self { objects, graph })
     }
 
-    pub(super) fn endpoints(&self, [left, right]: &[String; 2]) -> Option<[ObjectId; 2]> {
-        let repo = self.objects.repo();
-        Some([resolve(repo, left)?, resolve(repo, right)?])
+    pub(super) fn endpoints(&self, [left, right]: &[Rev; 2]) -> Option<[ObjectId; 2]> {
+        let end = |rev| resolve(self.objects.repo(), rev, Take::AnyRef);
+        Some([end(left)?, end(right)?])
     }
 
     /// The commits only `right` reaches, in the order git shows them.
     /// `not_a_tree` tells the IDs git also meets elsewhere, as other objects.
     pub(super) fn range(
         &self,
-        revs: &[String; 2],
+        revs: &[Rev; 2],
         not_a_tree: impl Fn(&ObjectId) -> bool,
     ) -> Option<Vec<(ObjectId, Commit<ObjectId>)>> {
         let [left, right] = self.endpoints(revs)?;
@@ -70,7 +71,7 @@ impl<'repo> History<'repo> {
             .collect()
     }
 
-    pub(super) fn is_ancestor(&self, revs: &[String; 2]) -> Option<bool> {
+    pub(super) fn is_ancestor(&self, revs: &[Rev; 2]) -> Option<bool> {
         let [ancestor, tip] = self.endpoints(revs)?;
         let graph = self.graph.as_ref();
         let graph = graph.filter(|g| g.num_commits() > 0 && g.generation_numbers_available());
@@ -136,35 +137,4 @@ impl<'repo> History<'repo> {
         }
         Some((object.tree_id().ok()?.detach(), commit))
     }
-}
-
-fn resolve(repo: &Repository, name: &str) -> Option<ObjectId> {
-    if name == "HEAD" {
-        return super::head(repo);
-    }
-    // Git tries the spelling as written first, including files like ORIG_HEAD.
-    // Outside refs/ those can have command-specific semantics.
-    if !name.starts_with("refs/")
-        && (!absent(&repo.git_dir().join(name)) || !absent(&repo.common_dir().join(name)))
-    {
-        return None;
-    }
-    let mut found = None;
-    for candidate in candidates(name) {
-        if candidate.starts_with("refs/")
-            && let Some(reference) = repo.try_find_reference(candidate.as_str()).ok()?
-            && reference.name().as_bstr() == candidate.as_bytes()
-        {
-            if found.is_some() {
-                return None;
-            }
-            found = Some(reference.try_id()?.detach());
-        }
-    }
-    if name.len() == 40 && name.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return found
-            .is_none()
-            .then(|| ObjectId::from_hex(name.as_bytes()).ok())?;
-    }
-    found
 }
