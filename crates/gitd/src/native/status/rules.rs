@@ -131,8 +131,7 @@ pub(super) fn attribute_files_quiet(
                     super::super::pack_index::check(repo)?;
                     let size = objects.stat(entry.id)?.size();
                     (size < MAX_FILE).then_some(())?;
-                    let blob = objects.find(entry.id)?;
-                    lines::quiet(&blob.data, top, ignore_case)
+                    lines::quiet(&objects.bytes(entry.id)?, top, ignore_case)
                 }
             },
         };

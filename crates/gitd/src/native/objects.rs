@@ -12,6 +12,7 @@ use std::io::ErrorKind::NotFound;
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
+use gix::object::Kind;
 use gix::odb::{Header as _, find};
 use gix::refs::file::Store;
 use gix::{ObjectId, Repository};
@@ -30,9 +31,23 @@ impl<'repo> Objects<'repo> {
         self.0
     }
 
-    /// An object of any kind. Only `commit` checks the header of a commit.
-    #[expect(clippy::disallowed_methods, reason = "judged by `new`")]
+    /// An object of any kind, but a commit only if git takes its `header`.
     pub(super) fn find(self, id: ObjectId) -> Option<gix::Object<'repo>> {
+        let object = self.unchecked(id)?;
+        if object.kind == Kind::Commit {
+            header(&object.data)?;
+        }
+        Some(object)
+    }
+
+    /// What an object holds, whatever its kind and even if it is a commit
+    /// that `find` refuses.
+    pub(super) fn bytes(self, id: ObjectId) -> Option<Vec<u8>> {
+        Some(self.unchecked(id)?.detach().data)
+    }
+
+    #[expect(clippy::disallowed_methods, reason = "judged by `new`")]
+    fn unchecked(self, id: ObjectId) -> Option<gix::Object<'repo>> {
         self.0.find_object(id).ok()
     }
 
@@ -47,18 +62,14 @@ impl<'repo> Objects<'repo> {
     }
 
     /// As `stat`, but an empty tree is there only if it is stored.
-    #[expect(clippy::disallowed_methods, reason = "judged by `new`")]
     #[expect(clippy::disallowed_fields, reason = "judged by `new`")]
     pub(super) fn stored(self, id: ObjectId) -> Option<find::Header> {
         self.0.objects.try_header(&id).ok()?
     }
 
     /// A commit whose `header` git takes.
-    #[expect(clippy::disallowed_methods, reason = "judged by `new`")]
     pub(super) fn commit(self, id: ObjectId) -> Option<gix::Commit<'repo>> {
-        let commit = self.0.find_commit(id).ok()?;
-        header(&commit.data)?;
-        Some(commit)
+        self.find(id)?.try_into_commit().ok()
     }
 }
 
@@ -185,14 +196,14 @@ struct Judge {
 }
 
 impl gix::odb::pack::cache::Object for Judge {
-    fn put(&mut self, _: ObjectId, _: gix::object::Kind, _: &[u8]) {}
+    fn put(&mut self, _: ObjectId, _: Kind, _: &[u8]) {}
 
-    fn get(&mut self, _: &ObjectId, out: &mut Vec<u8>) -> Option<gix::object::Kind> {
+    fn get(&mut self, _: &ObjectId, out: &mut Vec<u8>) -> Option<Kind> {
         if judge(&self.refs, &self.verdict) {
             return None;
         }
         out.clear();
-        Some(gix::object::Kind::Blob)
+        Some(Kind::Blob)
     }
 }
 
@@ -231,7 +242,34 @@ fn id_line(line: &[u8]) -> Option<(ObjectId, &[u8])> {
 
 #[cfg(test)]
 mod tests {
-    use super::header;
+    use std::fs;
+
+    use testkit::{Fixture, Repo};
+
+    use super::{Objects, header};
+
+    /// Whatever way it is asked for, so that no command can go on with it.
+    #[test]
+    fn a_commit_whose_header_is_refused_is_not_given() {
+        let fixture = Repo::new(Fixture::Clean).unwrap();
+        let written = |text: String| {
+            let file = fixture.path().join("raw");
+            fs::write(&file, text).unwrap();
+            let args = ["hash-object", "-t", "commit", "-w", "--literally", "raw"];
+            let id = String::from_utf8(fixture.git(&args).unwrap().stdout).unwrap();
+            gix::ObjectId::from_hex(id.trim().as_bytes()).unwrap()
+        };
+        let repo = gix::open(fixture.path()).unwrap();
+        let objects = Objects::new(&repo).unwrap();
+        let tree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+        let good = written(format!("tree {tree}\n\ngood\n"));
+        assert!(objects.find(good).is_some() && objects.commit(good).is_some());
+        for parent in ["1234", tree] {
+            let bad = written(format!("tree {tree}\nparent {parent}\n\nbad\n"));
+            assert!(objects.find(bad).is_none() && objects.commit(bad).is_none());
+            assert!(objects.bytes(bad).unwrap().ends_with(b"\n\nbad\n"));
+        }
+    }
 
     #[test]
     fn a_header_git_reports_an_error_on_is_refused() {

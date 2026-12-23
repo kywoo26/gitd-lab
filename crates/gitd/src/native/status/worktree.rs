@@ -233,6 +233,10 @@ fn check_zero_stat_sizes(workdir: &Path, index: &gix::index::State) -> Option<()
 /// `check_global_conv_flags_eol`). gix makes the same check and fails on it
 /// when the setting is `true`, so `paths` are converted once more under
 /// that setting. `None` if git would warn about one of them.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "converts in a clone of the repository `judged` has"
+)]
 fn line_endings_kept(
     repo: &gix::Repository,
     index: &gix::index::State,
