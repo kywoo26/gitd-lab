@@ -13,7 +13,7 @@ macro_rules! gitd_commands {
             symbolic_ref "symbolic-ref" => symbolic_ref::parse(args);
                 SymbolicRef => symbolic_ref::answer(repo);
             merge_base "merge-base" => merge_base::parse(args).map(Form::MergeBase);
-                MergeBase(revs: [String; 2]) => merge_base::answer(revs, repo);
+                MergeBase(revs: [Rev; 2]) => merge_base::answer(revs, repo);
             rev_list "rev-list" => rev_list::parse(args).map(Form::RevList);
                 RevList(list: RevList) => rev_list::answer(list, repo, cwd);
             cat_file "cat-file" => cat_file::parse(args);

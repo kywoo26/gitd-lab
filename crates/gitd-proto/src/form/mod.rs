@@ -45,9 +45,10 @@ pub use log::{Ending, Log, Part};
 pub use ls_files::LsFiles;
 pub use rev_list::RevList;
 pub use rev_parse::RevParsePart;
+pub use revision::Rev;
 pub use show::Show;
 pub use status::{Format, IgnoreSubmodules, Status, Untracked};
-pub use tree_path::{Rev, TreePath};
+pub use tree_path::TreePath;
 
 /// The command and the override to apply when opening its repository.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -164,8 +165,8 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
         Form::RevParseHead,
         Form::RevParse(rev_parse),
         Form::SymbolicRef,
-        Form::MergeBase(["HEAD".into(), "HEAD".into()]),
-        Form::RevList(RevList::Count(["HEAD".into(), "HEAD".into()])),
+        Form::MergeBase([Rev::Head, Rev::Head]),
+        Form::RevList(RevList::Count([Rev::Head, Rev::Head])),
         Form::Log(log),
         Form::CatFile(CatFile::Size(size.clone())),
         Form::LsTree,

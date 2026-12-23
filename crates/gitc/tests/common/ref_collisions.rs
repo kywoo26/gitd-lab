@@ -35,14 +35,18 @@ fn root_entries_and_remote_head() {
         for root in std::iter::once(&common).chain((current != common).then_some(&current)) {
             // A full ID allows a directory where a branch name would delegate.
             let oid_path = PathBuf::from(root).join(&id);
-            let log = ["log", "-1", "--format=%H", &id, "--"];
+            let check_id = |single, walk| {
+                h.assert(&["log", "-1", "--format=%H", &id, "--"], single);
+                h.assert(&["cat-file", "-e", &format!("{id}^{{commit}}")], single);
+                h.assert(&["rev-list", "--count", &format!("HEAD..{id}")], walk);
+            };
             h.case.replace(format!("directory {oid_path:?}"));
             fs::create_dir(&oid_path).unwrap();
-            h.assert(&log, Native);
+            check_id(Native, Fallback);
             fs::remove_dir(&oid_path).unwrap();
             h.case.replace(format!("file {oid_path:?}"));
             fs::write(&oid_path, format!("{id}\n")).unwrap();
-            h.assert(&log, Fallback);
+            check_id(Fallback, Fallback);
             fs::remove_file(&oid_path).unwrap();
 
             let path = PathBuf::from(root).join(&branch);
@@ -73,6 +77,30 @@ fn root_entries_and_remote_head() {
             h.case.replace(format!("remote HEAD packed={packed}"));
             check(&h, &branch, [Fallback, Fallback, Fallback, Native]);
         }
+    }
+}
+
+#[test]
+fn entries_under_refs() {
+    let h = Harness::new(Fixture::Clean);
+    let tag = h.cwd.join(".git/refs/tags/main");
+    h.case.replace("directory".into());
+    fs::create_dir(&tag).unwrap();
+    check(&h, "main", [Fallback, Native, Native, Native]);
+    fs::remove_dir(&tag).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+
+        // The range walk misses the warning here (#253).
+        h.case.replace("dangling symlink".into());
+        symlink("refs/heads/none", &tag).unwrap();
+        h.assert(&["log", "-1", "--format=%H", "main", "--"], Fallback);
+        fs::remove_file(&tag).unwrap();
+        h.case.replace("branch is a symlink".into());
+        symlink("main", h.cwd.join(".git/refs/heads/alias")).unwrap();
+        h.assert(&["log", "-1", "--format=%H", "alias", "--"], Fallback);
+        h.assert(&["rev-list", "--count", "HEAD..alias"], Native);
     }
 }
 

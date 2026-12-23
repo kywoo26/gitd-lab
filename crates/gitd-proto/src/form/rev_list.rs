@@ -1,9 +1,11 @@
 //! Range counts and parent lists.
 
+use super::Rev;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RevList {
-    Count([String; 2]),
-    Parents { range: [String; 2], explicit: bool },
+    Count([Rev; 2]),
+    Parents { range: [Rev; 2], explicit: bool },
 }
 
 pub(super) fn parse(args: &[String]) -> Option<RevList> {

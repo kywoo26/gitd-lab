@@ -12,6 +12,7 @@ use gix::objs::TreeRefIter;
 use gix::objs::tree::{EntryMode, name_order};
 
 use super::objects::Objects;
+use super::revision::{Take, resolve};
 
 /// The blob (or symbolic link) the path names. A directory, a submodule
 /// commit, a missing path and a missing object are all `None`.
@@ -23,10 +24,7 @@ pub(super) fn blob(objects: Objects<'_>, target: &TreePath) -> Option<ObjectId> 
 pub(super) fn revision(objects: Objects<'_>, rev: &Rev) -> Option<ObjectId> {
     let repo = objects.repo();
     super::pack_index::check(repo)?;
-    match rev {
-        Rev::Head => super::head(repo),
-        Rev::Id(hex) => unambiguous(repo, hex),
-    }
+    resolve(repo, rev, Take::Branch)
 }
 
 pub(super) fn lookup(objects: Objects<'_>, target: &TreePath) -> Option<(EntryMode, ObjectId)> {
@@ -44,14 +42,6 @@ pub(super) fn lookup(objects: Objects<'_>, target: &TreePath) -> Option<(EntryMo
         }
     }
     None
-}
-
-/// A full id is taken as it is, but git warns that the name is ambiguous if
-/// a ref has it as a name too, by any of the rules refs are looked up with
-/// (`ref_rev_parse_rules`).
-fn unambiguous(repo: &gix::Repository, hex: &str) -> Option<ObjectId> {
-    super::revision::unambiguous(repo, hex, "")?;
-    ObjectId::from_hex(hex.as_bytes()).ok()
 }
 
 /// The tree of a commit. One written in upper-case hex is left to git.

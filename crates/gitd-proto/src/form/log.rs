@@ -1,6 +1,8 @@
 //! `git log -n <N> --format=<template> [-z]`: the first N commits from
 //! HEAD, a single commit from an explicit ref or ID, or a two-dot range.
 
+use super::Rev;
+
 /// How the commits are put together.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ending {
@@ -39,9 +41,9 @@ pub enum Part {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Log {
     /// Explicit starting ref or full ID for a single commit followed by `--`.
-    pub reference: Option<String>,
+    pub reference: Option<Rev>,
     /// Explicit two-dot range followed by `--`.
-    pub range: Option<[String; 2]>,
+    pub range: Option<[Rev; 2]>,
     /// Reverse the selected commits after applying the count.
     pub reverse: bool,
     /// At most this many commits. `None` is an unlimited range.
@@ -111,10 +113,8 @@ pub(super) fn parse(args: &[String], utf8_output: bool) -> Option<Log> {
             if let Some(pair) = super::revision::range(arg) {
                 range.replace(pair).is_none().then_some(())?;
             } else {
-                if !super::revision::single(arg) || args.next().is_some() {
-                    return None;
-                }
-                reference = Some(arg.to_owned());
+                reference = Some(Rev::parse(arg)?.local()?);
+                args.next().is_none().then_some(())?;
             }
             continue;
         }
@@ -312,7 +312,8 @@ mod tests {
     #[test]
     fn explicit_ref_ends_the_single_commit_form() {
         let args = ["-1", "--format=%s", "topic", "--"];
-        assert_eq!(parsed(&args).unwrap().reference.as_deref(), Some("topic"));
+        let topic = Rev::Name("topic".into());
+        assert_eq!(parsed(&args).unwrap().reference, Some(topic));
         for args in [
             ["-2", "--format=%s", "topic", "--"],
             ["-1", "--format=%s", "main...topic", "--"],
@@ -326,7 +327,8 @@ mod tests {
     #[test]
     fn range_count_and_reverse_are_independent() {
         let parsed = parsed(&["-z", "a..b", "--reverse", "--format=%P", "--"]).unwrap();
-        assert_eq!(parsed.range, Some(["a".into(), "b".into()]));
+        let ends = ["a", "b"].map(|name| Rev::Name(name.into()));
+        assert_eq!(parsed.range, Some(ends));
         assert_eq!(parsed.max_count, None);
         assert!(parsed.reverse && parsed.nul);
     }

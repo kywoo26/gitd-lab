@@ -2,10 +2,12 @@
 
 use std::path::Path;
 
-use gitd_proto::form::RevParsePart;
+use gitd_proto::form::{Rev, RevParsePart};
+
+use super::revision::{Take, resolve};
 
 pub(super) fn head(repo: &gix::Repository) -> Option<Vec<u8>> {
-    let id = super::revision::direct_head(repo)?;
+    let id = resolve(repo, &Rev::Head, Take::Direct)?;
     Some(format!("{id}\n").into_bytes())
 }
 

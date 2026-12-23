@@ -5,6 +5,8 @@
     reason = "Seeded generators use low bits for fixture indices"
 )]
 mod common;
+#[path = "common/rev_spellings.rs"]
+mod rev_spellings;
 #[path = "common/worktree_refs.rs"]
 mod worktree_refs;
 

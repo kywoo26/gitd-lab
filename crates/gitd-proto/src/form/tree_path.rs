@@ -1,24 +1,7 @@
 //! `<rev>:<path>`, the name of a path in the tree of a commit, as `cat-file`
 //! and `show` take it.
 
-/// The revisions that are taken. Any other syntax, a branch name included,
-/// is for git to resolve.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Rev {
-    Head,
-    /// Forty lower-case hex digits.
-    Id(String),
-}
-
-impl Rev {
-    pub fn parse(name: &str) -> Option<Self> {
-        match name {
-            "HEAD" => Some(Self::Head),
-            id if id.len() == 40 && id.bytes().all(lower_hex) => Some(Self::Id(id.to_owned())),
-            _ => None,
-        }
-    }
-}
+use super::Rev;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TreePath {
@@ -30,10 +13,7 @@ pub struct TreePath {
 impl TreePath {
     /// The argument it was parsed from.
     pub fn name(&self) -> String {
-        match &self.rev {
-            Rev::Head => format!("HEAD:{}", self.path),
-            Rev::Id(id) => format!("{id}:{}", self.path),
-        }
+        format!("{}:{}", self.rev.as_str(), self.path)
     }
 
     /// `HEAD:<path>` or `<40 hex>:<path>`, where `<path>` is only names, as
@@ -42,7 +22,7 @@ impl TreePath {
     /// names in a tree: git reads those in its own ways.
     pub(super) fn parse(arg: &str) -> Option<Self> {
         let (rev, path) = arg.split_once(':')?;
-        let rev = Rev::parse(rev)?;
+        let rev = Rev::parse(rev)?.unnamed()?;
         // Git 2.44 tries a describe suffix before splitting the object path.
         if path.rsplit_once("-g").is_some_and(|(_, suffix)| {
             (4..=40).contains(&suffix.len()) && suffix.bytes().all(|b| b.is_ascii_hexdigit())
@@ -58,10 +38,6 @@ impl TreePath {
             path: path.to_owned(),
         })
     }
-}
-
-fn lower_hex(byte: u8) -> bool {
-    byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)
 }
 
 #[cfg(test)]
