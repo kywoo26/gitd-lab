@@ -1,5 +1,9 @@
 //! Histories longer than what a range and `--is-ancestor` read of them.
 
+use std::fs;
+use std::path::Path;
+
+use sha1::{Digest as _, Sha1};
 use testkit::Fixture;
 
 use super::common::{Expect, Expect::Fallback, Expect::Native, Harness};
@@ -41,7 +45,7 @@ fn what_git_does_not_read_does_not_matter() {
         h.case.replace(name.into());
         let who = format!("A <a@example.com> {date} +0000");
         let raw = format!("tree {tree}\nparent {parent}\nauthor {who}\ncommitter {who}\n\nodd\n");
-        std::fs::write(h.cwd.join("raw"), raw).unwrap();
+        fs::write(h.cwd.join("raw"), raw).unwrap();
         let write = ["hash-object", "-t", "commit", "-w", "--literally", "raw"];
         let ids = h.repo.import(&git(&h, &write), &line(40, 60)).unwrap();
         pair(&h, &ids[30], &ids[40], Native);
@@ -113,5 +117,82 @@ fn shapes_with_and_without_a_commit_graph() {
         pair(&h, &crossed[38], &unrelated[30], Native);
         pair(&h, &late[1], &late[5], Fallback);
         h.assert(&["rev-list", "--count", &root], Native);
+    }
+}
+
+/// Takes the generation numbers out of the newest layer of a commit-graph,
+/// which is how git wrote all of them before it had such numbers.
+fn drop_generations(dir: &Path) {
+    let chain = dir.join("commit-graph-chain");
+    let names = fs::read_to_string(&chain).unwrap();
+    let name = names.lines().last().unwrap();
+    let mut graph = fs::read(dir.join(format!("graph-{name}.graph"))).unwrap();
+    let chunks = graph[8..].as_chunks::<12>().0;
+    let data = chunks.iter().position(|chunk| chunk.starts_with(b"CDAT"));
+    let [start, end] = [0, 1].map(|next| {
+        let offset = chunks[data.unwrap() + next][4..].try_into().unwrap();
+        usize::try_from(u64::from_be_bytes(offset)).unwrap()
+    });
+    for commit in graph[start..end].as_chunks_mut::<36>().0 {
+        commit[28..31].fill(0);
+        commit[31] &= 3;
+    }
+    let trailer = graph.len() - 20;
+    let sum = Sha1::digest(&graph[..trailer]);
+    graph[trailer..].copy_from_slice(&sum);
+    let new = String::from_iter(sum.iter().map(|byte| format!("{byte:02x}")));
+    fs::write(dir.join(format!("graph-{new}.graph")), graph).unwrap();
+    // Git leaves the file read-only.
+    fs::rename(&chain, dir.join(name)).unwrap();
+    fs::write(&chain, names.replace(name, &new)).unwrap();
+}
+
+/// Git looks at the newest layer to choose its walk, and takes a commit
+/// without a number for one outside of the graph.
+#[test]
+fn layers_with_and_without_generation_numbers() {
+    for (lower, upper, near, deep) in [
+        (true, true, Native, Native),
+        (false, true, Native, Fallback),
+        (true, false, Fallback, Fallback),
+        (false, false, Native, Native),
+    ] {
+        let h = Harness::new(Fixture::Clean);
+        let dir = h.cwd.join(".git/objects/info/commit-graphs");
+        let [ordered, late] = [0, 9000].map(|root| {
+            let mut commits = line(30, 60);
+            commits[0] = (root, Vec::new());
+            h.repo.import("", &commits).unwrap()
+        });
+        for (top, numbered) in [(28, lower), (30, upper)] {
+            git(&h, &["update-ref", "refs/heads/ordered", &ordered[top]]);
+            git(&h, &["update-ref", "refs/heads/import", &late[top]]);
+            let write = ["commit-graph", "write", "--reachable", "--split=no-merge"];
+            let version = ["-c", "commitGraph.generationVersion=1"];
+            git(&h, &[&version[..], &write].concat());
+            if !numbered {
+                drop_generations(&dir);
+            }
+        }
+        git(&h, &["commit-graph", "verify"]);
+        for (name, ids, down) in [("ordered", &ordered, near), ("late", &late, deep)] {
+            h.case.replace(format!("{name}, {lower} below {upper}"));
+            for (left, right, expect) in [
+                (28, 30, near),
+                (4, 30, near),
+                (29, 30, near),
+                (30, 28, down),
+                (30, 30, Native),
+            ] {
+                let call = ["merge-base", "--is-ancestor", &ids[left], &ids[right]];
+                h.assert(&call, expect);
+                // From below a number git goes no further than the tip's.
+                let wrong = !lower && upper && left < 29;
+                let answer = i32::from(wrong || left > right);
+                assert_eq!(h.git(&call).status.code(), Some(answer), "{call:?}");
+            }
+            let range = format!("{}..{}", ids[28], ids[30]);
+            h.assert(&["rev-list", "--count", &range], Native);
+        }
     }
 }

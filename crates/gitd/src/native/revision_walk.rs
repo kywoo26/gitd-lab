@@ -28,6 +28,8 @@ const LIMIT: usize = 16_384;
 pub(super) struct History<'repo> {
     objects: Objects<'repo>,
     graph: Option<gix::commitgraph::Graph>,
+    /// Whether git walks by the generation numbers of the graph.
+    numbered: bool,
 }
 
 /// Check the object itself, including the loose framing and its identity.
@@ -46,9 +48,13 @@ impl<'repo> History<'repo> {
         let repo = objects.repo();
         absent(&repo.shallow_file().ok()?).then_some(())?;
         no_loose_replace_refs(repo)?;
-        let graph = commit_graph::load(repo).ok()?;
+        let (graph, numbered) = commit_graph::load_numbered(repo).ok()?.unzip();
         super::pack_index::check(repo)?;
-        Some(Self { objects, graph })
+        Some(Self {
+            objects,
+            graph,
+            numbered: numbered.unwrap_or(false),
+        })
     }
 
     pub(super) fn endpoints(&self, [left, right]: &[Rev; 2]) -> Option<[ObjectId; 2]> {
@@ -73,18 +79,23 @@ impl<'repo> History<'repo> {
 
     pub(super) fn is_ancestor(&self, revs: &[Rev; 2]) -> Option<bool> {
         let [ancestor, tip] = self.endpoints(revs)?;
-        let graph = self.graph.as_ref();
-        let graph = graph.filter(|g| g.num_commits() > 0 && g.generation_numbers_available());
-        let (found, _) = self.walk(
+        let generation = |id: &ObjectId| match &self.graph {
+            Some(graph) => commit_graph::generation(self.objects.repo(), graph, id),
+            None => Some(u64::MAX),
+        };
+        let (found, known) = self.walk(
             |_| false,
-            |commits| match graph {
-                Some(graph) => ancestor::by_generation(commits, ancestor, tip, |id| {
-                    commit_graph::generation(self.objects.repo(), graph, id)
-                }),
-                None => ancestor::by_date(commits, ancestor, tip),
+            |commits| {
+                if self.numbered {
+                    ancestor::by_generation(commits, ancestor, tip, generation)
+                } else {
+                    ancestor::by_date(commits, ancestor, tip)
+                }
             },
         )?;
-        Some(found)
+        // An older layer can still have numbers, and git puts them before dates.
+        let by_date = || known.keys().all(|id| generation(id) == Some(u64::MAX));
+        (self.numbered || by_date()).then_some(found)
     }
 
     /// What `walk` finds, and the commits it has read.

@@ -7,7 +7,7 @@ use std::hash::Hash;
 
 use super::commits::Commits;
 
-/// Git's walk with a commit-graph (`can_all_from_reach_with_flag`): depth
+/// Git's walk with generation numbers (`can_all_from_reach_with_flag`): depth
 /// first, first parent first, and not below the lower of the two generations.
 pub(super) fn by_generation<Id: Copy + Eq + Hash>(
     commits: &mut Commits<'_, Id>,
@@ -40,7 +40,7 @@ const BOTH: u8 = ANCESTOR | TIP;
 /// Below a commit that both sides reach.
 const STALE: u8 = 4;
 
-/// Git's walk without a commit-graph (`paint_down_to_common`): newest first,
+/// Git's walk without such numbers (`paint_down_to_common`): newest first,
 /// until only stale commits are left. None of those leads back to `ancestor`,
 /// since `ancestor` leads to them.
 ///
