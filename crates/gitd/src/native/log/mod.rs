@@ -30,7 +30,8 @@ use gix::ObjectId;
 use decorations::Decorations;
 use mailmap::Mailmap;
 
-use super::{mailmap_files, objects::Objects};
+use super::mailmap_files;
+use super::objects::{Objects, loose_ref_named_replace};
 
 pub(super) fn answer(log: &Log, repo: &gix::Repository) -> Option<Vec<u8>> {
     // A range checks the shallow file with the rest of its history.
@@ -38,6 +39,7 @@ pub(super) fn answer(log: &Log, repo: &gix::Repository) -> Option<Vec<u8>> {
         return None;
     }
     let objects = Objects::new(repo)?;
+    (!ref_named_replace(repo)?).then_some(())?;
     let graph = super::commit_graph::load(repo).ok()?;
     let packs = OnceCell::new();
     let check_packs = || *packs.get_or_init(|| super::pack_index::check(repo));
@@ -134,6 +136,15 @@ pub(super) fn answer(log: &Log, repo: &gix::Repository) -> Option<Vec<u8>> {
         }
     }
     Some(out)
+}
+
+/// Whether a ref has the very name `refs/replace`, which git decorates with.
+fn ref_named_replace(repo: &gix::Repository) -> Option<bool> {
+    let (common, own) = (repo.common_dir(), repo.git_dir());
+    let loose = loose_ref_named_replace(common) || own != common && loose_ref_named_replace(own);
+    let packed = repo.refs.cached_packed_buffer().ok()?;
+    let packed = packed.is_some_and(|refs| !matches!(refs.try_find("refs/replace"), Ok(None)));
+    Some(loose || packed)
 }
 
 /// Whether `key` has a value in any configuration file, with `=` or

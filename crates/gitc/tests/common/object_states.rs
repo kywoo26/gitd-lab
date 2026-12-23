@@ -11,6 +11,8 @@ use testkit::Fixture;
 use super::common::{Expect, Harness};
 use super::git;
 
+mod ref_named_replace;
+
 /// What a state leaves to git. Each kind includes the ones before it.
 #[derive(Clone, Copy, PartialEq, PartialOrd)]
 enum Left {
@@ -79,6 +81,16 @@ impl Lab {
         git(&h, &["config", "core.autocrlf", "false"]);
         let dir = h.cwd.join(dir);
         Self { h, at, dir }
+    }
+
+    /// A linked worktree, with its own directory.
+    fn linked() -> Self {
+        let h = Harness::new(Fixture::LinkedWorktree);
+        let lab = Self::new(h, ".", "../repo/.git/worktrees/linked");
+        // Checked out before the setting, perhaps with CRLF.
+        fs::remove_file(lab.h.cwd.join("tracked.txt")).unwrap();
+        lab.git(&["checkout", "--", "tracked.txt"]);
+        lab
     }
 
     fn git(&self, args: &[&str]) -> String {
@@ -289,36 +301,31 @@ fn commit_headers_git_refuses_are_left_to_git() {
 /// what the worktree's own directory holds.
 #[test]
 fn replace_refs_of_a_linked_worktree_alone_are_left_to_git() {
-    let h = Harness::new(Fixture::LinkedWorktree);
-    let lab = Lab::new(h, ".", "../repo/.git/worktrees/linked");
-    // Checked out before the setting, perhaps with CRLF.
-    fs::remove_file(lab.h.cwd.join("tracked.txt")).unwrap();
-    lab.git(&["checkout", "--", "tracked.txt"]);
+    let lab = Lab::linked();
     lab.replace("HEAD", "refs/replace");
     for (form, argv) in form::examples() {
         lab.h.assert(argv, route(&form, Head));
     }
 }
 
-/// Only refs below that name replace an object.
-#[test]
-fn a_ref_named_refs_replace_stays_native() {
-    let lab = Lab::new(Harness::new(Fixture::AheadBehind), ".", ".git");
-    lab.git(&["update-ref", "refs/replace", "HEAD"]);
-    for (_, argv) in form::examples() {
-        lab.h.assert(argv, Expect::Native);
-    }
-    lab.h.assert(&["log", "-1", "--format=%D"], Expect::Native);
-}
-
-/// With the commit of another branch for a tree and no author. git finds a
-/// ref to it and still gives it no name.
+/// With the commit of another branch for a tree and no author, at HEAD or
+/// above it. git finds refs beside it and still gives the module no name.
 #[test]
 fn a_submodule_at_a_malformed_commit_is_left_to_git() {
-    let h = Harness::new(Fixture::SubmoduleClean);
-    let lab = Lab::new(h, "module", ".git/modules/module");
-    lab.git(&["branch", "other"]);
-    let bad = format!("tree {}\n\nodd\n", lab.id("HEAD"));
-    lab.write("refs/heads/main", &(lab.object("commit", &bad) + "\n"));
-    lab.h.assert(&["submodule", "status"], Expect::Fallback);
+    for parent in [false, true] {
+        let mut h = Harness::new(Fixture::SubmoduleClean);
+        h.name = format!("malformed parent {parent}");
+        let lab = Lab::new(h, "module", ".git/modules/module");
+        lab.git(&["branch", "other"]);
+        let bad = lab.object("commit", &format!("tree {}\n\nodd\n", lab.id("HEAD")));
+        if parent {
+            lab.commit(&format!("parent {bad}\n"));
+            // Without a ref to HEAD, git walks up to find one.
+            lab.git(&["checkout", "-q", "--detach"]);
+            lab.git(&["update-ref", "-d", "refs/heads/main"]);
+        } else {
+            lab.write("refs/heads/main", &(bad + "\n"));
+        }
+        lab.h.assert(&["submodule", "status"], Expect::Fallback);
+    }
 }

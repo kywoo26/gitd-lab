@@ -77,6 +77,15 @@ fn only_directories(dir: &Path) -> Option<()> {
     Some(())
 }
 
+/// Whether `dir` has a loose ref of the very name `refs/replace`, or what git
+/// may take for one. It replaces no object, but git and gix do not agree on
+/// which of them is a ref: a symlink, or one in the directory of a linked
+/// worktree. What lists refs or looks them up by name leaves it to git.
+pub(super) fn loose_ref_named_replace(dir: &Path) -> bool {
+    let path = dir.join("refs/replace");
+    !absent(&path) && !path.is_dir()
+}
+
 /// A repository whose work tree is compared. Whether git reads its objects
 /// as they were written is judged once: before the first of them is read,
 /// and not at all if none is.

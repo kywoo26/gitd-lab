@@ -7,7 +7,7 @@ use gix::{ObjectId, Repository};
 use super::{
     commit_graph,
     log::{Commit, walk},
-    objects::Objects,
+    objects::{Objects, loose_ref_named_replace},
     revision::{absent, candidates},
 };
 
@@ -38,6 +38,9 @@ impl<'repo> History<'repo> {
 
     pub(super) fn endpoints(&self, [left, right]: &[String; 2]) -> Option<[ObjectId; 2]> {
         let repo = self.objects.repo();
+        // `resolve` does not see that a symlink makes a name ambiguous, and
+        // git warns of that.
+        (!loose_ref_named_replace(repo.common_dir())).then_some(())?;
         Some([resolve(repo, left)?, resolve(repo, right)?])
     }
 

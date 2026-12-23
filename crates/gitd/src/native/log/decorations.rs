@@ -42,17 +42,14 @@ pub(super) struct Decorations {
 
 /// The refs the default filter keeps (`ref_namespace` entries with a
 /// decoration: `normalize_glob_ref` makes each a prefix that ends at `/`).
-/// HEAD is matched on its own. Refs below `refs/replace` make `log` fall back
-/// earlier, but a ref may have that very name.
+/// HEAD is matched on its own; replace refs make `log` fall back earlier.
 fn decorated(name: &[u8]) -> bool {
-    let replace = name == b"refs/replace";
-    replace
-        || ["refs/heads", "refs/tags", "refs/remotes", "refs/stash"]
-            .iter()
-            .any(|prefix| {
-                name.strip_prefix(prefix.as_bytes())
-                    .is_some_and(|rest| rest.is_empty() || rest.starts_with(b"/"))
-            })
+    ["refs/heads", "refs/tags", "refs/remotes", "refs/stash"]
+        .iter()
+        .any(|prefix| {
+            name.strip_prefix(prefix.as_bytes())
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with(b"/"))
+        })
 }
 
 fn kind(name: &[u8]) -> Kind {

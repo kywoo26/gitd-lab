@@ -201,7 +201,7 @@ mod tests {
 
     use testkit::{Fixture, Repo};
 
-    use super::unstaged;
+    use super::{Compare, Judged, Look, Untracked, compared, plain_index, unstaged};
 
     /// Where only gix knows that it needs an object, replace refs are judged
     /// before it opens one, and not at all where it needs none.
@@ -248,5 +248,36 @@ mod tests {
         assert_eq!(unstaged(), (None, false), "a changed file");
         git(&["replace", "-d", "HEAD:.gitattributes"]);
         assert_eq!(unstaged(), (Some(2), true), "without replace refs");
+    }
+
+    /// To guess at the line endings of a changed file gix reads the blob the
+    /// index has, which is not the one git would read.
+    #[test]
+    fn nothing_compared_with_a_replaced_object_is_given_out() {
+        let fixture = Repo::new(Fixture::Clean).unwrap();
+        let git = |args: &[&str]| assert!(fixture.git(args).unwrap().status.success(), "{args:?}");
+        git(&["config", "core.autocrlf", "false"]);
+        git(&["config", "core.safecrlf", "false"]);
+        fs::write(
+            fixture.path().join(".gitattributes"),
+            "tracked.txt text=auto\n",
+        )
+        .unwrap();
+        git(&["add", ".gitattributes"]);
+        fs::write(fixture.path().join("tracked.txt"), "changed\r\n").unwrap();
+        let given_out = || {
+            let repo = gix::open(fixture.path()).unwrap();
+            let index = plain_index(&repo).unwrap();
+            let look = Look {
+                untracked: false,
+                ignore_dirty: false,
+                refresh: Some(true),
+            };
+            let judged = Judged::when_read(&repo);
+            compared(&judged, &index, Untracked::No, Compare::Content, look).is_some()
+        };
+        assert!(given_out());
+        git(&["replace", "HEAD:tracked.txt", ":.gitattributes"]);
+        assert!(!given_out());
     }
 }
