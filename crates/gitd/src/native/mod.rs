@@ -16,6 +16,7 @@ mod config_files;
 mod environment;
 mod gitdir;
 mod history;
+mod include_condition;
 mod loose_commit;
 mod mailmap_files;
 mod objects;

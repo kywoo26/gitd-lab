@@ -676,6 +676,33 @@ fn gitdir_conditions_through_a_symbolic_link() {
     assert!(worker.wrong.is_empty(), "{:#?}", worker.wrong);
 }
 
+/// git takes `~/` and `./` in a condition from the real path of the home
+/// directory and of the file. gix takes them from the paths it was given, so
+/// each condition is answered only where the link makes no difference.
+#[cfg(unix)]
+#[test]
+fn conditions_from_a_home_and_a_file_behind_symbolic_links() {
+    use std::os::unix::fs::symlink;
+    for (home, condition, agree) in [
+        ("@", "~/repo/", true),
+        ("@", "./repo/", false),
+        ("@", "~/work/", true),
+        ("@/alias", "~/repo/", false),
+        ("@/alias", "./repo/", true),
+        ("@/alias", "~/work/", true),
+    ] {
+        let mut worker = Worker::new(&[("HOME", home)]);
+        symlink(".", worker.root.join("alias")).unwrap();
+        symlink("home/.gitconfig", worker.root.join(".gitconfig")).unwrap();
+        std::fs::write(worker.root.join("cond.cfg"), "[o]\n\tk = included\n").unwrap();
+        let text = format!("[includeIf \"gitdir:{condition}\"]\n\tpath = ~/cond.cfg\n");
+        worker.write(&[(Place::Global, text.as_bytes())]);
+        let what = format!("HOME {home} gitdir:{condition}");
+        assert_eq!(worker.compare(&what, "o.k"), agree, "{what}");
+        assert!(worker.wrong.is_empty(), "{:#?}", worker.wrong);
+    }
+}
+
 #[test]
 fn one_file_in_two_places() {
     let texts: &[(Place, &[u8])] = &[
