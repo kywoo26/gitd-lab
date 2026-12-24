@@ -159,9 +159,10 @@ impl Helper {
 }
 
 pub(crate) fn request(repo: &Path, argv: Vec<String>) -> Option<Request> {
-    let env = gitd_proto::env::compared(env::vars_os())?;
+    let cwd = repo.to_str()?.to_owned();
+    let env = gitd_proto::env::for_request(env::vars_os(), &cwd)?;
     let mut request = Request {
-        cwd: repo.to_str()?.to_owned(),
+        cwd,
         argv,
         env: Some(env),
     };

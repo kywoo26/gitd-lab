@@ -1,7 +1,7 @@
 //! Which caller variables must match, and whether the resulting environment
 //! lets gix find and read the same configuration git does.
 
-use gitd_proto::env::Env;
+use gitd_proto::env::{Env, PWD};
 
 /// The caller still sends all `GIT_*` variables. These five are only read
 /// when Git connects over SSH (`connect.c`) or prompts for input
@@ -14,19 +14,22 @@ fn irrelevant_to_local_reads(name: &str) -> bool {
     )
 }
 
-/// The variables that are not the same for a local read.
+/// The variables that are not the same for a local read. `PWD` is not one to
+/// compare: it says where the caller is, and `include_condition` looks at it.
 pub(super) fn different(caller: &Env, daemon: &Env) -> Vec<String> {
     let only_daemon = daemon.keys().filter(|name| !caller.contains_key(*name));
     let names = caller.keys().chain(only_daemon);
     names
-        .filter(|name| !irrelevant_to_local_reads(name) && caller.get(*name) != daemon.get(*name))
+        .filter(|name| !irrelevant_to_local_reads(name) && *name != PWD)
+        .filter(|name| caller.get(*name) != daemon.get(*name))
         .cloned()
         .collect()
 }
 
 /// The variables in the compared part of the daemon's environment that gix
 /// may not follow as git does. There must be none. Every caller variable
-/// outside the local read exceptions must match this environment.
+/// outside the local read exceptions must match this environment. `HOME` is
+/// one if git has no home directory: gix then asks the system for one.
 pub(super) fn not_reproducible(env: &Env) -> Vec<String> {
     let same_home = same_windows_home(env);
     let followed = |name: &str, value: &str| {
@@ -35,9 +38,11 @@ pub(super) fn not_reproducible(env: &Env) -> Vec<String> {
             && (name != "GIT_CONFIG_NOSYSTEM" || ["0", "1", "true", "false"].contains(&value))
             && (same_home || !["HOMEDRIVE", "HOMEPATH", "USERPROFILE"].contains(&name))
     };
+    let home = env.contains_key("HOME") || cfg!(windows) && env.contains_key("USERPROFILE");
     env.iter()
         .filter(|(name, value)| !followed(name, value))
         .map(|(name, _)| name.clone())
+        .chain((!home).then(|| "HOME".into()))
         .collect()
 }
 

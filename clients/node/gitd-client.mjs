@@ -56,12 +56,13 @@ export function createClient({ env = process.env, git = 'git', gitd = env.GITD_E
         argv.includes('--stdin') || ![cwd, ...argv].every(value => value.isWellFormed())) {
       return fallback();
     }
+    const dir = await directory(cwd);
+    if (dir === undefined) return fallback();
     const vars = compared(env);
+    if (sendsPwd(env.PWD, dir)) vars.PWD = env.PWD;
     if (!Object.entries(vars).every(pair => pair.every(text => text.isWellFormed()))) {
       return fallback();
     }
-    const dir = await directory(cwd);
-    if (dir === undefined) return fallback();
     const request = JSON.stringify({ v: 2, cwd: dir, argv, env: vars }) + '\n';
     if (Buffer.byteLength(request) > MAX_BYTES) return fallback();
     const result = await pool.request(request, generation);
@@ -82,4 +83,11 @@ async function directory(cwd) {
   } catch {
     return undefined;
   }
+}
+
+// PROTOCOL.md section 3: `PWD` goes as it is, unless `dir`, a real path, is
+// that path or below it. Where it leads is for the daemon to see.
+function sendsPwd(pwd, dir) {
+  if (pwd === undefined || process.platform === 'win32') return false;
+  return dir !== pwd && !dir.startsWith(pwd.endsWith('/') ? pwd : `${pwd}/`);
 }
