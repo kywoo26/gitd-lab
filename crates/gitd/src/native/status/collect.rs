@@ -67,7 +67,8 @@ pub(super) struct Changes {
 /// - a tracked path is now a directory with a repository in it, or neither
 ///   a file nor a symbolic link;
 /// - a file that had to be read has a configured filter, `ident` or an
-///   encoding, or attributes from a file git would complain about;
+///   encoding, or attributes from a file git would complain about, or from
+///   one that only the index has and not as a plain file (`rules`);
 /// - a file has another size than the index records, but the content of the
 ///   index once its line endings are converted (`conversions::settled`);
 /// - an ignore file that git would warn about (`rules`);

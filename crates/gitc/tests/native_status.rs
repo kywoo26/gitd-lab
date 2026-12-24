@@ -10,6 +10,8 @@ mod around;
 #[path = "common/status_cases.rs"]
 mod cases;
 mod common;
+#[path = "common/status_index_attributes.rs"]
+mod index_attributes;
 #[path = "common/status_line_endings.rs"]
 mod line_endings;
 #[path = "common/quote_path.rs"]
@@ -412,6 +414,13 @@ fn states_and_conditions_match_git() {
 fn files_that_differ_in_line_endings_match_git() {
     let harness = Harness::new(Fixture::Clean);
     line_endings::check(&harness, ".", "tracked.txt", &[V1, V2_BRANCH, DESKTOP]);
+}
+
+#[test]
+fn attributes_only_the_index_has_match_git() {
+    for dir in ["", "dir/"] {
+        index_attributes::check(&Harness::new(Fixture::Clean), dir);
+    }
 }
 
 /// `status` parses sections the other forms do not read. A key in them

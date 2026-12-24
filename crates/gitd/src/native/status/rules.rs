@@ -122,10 +122,12 @@ pub(super) fn attribute_files_quiet(
         let quiet = match readable(&file, false)? {
             Found::File(len) if len >= MAX_FILE => return None,
             Found::File(_) => lines::quiet(&std::fs::read(&file).ok()?, top, ignore_case),
-            // git reads the file from the index when the work tree has none.
+            // git reads the file from the index when the work tree has none,
+            // whatever its mode there (`read_attr_from_index`). gix does so
+            // only for a plain file (`State::id_mappings_from_index`).
             Found::Nothing => match index.entry_by_path(name.as_bstr()) {
                 None => continue,
-                Some(entry) if entry.mode == Mode::SYMLINK => return None,
+                Some(entry) if entry.mode != Mode::FILE => return None,
                 Some(entry) => {
                     let objects = judged.judge()?;
                     super::super::pack_index::check(repo)?;
