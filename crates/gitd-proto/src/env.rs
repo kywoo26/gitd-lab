@@ -4,7 +4,8 @@
 //! The list is in `docs/PROTOCOL.md`, section 3.
 
 use std::collections::BTreeMap;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
+use std::path::Path;
 
 /// Variable names and values, as sent in a request's `env`.
 pub type Env = BTreeMap<String, String>;
@@ -55,6 +56,36 @@ pub fn compared(vars: impl IntoIterator<Item = (OsString, OsString)>) -> Option<
         }
     }
     Some(env)
+}
+
+/// The caller's name for its directory. A request has it only where git may
+/// take it for the name of the repository (`for_request`), and no daemon
+/// compares it with its own.
+pub const PWD: &str = "PWD";
+
+/// The `env` of a request from `cwd`, the real path of this process's
+/// directory: the compared part of `vars`, and `PWD` if it is another name of
+/// `cwd` or of a directory above it. git matches `includeIf "gitdir:…"` with
+/// that name too, except on Windows. `None` as in `compared`.
+pub fn for_request(vars: impl IntoIterator<Item = (OsString, OsString)>, cwd: &str) -> Option<Env> {
+    let vars: Vec<_> = vars.into_iter().collect();
+    let pwd = vars.iter().find(|(name, _)| name == PWD);
+    let pwd = pwd.map(|(_, value)| value.clone());
+    let mut env = compared(vars)?;
+    if let Some(pwd) = pwd.filter(|pwd| cfg!(unix) && another_name(pwd, cwd)) {
+        env.insert(PWD.into(), pwd.into_string().ok()?);
+    }
+    Some(env)
+}
+
+/// Most callers' `PWD` is `cwd` as it is, which costs no system call.
+fn another_name(pwd: &OsStr, cwd: &str) -> bool {
+    let below = pwd.to_str().and_then(|pwd| cwd.strip_prefix(pwd));
+    if below.is_some_and(|rest| rest.is_empty() || rest.starts_with('/')) {
+        return false;
+    }
+    std::fs::canonicalize(pwd)
+        .is_ok_and(|real| real.as_os_str() != pwd && Path::new(cwd).starts_with(real))
 }
 
 #[cfg(test)]

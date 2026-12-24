@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { chmod, lstat, mkdir, mkdtemp, rename, rm, symlink } from 'node:fs/promises';
+import { chmod, lstat, mkdir, mkdtemp, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { resolve } from 'node:path';
 import { Readable } from 'node:stream';
@@ -71,6 +71,27 @@ test('real daemon on a protected Unix socket, and unavailable daemon', {
   assert.deepEqual(expected.stdout, (await runGit(['rev-parse', 'HEAD'], { cwd: other, env })).stdout);
   const linked = await client.run(['rev-parse', 'HEAD'], { cwd: viaLink });
   assert.deepEqual(linked, { stdout: expected.stdout, stderr: expected.stderr, code: 0, route: 'native', daemon: true });
+  // git also matches `gitdir:` with the name `PWD` gives the work tree.
+  const alias = resolve(endpoint, 'alias'), extra = resolve(endpoint, 'extra');
+  await symlink(cwd, alias);
+  await mkdir(resolve(cwd, 'sub'));
+  await writeFile(extra, '[gitd]\n\tentered = yes\n');
+  const entry = ['config', '--get', 'gitd.entered'], key = `includeIf.gitdir:${alias}/.path`;
+  for (const [condition, dir, PWD, route] of [
+    [false, cwd, alias, 'native'],
+    [true, cwd, alias, 'fallback'],
+    [true, resolve(cwd, 'sub'), alias, 'fallback'],
+    [true, cwd, cwd, 'native'],
+    [true, cwd, endpoint, 'native'],
+    [true, cwd, other, 'native'],
+    [true, cwd, resolve(endpoint, 'missing'), 'native'],
+  ]) {
+    if (condition) assert.equal((await runGit(['config', key, extra], { cwd, env })).code, 0);
+    const entered = createClient({ env: { ...env, PWD }, gitd });
+    const expected = await runGit(entry, { cwd: dir, env: { ...env, PWD } });
+    assert.deepEqual(await entered.run(entry, { cwd: dir }), { ...expected, route, daemon: true });
+    entered.close();
+  }
   // A git of the caller's choosing runs as it is, never the daemon.
   const chosen = createClient({ env, gitd, git: 'false' });
   t.after(() => chosen.close());

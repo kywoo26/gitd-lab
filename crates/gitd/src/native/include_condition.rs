@@ -1,160 +1,136 @@
-//! Whether the condition of an `includeIf` section holds for git, from the
-//! values git compares (`include_condition_is_true` in `config.c`).
+//! Whether git includes the file of an `includeIf` section, for the
+//! conditions this can tell for certain (`include_condition_is_true` in
+//! `config.c`).
 //!
 //! gix compares others in places: the directory a linked worktree shares
 //! instead of its own, the branch `HEAD` names instead of the one it leads
-//! to, `HOME` and the configuration file as spelled instead of their real
-//! paths. So its own matcher cannot say what git does.
+//! to, `HOME` as spelled instead of its real path. So its own matcher cannot
+//! say what git does.
 
 use std::cell::OnceCell;
 use std::path::{Path, PathBuf};
 
 use gix::Repository;
 use gix::bstr::{BStr, BString, ByteSlice as _, ByteVec as _};
-use gix::config::path::interpolate::home_for_user;
 use gix::glob::{wildmatch, wildmatch::Mode};
 
-use super::revision::{self, Found};
+use super::revision::direct_branch;
 
-/// What git compares the conditions of one repository with, each read when
+/// What git compares the conditions of one repository with, each found when
 /// a condition first asks for it. `None` inside is a value git may see
 /// differently.
-pub(super) struct Conditions<'repo> {
-    repo: &'repo Repository,
+pub(super) struct Conditions<'a> {
+    repo: &'a Repository,
+    /// The text of `HEAD`.
+    head: &'a str,
+    /// The caller's directory, and its `PWD` if that is another name of it.
+    cwd: &'a Path,
+    pwd: Option<&'a str>,
     git_dir: OnceCell<Option<BString>>,
     home: OnceCell<Option<BString>>,
-    head: OnceCell<Option<BString>>,
+    branch: OnceCell<Option<&'a str>>,
 }
 
-impl<'repo> Conditions<'repo> {
-    pub(super) const fn new(repo: &'repo Repository) -> Self {
+impl<'a> Conditions<'a> {
+    pub(super) const fn new(
+        repo: &'a Repository,
+        head: &'a str,
+        cwd: &'a Path,
+        pwd: Option<&'a str>,
+    ) -> Self {
         Self {
             repo,
+            head,
+            cwd,
+            pwd,
             git_dir: OnceCell::new(),
             home: OnceCell::new(),
-            head: OnceCell::new(),
+            branch: OnceCell::new(),
         }
     }
 
-    /// Whether git includes on `condition`, written in `file`. `None` where
-    /// this cannot tell, and for the kinds of condition `config` refuses.
-    pub(super) fn hold(&self, condition: &BStr, file: Option<&Path>) -> Option<bool> {
+    /// Whether git includes on `condition`, or `None` for one it may decide
+    /// in another way than this.
+    pub(super) fn hold(&self, condition: &BStr) -> Option<bool> {
         let (kind, pattern) = condition.split_once_str(":")?;
         match kind {
-            b"gitdir" => self.git_dir_matches(pattern, file, Mode::empty()),
-            b"gitdir/i" => self.git_dir_matches(pattern, file, Mode::IGNORE_CASE),
-            b"onbranch" => self.branch_matches(pattern),
+            b"gitdir" => matches(self.on_path(pattern)?, self.git_dir()?, Mode::empty()),
+            b"gitdir/i" => matches(self.on_path(pattern)?, self.git_dir()?, Mode::IGNORE_CASE),
+            // git asks for a branch, born or not.
+            b"onbranch" if !self.head.starts_with("ref: ") => Some(false),
+            b"onbranch" => matches(pattern.into(), self.branch()?.into(), Mode::empty()),
             _ => None,
         }
     }
 
-    /// `include_by_path` for a git dir gix found by its real path. git also
-    /// tries the path below the caller's `PWD`, which no request carries.
-    fn git_dir_matches(&self, pattern: &[u8], file: Option<&Path>, case: Mode) -> Option<bool> {
+    /// The git dir, if gix found it by its real path and git has no other
+    /// name to try. To git it is `.git` in the top of the work tree and `.`
+    /// in itself, and it also tries the absolute path it makes of that from
+    /// `PWD` (`strbuf_add_absolute_path`), here `…/.git/.`.
+    fn git_dir(&self) -> Option<&BStr> {
         let own = || {
             let real = real_path(self.repo.git_dir())?;
-            (real == self.repo.git_dir()).then(|| slashes(&real))?
+            let named = |pwd| Some(self.repo.workdir()?.join(pwd).join(".git"));
+            let below_pwd = self.pwd.and_then(named).and_then(|path| real_path(&path));
+            let one_name = real == self.repo.git_dir() && self.cwd != real;
+            (one_name && below_pwd.as_ref() != Some(&real)).then(|| slashes(&real))?
         };
-        let git_dir = self.git_dir.get_or_init(own).as_ref()?;
-        let mut pattern = self.expand_home(pattern)?;
-        // The directory of the file is compared as it is, not as a pattern.
-        let mut literal = 0;
-        if pattern.first() == Some(&b'.') && pattern.get(1).copied().is_some_and(separates) {
-            let file = slashes(&real_path(file?)?)?;
-            let dir = file.rfind_byte(b'/')?;
-            pattern.replace_range(..1, &file[..dir]);
-            literal = dir + 1;
-        } else if !is_absolute(&pattern) {
-            pattern.insert_str(0, "**/");
+        Some(self.git_dir.get_or_init(own).as_ref()?.as_ref())
+    }
+
+    /// The branch `HEAD` names, if that is not a symbolic ref itself.
+    fn branch(&self) -> Option<&'a str> {
+        let direct = || direct_branch(self.repo, self.head);
+        *self.branch.get_or_init(direct)
+    }
+
+    /// `prepare_include_condition_pattern` without the paths relative to
+    /// the file, to another user's home or to git's installation.
+    fn on_path(&self, pattern: &[u8]) -> Option<BString> {
+        if let Some(rest) = pattern.strip_prefix(b"~/") {
+            let mut path = self.home()?.to_owned();
+            path.push_byte(b'/');
+            path.push_str(rest);
+            return Some(path);
         }
-        let pattern = with_trailing_stars(pattern);
-        let (dir, pattern) = pattern.split_at(literal);
-        let Some((start, rest)) = git_dir.split_at_checked(literal) else {
-            return Some(false);
-        };
-        let below = start == dir || !case.is_empty() && start.eq_ignore_ascii_case(dir);
-        let mode = Mode::NO_MATCH_SLASH_LITERAL | case;
-        Some(below && wildmatch(pattern.into(), rest.into(), mode))
-    }
-
-    /// `include_by_branch`: an unborn branch counts, a detached `HEAD` not.
-    fn branch_matches(&self, pattern: &[u8]) -> Option<bool> {
-        let head = self.head.get_or_init(|| head_leads_to(self.repo));
-        let Some(branch) = head.as_ref()?.strip_prefix(b"refs/heads/") else {
-            return Some(false);
-        };
-        let pattern = with_trailing_stars(pattern.into());
-        let mode = Mode::NO_MATCH_SLASH_LITERAL;
-        Some(wildmatch(pattern.as_ref(), branch.into(), mode))
-    }
-
-    /// `interpolate_path` with the real home directory. git keeps the text
-    /// if there is no home, and puts its own installation, which is not
-    /// known here, for `%(prefix)`.
-    fn expand_home(&self, pattern: &[u8]) -> Option<BString> {
-        if pattern.starts_with(b"%(prefix)/") {
+        let starts = |start: &&[u8]| pattern.starts_with(start);
+        if [&b"~"[..], b"./", b"%(prefix)/"].iter().any(starts) {
             return None;
         }
-        let Some(rest) = pattern.strip_prefix(b"~") else {
-            return Some(pattern.into());
-        };
-        let (user, rest) = rest.split_at(rest.find_byte(b'/').unwrap_or(rest.len()));
-        let mut expanded = if !user.is_empty() {
-            match user.to_str().ok().and_then(home_for_user) {
-                Some(home) => gix::path::into_bstr(home).ok()?.into_owned(),
-                None => return Some(pattern.into()),
+        let drive = matches!(pattern, [letter, b':', ..] if letter.is_ascii_alphabetic());
+        let absolute = pattern.starts_with(b"/") || cfg!(windows) && drive;
+        let anywhere = if absolute { &b""[..] } else { b"**/" };
+        Some([anywhere, pattern].concat().into())
+    }
+
+    /// The real path of the home directory, which `environment` has made
+    /// sure is the same for git and gix.
+    fn home(&self) -> Option<&BStr> {
+        let real = || {
+            let home = gix::path::env::home_dir()?;
+            // What a real path starts with is one, so there is no need to ask.
+            let spelled = slashes(&home)?;
+            let below = self.git_dir()?.strip_prefix(spelled.as_slice());
+            if below.is_some_and(|rest| rest.starts_with(b"/")) {
+                return Some(spelled);
             }
-        } else if let Some(home) = home() {
-            let real = || slashes(&real_path(&home)?);
-            self.home.get_or_init(real).clone()?
-        } else {
-            return Some(pattern.into());
+            slashes(&real_path(&home)?)
         };
-        expanded.push_str(rest);
-        Some(expanded)
+        Some(self.home.get_or_init(real).as_ref()?.as_ref())
     }
 }
 
-/// Git for Windows sets `HOME` itself if it is missing, to the directory
-/// `environment` has compared with the one gix takes.
-fn home() -> Option<PathBuf> {
-    if cfg!(windows) {
-        gix::path::env::home_dir()
-    } else {
-        std::env::var_os("HOME").map(PathBuf::from)
+/// git's `wildmatch`. gix takes brackets and backslashes in another way when
+/// it ignores case.
+fn matches(mut pattern: BString, text: &BStr, case: Mode) -> Option<bool> {
+    if pattern.find_byteset(br"[\").is_some() {
+        return None;
     }
-}
-
-/// `refs_resolve_ref_unsafe`: the last name on the way from `HEAD`, whether
-/// or not it is a ref. Past git's `SYMREF_MAXDEPTH` it is no name.
-fn head_leads_to(repo: &Repository) -> Option<BString> {
-    let mut name = BString::from("HEAD");
-    for _ in 0..5 {
-        match revision::read(repo, name.as_ref())? {
-            Found::Symbolic(next) => name = next,
-            Found::Object(_) | Found::Nothing => return Some(name),
-        }
-    }
-    Some(BString::default())
-}
-
-/// `add_trailing_starstar_for_dir`
-fn with_trailing_stars(mut pattern: BString) -> BString {
-    if pattern.last().copied().is_some_and(separates) {
+    if pattern.ends_with(b"/") {
         pattern.push_str("**");
     }
-    pattern
-}
-
-/// `is_dir_sep`
-fn separates(byte: u8) -> bool {
-    byte == b'/' || cfg!(windows) && byte == b'\\'
-}
-
-/// `is_absolute_path`
-fn is_absolute(path: &[u8]) -> bool {
-    let drive = matches!(path, [letter, b':', ..] if letter.is_ascii_alphabetic());
-    path.first().copied().is_some_and(separates) || cfg!(windows) && drive
+    let mode = Mode::NO_MATCH_SLASH_LITERAL | case;
+    Some(wildmatch(pattern.as_ref(), text, mode))
 }
 
 /// `path` with its links and short names resolved, without the `\\?\` that
@@ -177,48 +153,53 @@ fn slashes(path: &Path) -> Option<BString> {
 mod tests {
     use super::*;
 
-    /// A repository in a directory whose name is a pattern that does not
-    /// match itself, with a file next to the git dir.
     #[test]
-    fn conditions_on_the_git_dir() {
+    fn only_certain_conditions_are_told() {
         let temp = tempfile::tempdir().unwrap();
-        let root = real_path(temp.path()).unwrap().join("a[1]");
+        let root = real_path(temp.path()).unwrap().join("dir");
         let repo = gix::init(&root).unwrap();
-        let file = root.join("file");
-        std::fs::write(&file, "").unwrap();
-        let conditions = Conditions::new(&repo);
+        let unborn = Conditions::new(&repo, "ref: refs/heads/a/b", &root, None);
+        let absolute = format!("gitdir:{}/", slashes(&root).unwrap());
         for (condition, holds) in [
-            ("gitdir:./.git", Some(true)),
-            ("gitdir:./", Some(true)),
-            ("gitdir:./.GIT", Some(false)),
-            ("gitdir/i:./.GIT", Some(true)),
-            ("gitdir:./.git/", Some(false)),
-            ("gitdir:./.git/longer/than/the/git/dir", Some(false)),
+            (&*absolute, Some(true)),
             ("gitdir:.git", Some(true)),
-            ("gitdir:a?1]/", Some(true)),
+            ("gitdir:", Some(true)),
+            ("gitdir:d*/.git", Some(true)),
+            ("gitdir:DIR/", Some(false)),
+            ("gitdir/i:DIR/", Some(true)),
             ("gitdir:/.git", Some(false)),
-            ("gitdir:~no such user/.git", Some(false)),
-            // What git puts for these, or decides by them, is not known here.
+            ("gitdir:/*/.git", Some(false)),
+            ("onbranch:a/", Some(true)),
+            ("onbranch:*", Some(false)),
+            ("onbranch:a/b", Some(true)),
+            // gix may take the pattern in another way.
+            ("gitdir:[d]ir/", None),
+            (r"gitdir:d\ir/", None),
+            ("onbranch:a/[b]", None),
+            // Paths that depend on more than the repository and `HOME`.
+            ("gitdir:./.git", None),
+            ("gitdir:~", None),
+            ("gitdir:~root/", None),
             ("gitdir:%(prefix)/", None),
             ("hasconfig:remote.*.url:x", None),
             ("onbranch", None),
         ] {
-            let held = conditions.hold(condition.into(), Some(&file));
-            assert_eq!(held, holds, "{condition}");
+            assert_eq!(unborn.hold(condition.into()), holds, "{condition}");
         }
-        assert_eq!(conditions.hold("gitdir:./".into(), None), None);
-    }
-
-    #[test]
-    fn separators_and_absolute_paths() {
-        for (path, absolute) in [("/x", true), ("x/", false), ("", false), ("~/x", false)] {
-            assert_eq!(is_absolute(path.as_bytes()), absolute, "{path}");
+        let detached = Conditions::new(&repo, "0123456789", &root, None);
+        assert_eq!(detached.hold("onbranch:**".into()), Some(false));
+        for (cwd, pwd) in [(&*root, root.to_str()), (repo.git_dir(), None)] {
+            let named = Conditions::new(&repo, "ref: refs/heads/a/b", cwd, pwd);
+            assert_eq!(named.hold("gitdir:.git".into()), None);
+            assert_eq!(named.hold("onbranch:a/b".into()), Some(true));
         }
-        for path in ["C:/x", "c:x", r"\x"] {
-            assert_eq!(is_absolute(path.as_bytes()), cfg!(windows), "{path}");
+        #[cfg(unix)]
+        {
+            let link = temp.path().join("link");
+            std::os::unix::fs::symlink(&root, &link).unwrap();
+            let repo = gix::open(link).unwrap();
+            let linked = Conditions::new(&repo, "ref: refs/heads/a/b", &root, None);
+            assert_eq!(linked.hold("gitdir:.git".into()), None);
         }
-        assert_eq!(with_trailing_stars("a/".into()), "a/**");
-        assert_eq!(with_trailing_stars("a".into()), "a");
-        assert_eq!(with_trailing_stars("".into()), "");
     }
 }

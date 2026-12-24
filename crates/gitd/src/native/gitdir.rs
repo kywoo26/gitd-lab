@@ -2,7 +2,7 @@
 //! Follow setup.c's `read_gitfile_gently`, `validate_headref` and `is_git_directory`
 //! for the regular-file layouts we support.
 
-use std::fs::{self, File};
+use std::fs::{self, File, Metadata};
 use std::io::{ErrorKind, Read as _};
 use std::path::Path;
 
@@ -10,11 +10,8 @@ use gix::config::Source;
 
 const GITFILE_LIMIT: u64 = 1 << 20;
 
-pub(super) fn supported(repo: &gix::Repository) -> bool {
-    validate(repo).is_some()
-}
-
-fn validate(repo: &gix::Repository) -> Option<()> {
+/// The text of the `HEAD` of a layout git and gix see alike.
+pub(super) fn supported_head(repo: &gix::Repository) -> Option<String> {
     let worktree = repo.workdir()?;
     let dot_git = worktree.join(".git");
     let git_dir = if dot_git.symlink_metadata().ok()?.is_dir() {
@@ -59,7 +56,7 @@ fn validate(repo: &gix::Repository) -> Option<()> {
         #[cfg(windows)]
         fs::read_dir(path).ok()?;
     }
-    Some(())
+    Some(head.to_owned())
 }
 
 fn check_worktree(repo: &gix::Repository, linked: bool) -> Option<()> {
@@ -121,7 +118,11 @@ fn check_parent_components(path: &Path) -> Option<()> {
 }
 
 pub(super) fn read_regular(path: &Path, max: u64) -> Option<String> {
-    let metadata = path.symlink_metadata().ok()?;
+    read_known(path, &path.symlink_metadata().ok()?, max)
+}
+
+/// `read_regular` where the caller has the `symlink_metadata` of `path`.
+pub(super) fn read_known(path: &Path, metadata: &Metadata, max: u64) -> Option<String> {
     if !metadata.is_file() || metadata.len() > max {
         return None;
     }

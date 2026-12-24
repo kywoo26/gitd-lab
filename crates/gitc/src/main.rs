@@ -84,14 +84,14 @@ fn daemon_request(raw: &[OsString]) -> Option<(Request, Plan)> {
     if plan == Plan::Git {
         return None;
     }
+    let cwd = std::env::current_dir().ok()?.into_os_string();
+    let cwd = cwd.into_string().ok()?;
     // The daemon checks the caller's environment against its own.
     // Output to a terminal may go through git's pager,
     // which only git starts.
-    let env = gitd_proto::env::compared(std::env::vars_os());
+    let env = gitd_proto::env::for_request(std::env::vars_os(), &cwd);
     if plan == Plan::Daemon && (env.is_none() || io::stdout().is_terminal()) {
         return None;
     }
-    let cwd = std::env::current_dir().ok()?.into_os_string();
-    let cwd = cwd.into_string().ok()?;
     Some((Request { cwd, argv, env }, plan))
 }

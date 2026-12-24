@@ -3,10 +3,7 @@
 //! 1. arguments: `form::ConfigGet`, the key as git reads it.
 //! 2. repository: the configuration `super::open` accepted. Values come
 //!    from the files git reads and the caller's `-c` setting, in git's
-//!    order, which gix keeps except when one `include` or `includeIf`
-//!    section names more than one file:
-//!    gix reads those in reverse. Then every key stays with git. The value
-//!    that wins must be written plainly (`plain`).
+//!    order. The value that wins must be written plainly (`plain`).
 //! 3. output: the value and a newline, or nothing and exit code 1 if the
 //!    key has no value.
 
@@ -15,7 +12,7 @@ use gix::bstr::{BStr, BString};
 use gix::config::parse::{EventRef, Events};
 use gix::config::{Source, file::SectionRef};
 
-use super::{Reply, config_files::includes_more_than_one};
+use super::Reply;
 
 pub(super) fn answer(key: &ConfigGet, repo: &gix::Repository) -> Option<Reply> {
     let config = repo.config_snapshot();
@@ -24,9 +21,6 @@ pub(super) fn answer(key: &ConfigGet, repo: &gix::Repository) -> Option<Reply> {
         .sections()
         .filter(|section| read_by_git(section.meta().source))
         .collect();
-    if sections.iter().any(includes_more_than_one) {
-        return None;
-    }
     let mut last = Found::Absent;
     for section in &sections {
         let header = section.header();

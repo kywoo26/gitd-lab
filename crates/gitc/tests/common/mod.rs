@@ -140,10 +140,11 @@ impl Harness {
     /// The request this harness's caller sends.
     pub(crate) fn request(&self, args: &[&str]) -> Request {
         let all = std::iter::once("--no-pager").chain(args.iter().copied());
+        let cwd = self.cwd.to_str().unwrap().to_owned();
         Request {
-            cwd: self.cwd.to_str().unwrap().to_owned(),
             argv: all.map(str::to_owned).collect(),
-            env: env::compared(environment(&self.command("git"))),
+            env: env::for_request(environment(&self.command("git")), &cwd),
+            cwd,
         }
     }
 

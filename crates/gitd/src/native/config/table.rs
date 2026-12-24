@@ -378,8 +378,7 @@ pub(super) const RULES: &[Rule] = &[
         Check::Strict(&[("manyfiles", Bool), ("experimental", Bool)]),
     ),
     rule("include", Names::None, Check::Strict(&[("path", Path)])),
-    // `include_condition` decides these three as git does. gix and git
-    // disagree on `hasconfig:`, and gix does not know later kinds.
+    // gix and git disagree on `hasconfig:`; `include_condition` has the others.
     rule(
         "includeif",
         Names::Prefixed(&["gitdir:", "gitdir/i:", "onbranch:"]),

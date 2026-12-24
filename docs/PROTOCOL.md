@@ -95,9 +95,11 @@ UTF-8 JSON 객체 한 줄이고 LF(`\n`)로 끝난다. LF를 포함한 줄 전�
 - Windows에서는 이름을 대문자로 바꿔 싣는다(Windows의 환경 변수 이름은 대소문자를 가리지 않는다). 다른 플랫폼에서는 그대로 싣는다.
 - 목록에 드는 변수의 이름이나 값이 UTF-8이 아니면 `env`를 만들 수 없다. 그 호출은 보내지 않는다.
 
+`PWD`는 비교하는 변수가 아니다. git은 `includeIf "gitdir:…"`를 저장소의 실제 경로와 비교하고, 맞지 않으면 `$PWD`로 적힌 경로와도 비교한다. 그래서 클라이언트는 `PWD`가 `cwd`나 그 위 폴더의 **다른 이름**일 때만, 곧 `PWD`의 실제 경로가 `cwd`이거나 그 위 폴더이면서 적힌 문자열과 다를 때만 `env`에 `PWD`를 그대로 싣는다. 문자열이 이미 `cwd`이거나 그 위 폴더이면 실제 경로를 구할 필요 없이 싣지 않는다. 값이 UTF-8이 아니면 그 호출은 보내지 않는다. Windows의 git은 `PWD`를 쓰지 않으므로 싣지 않는다. 데몬은 `PWD`를 자기 환경과 비교하지 않고, `gitdir:` 조건이 있고 `PWD`가 작업 트리를 가리킬 때만 그 때문에 fallback한다. `PWD`를 모르는 이전 데몬은 자기 환경에 없는 변수로 보고 언제나 fallback하므로, 요청의 형식과 버전은 그대로다(#269).
+
 로컬 읽기에서는 `GIT_ASKPASS`, `GIT_TERMINAL_PROMPT`, `GIT_SSH`, `GIT_SSH_COMMAND`, `GIT_SSH_VARIANT`가 한쪽에만 있거나 값이 달라도 직접 처리할 수 있다. Git 2.44와 2.56에서 이 변수들은 프롬프트 입력이 필요하거나 SSH 연결을 만들 때 읽는다. 누락 객체를 가져올 수 있는 partial clone에서의 객체 읽기는 fallback한다. 이 예외는 데몬이 판정하며 클라이언트는 변수와 값을 그대로 싣는다.
 
-값이 같아도 데몬이 직접 처리하지 않는 경우가 있다. 직접 처리하는 엔진이 git과 같게 따르지 못하는 `GIT_*` 변수(예: `GIT_CONFIG_PARAMETERS`, `GIT_TRACE`, 저장소 위치 변수)가 있거나, 설정 파일 위치를 정하는 변수(`GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM`, `HOME`, `XDG_CONFIG_HOME`, `USERPROFILE`)가 상대 경로나 빈 값이거나, `GIT_CONFIG_NOSYSTEM`이 `0`, `1`, `true`, `false`가 아니거나, Windows에서 `HOME` 없이 `HOMEDRIVE`+`HOMEPATH`와 `USERPROFILE`이 정확히 같은 문자열이 아니면 데몬은 fallback으로 답한다. 상대 경로는 같은 문자열이어도 호출자와 데몬의 작업 디렉터리에 따라 다른 파일이기 때문이다. 이 판정은 데몬 구현에 있고(`gitd`의 `native::environment`) 클라이언트는 몰라도 된다.
+값이 같아도 데몬이 직접 처리하지 않는 경우가 있다. 직접 처리하는 엔진이 git과 같게 따르지 못하는 `GIT_*` 변수(예: `GIT_CONFIG_PARAMETERS`, `GIT_TRACE`, 저장소 위치 변수)가 있거나, 설정 파일 위치를 정하는 변수(`GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM`, `HOME`, `XDG_CONFIG_HOME`, `USERPROFILE`)가 상대 경로나 빈 값이거나, `GIT_CONFIG_NOSYSTEM`이 `0`, `1`, `true`, `false`가 아니거나, `HOME`이 없거나(Windows에서는 `USERPROFILE`도 없을 때), Windows에서 `HOME` 없이 `HOMEDRIVE`+`HOMEPATH`와 `USERPROFILE`이 정확히 같은 문자열이 아니면 데몬은 fallback으로 답한다. `HOME`이 없으면 git은 전역 설정을 읽지 않지만 gix는 운영체제에 홈을 물어 읽는다. 상대 경로는 같은 문자열이어도 호출자와 데몬의 작업 디렉터리에 따라 다른 파일이기 때문이다. 이 판정은 데몬 구현에 있고(`gitd`의 `native::environment`) 클라이언트는 몰라도 된다.
 
 - **LF가 와야 요청이다.** 데몬은 LF를 받기 전에는 아무것도 실행하지 않는다. LF 없이 연결이 끝나면 클라이언트가 중간에 끊긴 것으로 보고 응답 없이 연결을 닫는다.
 - **상한을 넘는 줄.** 1 MiB 안에 LF가 없으면 데몬은 `bad-request` 오류 프레임으로 답하고 연결을 닫는다. 클라이언트는 그런 요청을 만들었으면 보내지 않고 진짜 git을 실행한다(1절).
@@ -206,5 +208,6 @@ UTF-8 JSON 객체 한 줄이고 LF(`\n`)로 끝난다. LF를 포함한 줄 전�
 - **Windows 신원 확인의 범위.** [interprocess](https://docs.rs/interprocess/latest/x86_64-pc-windows-msvc/interprocess/os/windows/named_pipe/struct.PipeStream.html)가 연결 핸들의 서버 PID 조회를, [winsafe](https://docs.rs/winsafe/latest/winsafe/struct.HPROCESS.html)가 프로세스와 토큰 조회를 안전한 Rust API로 제공한다. 파이프 소유자 SID를 연결 핸들에서 읽는 [`GetSecurityInfo`](https://learn.microsoft.com/en-us/windows/win32/api/aclapi/nf-aclapi-getsecurityinfo)는 이 버전의 래퍼가 제공하지 않는다. 서버 PID는 [파이프에 기록된 프로세스 번호](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-getnamedpipeserverprocessid)다. [클라이언트 PID에 관한 기존 위조 보고](https://projectzero.google/2019/09/windows-exploitation-tricks-spoofing.html)가 서버 PID에도 적용되는지는 확인되지 않았다. PID 조회 전에 이미 번호가 재사용된 경우와 서버 핸들이 다른 프로세스로 넘어간 경우는 토큰 조회만으로 구별하지 못한다. 무결성 비교는 낮은 수준의 서버만 거부한다. 같은 로그온의 실행 파일, 서명, 토큰 승격 여부는 확인하지 않는다. 낮은 무결성 프로세스가 같은 이름으로 바인드하는 시나리오는 자동 시험에 없다. 다른 로그온의 서버에 대한 클라이언트의 거부는 자동 시험에 없다.
 - **Windows 접근 목록의 범위.** 로그온 세션 SID에 주는 권한에는 파이프 인스턴스를 만드는 권한이 들어 있다. 데몬 자신이 두 번째 연결부터 이 권한이 필요하고, 같은 세션의 프로세스와 SID로 구별되지 않기 때문이다. 같은 로그온 세션의 프로세스끼리는 서로 막지 못한다. 로그온 SID가 없는 토큰(서비스 계정 일부)에서는 데몬이 뜨지 않는다. 다른 로그온에서의 접속이 실제로 거부되는지는 자동 시험에 없다.
 - **환경 일치는 정해 둔 목록만 본다.** 버전은 데몬을 띄운 쪽에서 물려받은 환경으로 한 번 확인한다. 나중에 붙는 호출자의 `PATH`가 다른 git을 가리켜도 데몬은 이를 구별하지 못한다.
+- **`PWD`를 싣지 않는 클라이언트**가 링크를 거친 폴더에서 부르면 데몬은 이를 알 수 없고, 그 경로를 적은 `gitdir:` 조건을 빠뜨린 답을 낼 수 있다.
 - **`GITD_RUN_GIT=1`로 띄운 데몬이 대신 실행하는 git은 데몬의 환경으로 돈다**(`route`가 `"git"`인 응답). 시험에서만 쓴다.
 - **일부 출력을 전달한 뒤 응답을 잃으면 복구할 수 없다.** 프로세스형 클라이언트는 이미 출력이 전달됐으므로 실패로 끝난다(5절).

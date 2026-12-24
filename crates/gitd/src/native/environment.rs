@@ -1,7 +1,7 @@
 //! Which caller variables must match, and whether the resulting environment
 //! lets gix find and read the same configuration git does.
 
-use gitd_proto::env::Env;
+use gitd_proto::env::{Env, PWD};
 
 /// The caller still sends all `GIT_*` variables. These five are only read
 /// when Git connects over SSH (`connect.c`) or prompts for input
@@ -14,19 +14,23 @@ fn irrelevant_to_local_reads(name: &str) -> bool {
     )
 }
 
-/// The variables that are not the same for a local read.
+/// The variables that are not the same for a local read. `PWD` is not one to
+/// compare: it says where the caller is, and `include_condition` looks at it.
 pub(super) fn different(caller: &Env, daemon: &Env) -> Vec<String> {
     let only_daemon = daemon.keys().filter(|name| !caller.contains_key(*name));
     let names = caller.keys().chain(only_daemon);
     names
-        .filter(|name| !irrelevant_to_local_reads(name) && caller.get(*name) != daemon.get(*name))
+        .filter(|name| !irrelevant_to_local_reads(name) && *name != PWD)
+        .filter(|name| caller.get(*name) != daemon.get(*name))
         .cloned()
         .collect()
 }
 
 /// The variables in the compared part of the daemon's environment that gix
-/// may not follow as git does. There must be none. Every caller variable
-/// outside the local read exceptions must match this environment.
+/// may not follow as git does, with `HOME` if git has no home directory:
+/// gix then asks the system for one and reads its files. There must be none.
+/// Every caller variable outside the local read exceptions must match this
+/// environment.
 pub(super) fn not_reproducible(env: &Env) -> Vec<String> {
     let same_home = same_windows_home(env);
     let followed = |name: &str, value: &str| {
@@ -35,9 +39,11 @@ pub(super) fn not_reproducible(env: &Env) -> Vec<String> {
             && (name != "GIT_CONFIG_NOSYSTEM" || ["0", "1", "true", "false"].contains(&value))
             && (same_home || !["HOMEDRIVE", "HOMEPATH", "USERPROFILE"].contains(&name))
     };
+    let home = env.contains_key("HOME") || cfg!(windows) && env.contains_key("USERPROFILE");
     env.iter()
         .filter(|(name, value)| !followed(name, value))
         .map(|(name, _)| name.clone())
+        .chain((!home).then(|| "HOME".into()))
         .collect()
 }
 
@@ -164,6 +170,52 @@ mod tests {
             [("GIT_TRACE", "1"), ("HOME", ROOT)],
         ] {
             assert!(!reproducible(&env(&vars)), "{vars:?}");
+        }
+    }
+
+    #[test]
+    fn git_must_have_a_home() {
+        assert_eq!(
+            not_reproducible(&env(&[("XDG_CONFIG_HOME", ROOT)])),
+            ["HOME"]
+        );
+        let profile = env(&[("USERPROFILE", ROOT)]);
+        assert_eq!(reproducible(&profile), cfg!(windows));
+    }
+
+    #[test]
+    fn the_name_of_the_directory_is_not_compared() {
+        let caller = env(&[("HOME", ROOT), ("PWD", ROOT)]);
+        assert_eq!(different(&caller, &env(&[("TZ", "UTC")])), ["HOME", "TZ"]);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn pwd_is_sent_where_git_may_match_it() {
+        use std::ffi::OsStr;
+        use std::os::unix::{ffi::OsStrExt as _, fs::symlink};
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::create_dir_all(root.join("repo/sub")).unwrap();
+        symlink("repo", root.join("alias")).unwrap();
+        symlink("repo", root.join(OsStr::from_bytes(b"\xff"))).unwrap();
+        // The last one a request cannot carry: the call is left to git.
+        for (pwd, sent) in [
+            (&b"repo/sub"[..], Some(false)),
+            (b"repo", Some(false)),
+            (b"/", Some(false)),
+            (b"alias/sub", Some(true)),
+            (b"alias", Some(true)),
+            (b"repo/../repo", Some(true)),
+            (b"alias/missing", Some(false)),
+            (b"other", Some(false)),
+            (b"\xff", None),
+        ] {
+            let name = root.join(OsStr::from_bytes(pwd));
+            let vars = [("PWD".into(), name.into_os_string())];
+            let env = gitd_proto::env::for_request(vars, root.join("repo/sub").to_str().unwrap());
+            assert_eq!(env.map(|env| env.contains_key(PWD)), sent, "{pwd:?}");
         }
     }
 

@@ -1,6 +1,6 @@
-//! `includeIf` sections whose condition git and gix compare with different
-//! values: the directory of a linked worktree, and a branch that is a
-//! symbolic ref. Where only one of them reads the file, git must answer.
+//! `includeIf` sections that git and gix may judge by different values. Where
+//! only one of them reads the file, and for a condition gitd does not judge,
+//! git must answer.
 
 use std::fs;
 
@@ -26,6 +26,14 @@ fn git(h: &Harness, args: &[&str]) -> String {
     String::from_utf8(done.stdout).unwrap().trim().to_owned()
 }
 
+/// The harness in `linked`, and the directory it and `repo` are in.
+fn linked_worktree() -> (Harness, String) {
+    let h = Harness::new(Fixture::LinkedWorktree);
+    let git_dir = git(&h, &["rev-parse", "--absolute-git-dir"]);
+    let root = git_dir.strip_suffix("/repo/.git/worktrees/linked").unwrap();
+    (h, root.to_owned())
+}
+
 const LOCAL: &str = "repo/.git/config";
 /// Included by `LOCAL`.
 const NESTED: &str = "repo/.git/nested";
@@ -43,14 +51,14 @@ const GIT_DIRS: &[(&str, &str, Expect, Expect)] = &[
     (LOCAL, "gitdir:@/", Native, Native),
     (LOCAL, "gitdir/i:@/REPO/.GIT", Native, Fallback),
     (LOCAL, "gitdir/i:@/Repo/", Native, Native),
-    (LOCAL, "gitdir:./", Native, Fallback),
-    (LOCAL, "gitdir:./worktrees/linked", Native, Fallback),
     (LOCAL, "gitdir:worktrees/*", Native, Fallback),
+    (LOCAL, "gitdir:./", Fallback, Fallback),
+    (LOCAL, "gitdir/i:worktrees/[L]inked", Fallback, Fallback),
+    (LOCAL, "gitdir/i:worktrees/[!L]inked", Fallback, Fallback),
+    (LOCAL, "gitdir:~root/", Fallback, Fallback),
     (NESTED, "gitdir:@/repo/.git", Native, Fallback),
-    (NESTED, "gitdir:./worktrees/linked", Native, Fallback),
     (NESTED, "gitdir:@/repo/", Native, Native),
-    (GLOBAL, "gitdir:./repo/.git", Native, Fallback),
-    (GLOBAL, "gitdir:./repo/", Native, Native),
+    (GLOBAL, "gitdir:./repo/", Fallback, Fallback),
     (GLOBAL, "gitdir:~/repo/.git", Native, Fallback),
     (GLOBAL, "gitdir:~/repo/", Native, Native),
     (GLOBAL, "gitdir:~/work/", Native, Native),
@@ -58,15 +66,14 @@ const GIT_DIRS: &[(&str, &str, Expect, Expect)] = &[
 
 #[test]
 fn git_dir_of_a_linked_worktree() {
-    let mut h = Harness::new(Fixture::LinkedWorktree);
-    let common = git(&h, &["rev-parse", "--absolute-git-dir"]);
-    let root = common.strip_suffix("/repo/.git/worktrees/linked").unwrap();
+    let (mut h, root) = linked_worktree();
+    let root = &*root;
     h.env.push(("HOME".into(), root.into()));
     let base = fs::read_to_string(format!("{root}/{LOCAL}")).unwrap();
     for worktree in ["repo", "linked"] {
         fs::write(format!("{root}/{worktree}/한글"), "").unwrap();
     }
-    let write = |file: &str, condition: &str, included: &str| {
+    let write = |file: &str, condition: &str, included: &[u8]| {
         fs::write(format!("{root}/extra"), included).unwrap();
         let condition = condition.replace('@', root);
         let section = format!("[includeIf \"{condition}\"]\npath = {root}/extra\n");
@@ -77,7 +84,7 @@ fn git_dir_of_a_linked_worktree() {
         }
     };
     for &(file, condition, main, linked) in GIT_DIRS {
-        write(file, condition, SETTINGS);
+        write(file, condition, SETTINGS.as_bytes());
         for (worktree, expect) in [("repo", main), ("linked", linked)] {
             h.case.replace(format!("{condition} in {file}"));
             h.cwd = format!("{root}/{worktree}").into();
@@ -86,20 +93,95 @@ fn git_dir_of_a_linked_worktree() {
             }
         }
     }
-    // git ignores what gix would obey, and neither finds anything in the last.
-    let gitoxide = "[gitoxide \"objects\"]\nreplaceRefBase = refs/heads/\n";
-    for (included, expect) in [
-        (EXCLUDE, Fallback),
-        (gitoxide, Fallback),
-        ("# nothing\n", Native),
+    // Files that only gix reads, then files that only git reads. git ignores
+    // what gix would obey, dies on the last two, and gix takes `FF FE` for a
+    // byte order mark.
+    let gitoxide = b"[gitoxide \"objects\"]\nreplaceRefBase = refs/heads/\n";
+    for (included, only_gix, only_git) in [
+        (EXCLUDE.as_bytes(), Fallback, Fallback),
+        (gitoxide, Fallback, Fallback),
+        (b"# nothing\n", Native, Native),
+        (b"[broken\n", Fallback, Fallback),
+        (b"\xff\xfe", Native, Fallback),
     ] {
-        for condition in ["gitdir:@/repo/.git", "gitdir:@/repo/.git/worktrees/linked"] {
+        for (condition, expect) in [
+            ("gitdir:@/repo/.git", only_gix),
+            ("gitdir:@/repo/.git/worktrees/linked", only_git),
+        ] {
             write(LOCAL, condition, included);
-            h.case.replace(format!("{condition} of {included}"));
+            h.case.replace(format!("{condition} of {included:?}"));
             for args in CALLS {
                 h.assert(args, expect);
             }
         }
+    }
+}
+
+/// A section without a `path` includes nothing, whatever its condition, and
+/// one with two is read in another order by gix.
+#[test]
+fn sections_with_no_path_or_two() {
+    let (h, root) = linked_worktree();
+    fs::write(h.cwd.join("new"), "").unwrap();
+    for show in ["no", "all"] {
+        let text = format!("[status]\nshowUntrackedFiles = {show}\n");
+        fs::write(format!("{root}/{show}"), text).unwrap();
+    }
+    let (remote, holds) = (
+        "hasconfig:remote.*.url:https://example.invalid/**",
+        "gitdir:repo/",
+    );
+    for (condition, body, expect) in [
+        (remote, "# Work identity", Native),
+        (remote, "path = no", Fallback),
+        (holds, "path = no", Native),
+        (holds, "path = no\npath = all", Fallback),
+        (holds, "path = all\npath = no", Fallback),
+    ] {
+        let text = format!("[user]\nemail = t@example\n[includeIf \"{condition}\"]\n{body}\n");
+        fs::write(format!("{root}/{GLOBAL}"), &text).unwrap();
+        h.case.replace(text);
+        for args in CALLS.iter().chain([&&["rev-parse", "HEAD"][..]]) {
+            h.assert(args, expect);
+        }
+    }
+}
+
+/// git also matches the name `PWD` gives the git dir, but only from the top
+/// of the work tree or from the git dir, and only a `gitdir:` condition makes
+/// it matter.
+#[cfg(unix)]
+#[test]
+fn git_dir_by_the_name_of_the_caller() {
+    use std::os::unix::fs::symlink;
+    let (mut h, root) = linked_worktree();
+    let root = &*root;
+    symlink(root, format!("{root}/work")).unwrap();
+    fs::create_dir(format!("{root}/repo/sub")).unwrap();
+    fs::write(format!("{root}/extra"), SETTINGS).unwrap();
+    #[rustfmt::skip]
+    let cases = [
+        ("gitdir:@/work/repo/", "repo", "work/repo", Fallback),
+        ("gitdir:@/work/repo/", "repo/sub", "work/repo", Fallback),
+        ("gitdir:@/work/repo/", "repo", "repo", Native),
+        ("gitdir:@/work/repo/", "repo", "missing", Native),
+        ("gitdir:@/work/repo/", "repo", "linked", Native),
+        ("gitdir:@/work/repo/", "repo/sub", "work/repo/sub", Native),
+        ("gitdir:@/work/linked/", "linked", "work/linked", Native),
+        ("gitdir:@/repo/.git/", "repo/.git", "repo/.git", Fallback),
+        ("gitdir:@/work/repo/.git/", "repo/.git", "work/repo/.git", Fallback),
+        ("onbranch:main", "repo", "work/repo", Native),
+    ];
+    for (condition, cwd, pwd, expect) in cases {
+        h.cwd = format!("{root}/{cwd}").into();
+        h.env = vec![("PWD".into(), format!("{root}/{pwd}"))];
+        let key = format!("includeIf.{}.path", condition.replace('@', root));
+        git(&h, &["config", &key, &format!("{root}/extra")]);
+        h.case.replace(format!("{condition} in {cwd}"));
+        for args in CALLS {
+            h.assert(args, expect);
+        }
+        git(&h, &["config", "--unset", &key]);
     }
 }
 
@@ -108,32 +190,36 @@ fn branch_behind_symbolic_refs() {
     let h = Harness::new(Fixture::Clean);
     fs::write(h.cwd.join("new"), "").unwrap();
     fs::write(h.cwd.join(".git/extra"), SETTINGS).unwrap();
-    let mut target = "refs/heads/main";
-    for name in [
-        "refs/other",
-        "refs/heads/b2",
-        "refs/heads/b3",
-        "refs/heads/b4",
+    git(&h, &["branch", "feature/one"]);
+    git(&h, &["tag", "v1"]);
+    for (name, target) in [
+        ("refs/other", "refs/heads/main"),
+        ("refs/heads/b2", "refs/other"),
+        ("refs/heads/b1", "refs/heads/feature/one"),
+        ("refs/heads/tag", "refs/tags/v1"),
     ] {
         git(&h, &["symbolic-ref", name, target]);
-        target = name;
     }
-    // git gives up at five refs, `HEAD` being the first.
+    let id = git(&h, &["rev-parse", "HEAD"]);
+    // Only a branch that `HEAD` names itself is judged here.
     for (head, condition, expect) in [
+        ("refs/heads/feature/one", "*", Native),
+        ("refs/heads/feature/one", "feature/", Native),
+        ("refs/heads/feature/one", "**/one", Native),
+        ("refs/heads/b1", "*", Fallback),
+        ("refs/heads/b1", "feature/", Fallback),
+        ("refs/heads/tag", "**", Fallback),
+        (&id, "**", Native),
         ("refs/heads/main", "main", Native),
         ("refs/heads/main", "b2", Native),
         ("refs/heads/unborn", "unborn", Native),
         ("refs/other", "main", Fallback),
-        ("refs/other", "other", Native),
+        ("refs/other", "other", Fallback),
         ("refs/heads/b2", "main", Fallback),
         ("refs/heads/b2", "b2", Fallback),
-        ("refs/heads/b2", "*", Native),
-        ("refs/heads/b2", "work/", Native),
-        ("refs/heads/b3", "main", Fallback),
-        ("refs/heads/b4", "main", Native),
-        ("refs/heads/b4", "b4", Fallback),
     ] {
-        git(&h, &["symbolic-ref", "HEAD", head]);
+        let link = if head == id { "" } else { "ref: " };
+        fs::write(h.cwd.join(".git/HEAD"), format!("{link}{head}\n")).unwrap();
         let key = format!("includeIf.onbranch:{condition}.path");
         git(&h, &["config", &key, "extra"]);
         h.case.replace(format!("{head} onbranch:{condition}"));

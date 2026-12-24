@@ -60,7 +60,13 @@ native git 2.56.0 기준선([R5](research/R5-target-repos-baseline.md))에서 �
 
 설정 파일에 `[gitoxide]` section의 키가 하나라도 있으면 모든 명령을 fallback한다(`native/config`). Git은 이 section을 무시하지만 gix는 이것으로 교체 ref의 경로, index 파일, ref namespace 등을 바꾼다. gix가 환경 변수로 만든 같은 이름의 section은 답을 바꾸는 `GIX_PARSE_PRECIOUS`만 막는다.
 
-`includeIf`의 조건은 git과 gix가 다른 값과 비교할 때가 있다. linked worktree에서 git은 그 worktree의 전용 디렉터리를, gix는 공통 디렉터리를 보고, HEAD가 symbolic ref를 여러 번 거치면 git은 마지막 브랜치를, gix는 첫 이름을 본다. 그래서 git이 비교하는 값으로 조건을 한 번 더 판정하고(`native/include_condition.rs`), gix가 실제로 포함한 파일과 어긋나면 fallback한다(`native/config_files.rs`). gix의 규칙은 흉내 내지 않으므로 gix가 고쳐지면 그 호출은 저절로 직접 처리된다.
+`includeIf`의 조건은 git과 gix가 다른 값과 비교할 때가 있다. linked worktree에서 git은 그 worktree의 전용 디렉터리를, gix는 공통 디렉터리를 보고, HEAD가 symbolic ref를 여러 번 거치면 git은 마지막 브랜치를, gix는 첫 이름을 본다. 그래서 git의 답을 확신할 수 있는 조건만 git이 비교하는 값으로 한 번 더 판정하고(`native/include_condition.rs`), gix가 실제로 포함한 파일과 어긋나면 fallback한다(`native/config_files.rs`).
+
+- **판정하는 조건:** `gitdir:`와 `gitdir/i:`의 `~/`로 시작하는 경로, 절대 경로, 앞에 `**/`가 붙는 이름, 그리고 HEAD가 브랜치를 바로 가리키거나 분리돼 있을 때의 `onbranch:`. `path`가 없는 절은 조건을 보지 않는다.
+- **판정하지 않고 fallback하는 조건:** `[`나 `\`가 든 패턴(HOME의 경로에 든 것도 포함), `./`·`~사용자/`·`%(prefix)/`로 시작하는 경로, symbolic ref를 여러 번 거치는 HEAD의 `onbranch:`, 실제 경로가 아닌 git 디렉터리의 `gitdir:`, git이 다른 이름으로도 비교할 때의 `gitdir:`. 다른 이름은 요청의 `PWD`가 작업 트리의 다른 이름일 때([규약](PROTOCOL.md) 3절)와 git 디렉터리에서 바로 불렀을 때(`…/.git/.`) 생긴다. `path`가 둘 이상인 절도 fallback한다.
+- **포함되는 파일:** git만 읽은 파일은 빈 줄과 주석뿐이거나 없을 때만 직접 처리한다. 읽을 수 없거나 UTF-8이 아닌 BOM으로 시작하는 파일은 어느 쪽이 읽었든 fallback한다.
+
+gix의 판정이 git과 같아지면 어긋나서 막히던 호출은 이 검사를 통과한다. 판정하지 않는 조건과 `for-each-ref`의 이름 축약처럼 따로 검사하는 명령은 그대로 fallback한다.
 
 미지원 조각 하나, 모호한 리비전, 재현할 수 없는 진단 중 하나라도 만나면 요청 전체를 fallback한다. 엔진은 결과를 메모리에 모으고 전송은 모든 검사가 성공한 뒤 시작한다. 뒤쪽 레코드에서 실패해도 첫 프레임은 [규약](PROTOCOL.md)의 fallback이다. 엔진을 확장하는 PR은 허용·미지원 조각을 고정된 순서로 조합해 route를 검사하고, native인 경우 git 2.44와 2.56의 stdout·stderr·종료 코드와 대조한다.
 

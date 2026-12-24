@@ -158,6 +158,11 @@ impl Worker {
     /// A repository whose configuration files are all in the worker's
     /// directory, and a daemon, both with `extra` on top of `environment`.
     fn new(extra: &[(&str, &str)]) -> Self {
+        Self::without(&[], extra)
+    }
+
+    /// The same, but `unset` removed from `environment` first.
+    fn without(unset: &[&str], extra: &[(&str, &str)]) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let root = real_path(dir.path());
         let repo = root.join("repo");
@@ -165,6 +170,7 @@ impl Worker {
             std::fs::create_dir_all(root.join(sub)).unwrap();
         }
         let mut vars = environment(&root);
+        vars.retain(|name, _| !unset.iter().any(|unset| name.eq_ignore_ascii_case(unset)));
         // `@` in a value stands for this worker's directory.
         let at = root.to_str().unwrap();
         vars.extend(
@@ -216,6 +222,14 @@ impl Worker {
             native: 0,
             wrong: Vec::new(),
         }
+    }
+
+    /// Asks from `cwd`, entered by the name `pwd`.
+    #[cfg(unix)]
+    fn enter(&mut self, cwd: PathBuf, pwd: PathBuf) {
+        self.vars.insert("PWD".into(), pwd.into());
+        self.env = env::for_request(self.vars.clone(), cwd.to_str().unwrap()).unwrap();
+        self.repo = cwd;
     }
 
     fn path(&self, place: Place) -> PathBuf {
@@ -677,28 +691,82 @@ fn gitdir_conditions_through_a_symbolic_link() {
 }
 
 /// git takes `~/` and `./` in a condition from the real path of the home
-/// directory and of the file. gix takes them from the paths it was given, so
-/// each condition is answered only where the link makes no difference.
+/// directory and of the file, gix from the path it was given. gitd judges `~/`
+/// and is native where the link makes no difference. It leaves `./` and
+/// brackets to git, and must not take the file for one git does not open,
+/// whether it could be read or not.
 #[cfg(unix)]
 #[test]
-fn conditions_from_a_home_and_a_file_behind_symbolic_links() {
+fn conditions_behind_symbolic_links() {
     use std::os::unix::fs::symlink;
-    for (home, condition, agree) in [
-        ("@", "~/repo/", true),
-        ("@", "./repo/", false),
-        ("@", "~/work/", true),
-        ("@/alias", "~/repo/", false),
-        ("@/alias", "./repo/", true),
-        ("@/alias", "~/work/", true),
+    // The repository, the home (`alias` and `re` lead to the directory they
+    // are in), the file its `.gitconfig` leads to, the condition, the file to
+    // include, the name the repository is entered by, and whether it is native.
+    #[rustfmt::skip]
+    let cases = [
+        ("repo", "", "x/config", "gitdir:~/repo/", "file", "repo", true),
+        ("repo", "", "x/config", "gitdir:~/work/", "file", "repo", true),
+        ("repo", "alias", "x/config", "gitdir:~/repo/", "file", "repo", false),
+        ("repo", "alias", "x/config", "gitdir:~/work/", "file", "repo", true),
+        ("repo", "re", "x/config", "gitdir:~/repo/", "file", "repo", false),
+        ("x/repo", "x", ".gitconfig", "gitdir:./repo/", "x/repo", "repo", false),
+        ("x/repo", "x", ".gitconfig", "gitdir:./repo/", "loop", "repo", false),
+        ("x/repo", "y", ".gitconfig", "gitdir:./repo/", "file", "repo", false),
+        ("base/repo", "", "base/.gitconfig", "gitdir/i:./[!R]*/", "base", "base/repo", false),
+        ("aaa/project", "aaa", "bbb/.gitconfig", "gitdir:./project/", "file", "aaa/project", false),
+        ("aaa/project", "bbb", "AAA/.gitconfig", "gitdir/i:./project/", "file", "aaa/project", false),
+    ];
+    for (repo, home, config, condition, target, pwd, native) in cases {
+        let mut worker = Worker::new(&[("HOME", &format!("@/{home}"))]);
+        let root = worker.root.clone();
+        for dir in ["x", "y", "aaa", "bbb", "AAA", "base"] {
+            std::fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        if repo != "repo" {
+            std::fs::rename(root.join("repo"), root.join(repo)).unwrap();
+        }
+        for (to, link) in [(".", "alias"), (".", "re"), ("loop", "loop"), (repo, pwd)] {
+            if to != link || to == "loop" {
+                symlink(to, root.join(link)).unwrap();
+            }
+        }
+        std::fs::write(root.join("file"), "[o]\n\tk = included\n").unwrap();
+        let path = root.join(target);
+        let text = format!("[includeIf \"{condition}\"]\n\tpath = {}\n", path.display());
+        std::fs::write(root.join(config), text).unwrap();
+        symlink(root.join(config), root.join(home).join(".gitconfig")).unwrap();
+        for cwd in [repo, pwd] {
+            worker.enter(root.join(cwd), root.join(pwd));
+            let what = format!("{home}/.gitconfig {condition} {target} from {cwd} as {pwd}");
+            assert_eq!(worker.compare(&what, "o.k"), native, "{what}");
+        }
+        assert!(worker.wrong.is_empty(), "{:#?}", worker.wrong);
+    }
+}
+
+/// Without `HOME` git reads no `~/.gitconfig`, but gix asks the system for a
+/// home directory. Git for Windows has `USERPROFILE`, as gix does.
+#[test]
+#[rustfmt::skip]
+fn a_caller_without_a_home() {
+    let homes = ["HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "XDG_CONFIG_HOME"];
+    let global = b"[o]\n\tk = global\n[includeIf \"gitdir:~/\"]\n\tpath = conditional.cfg\n";
+    let texts: &[(Place, &[u8])] = &[
+        (Place::Xdg, b"[o]\n\tk = xdg\n"),
+        (Place::Global, global),
+        (Place::IncludeIf, b"[o]\n\tk = conditional\n"),
+    ];
+    for (extra, native) in [
+        (None, false),
+        (Some(("HOME", "")), false),
+        (Some(("XDG_CONFIG_HOME", "@/xdg")), false),
+        (Some(("GIT_CONFIG_GLOBAL", "@/home/.gitconfig")), false),
+        (Some(("USERPROFILE", "@/home")), cfg!(windows)),
+        (Some(("HOME", "@/home")), true),
     ] {
-        let mut worker = Worker::new(&[("HOME", home)]);
-        symlink(".", worker.root.join("alias")).unwrap();
-        symlink("home/.gitconfig", worker.root.join(".gitconfig")).unwrap();
-        std::fs::write(worker.root.join("cond.cfg"), "[o]\n\tk = included\n").unwrap();
-        let text = format!("[includeIf \"gitdir:{condition}\"]\n\tpath = ~/cond.cfg\n");
-        worker.write(&[(Place::Global, text.as_bytes())]);
-        let what = format!("HOME {home} gitdir:{condition}");
-        assert_eq!(worker.compare(&what, "o.k"), agree, "{what}");
+        let mut worker = Worker::without(&homes, extra.as_slice());
+        worker.write(texts);
+        assert_eq!(worker.compare(&format!("{extra:?}"), "o.k"), native, "{extra:?}");
         assert!(worker.wrong.is_empty(), "{:#?}", worker.wrong);
     }
 }
