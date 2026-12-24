@@ -162,6 +162,22 @@ fn an_object_is_named_by_its_id_and_a_tree_by_what_leads_to_it() {
             h.assert(args, Fallback);
         }
     }
+    // A tag that calls the commit a tree, and the commit under another ID.
+    let text = format!("object {commit}\ntype tree\ntag a\ntagger A <a@example.com> 1 +0000\n\n");
+    fs::write(h.cwd.join("raw"), text).unwrap();
+    let lying = git(
+        &h,
+        &["hash-object", "-t", "tag", "-w", "--literally", "raw"],
+    );
+    let loose = |id: &str| {
+        let (dir, file) = id.split_at(2);
+        h.cwd.join(".git/objects").join(dir).join(file)
+    };
+    fs::create_dir_all(loose(SUBMODULE).parent().unwrap()).unwrap();
+    fs::copy(loose(&commit), loose(SUBMODULE)).unwrap();
+    for name in [&*lying, SUBMODULE] {
+        h.assert(&["cat-file", "-e", &format!("{name}^{{tree}}")], Fallback);
+    }
 }
 
 /// git writes a mode it no longer makes as the one it stands for.
