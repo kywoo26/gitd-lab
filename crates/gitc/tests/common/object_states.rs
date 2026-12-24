@@ -45,7 +45,7 @@ fn route(form: &Form, left: Left) -> Expect {
         | Form::SymbolicRef
         | Form::ConfigGet(_)
         | Form::LsFilesStage(_)
-        | Form::LsFilesOthers
+        | Form::LsFilesOthers(_)
         | Form::SubmoduleStatus => All,
         Form::DiffNameStatus => Files,
         Form::CatFile(_) | Form::LsTree(_) => Head,

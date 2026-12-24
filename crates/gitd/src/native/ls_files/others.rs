@@ -8,9 +8,10 @@ use gix::dir::entry::{Kind, Status};
 use gix::dir::walk::{EmissionMode, delegate::Collect};
 use gix::index::entry::Flags;
 
+use crate::native::quote::end_record;
 use crate::native::status::{rules, unmonitored, untracked, worktree_supported};
 
-pub(in crate::native) fn answer(repo: &gix::Repository, cwd: &Path) -> Option<Vec<u8>> {
+pub(in crate::native) fn answer(nul: bool, repo: &gix::Repository, cwd: &Path) -> Option<Vec<u8>> {
     let config = repo.config_snapshot();
     if repo.workdir()? != cwd || !unmonitored(&config) || !worktree_supported(&config) {
         return None;
@@ -77,10 +78,10 @@ pub(in crate::native) fn answer(repo: &gix::Repository, cwd: &Path) -> Option<Ve
         }
     }
     let icase = config.boolean("core.ignoreCase").unwrap_or(false);
+    let quote_high = config.boolean("core.quotePath").unwrap_or(true);
     let mut out = Vec::new();
     for path in untracked::listed(&index, found, false, icase)? {
-        out.extend_from_slice(&path);
-        out.push(0);
+        end_record(&path, nul, quote_high, &mut out);
     }
     Some(out)
 }

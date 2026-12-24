@@ -1,4 +1,4 @@
-//! `git ls-files --stage -- <path>...`.
+//! `git ls-files --stage -- <path>...` and `--others --exclude-standard`.
 
 use super::Form;
 
@@ -11,18 +11,20 @@ pub struct LsFiles {
     pub nul: bool,
 }
 
-/// `--stage`, `--`, and at least one path that git takes literally: names
-/// joined by `/`, with no empty name, `.` or `..` (git reads those relative
-/// to the directory and normalizes them), no `.git` and no second `--`,
-/// nothing a pathspec gives a meaning (`:` for magic and Windows drive
-/// letters, `*?[` for globs, `\` for escapes, a leading `/`), and no control
-/// character.
-/// Anything else stays with git, as do the other options and the call
-/// without `--`.
+pub(super) fn example() -> LsFiles {
+    LsFiles {
+        paths: vec!["tracked.txt".to_owned()],
+        nul: false,
+    }
+}
+
+/// `--stage`, `--`, and at least one path that git takes literally (`literal`),
+/// or the untracked files of the whole work tree, for which the `--` says
+/// nothing. Anything else stays with git, as do the other options.
 pub(super) fn parse(args: &[String]) -> Option<Form> {
-    let separator = args.iter().position(|arg| arg == "--")?;
-    let (options, tail) = args.split_at(separator);
-    let paths = &tail[1..];
+    let end = args.iter().position(|arg| arg == "--");
+    let (options, tail) = args.split_at(end.unwrap_or(args.len()));
+    let paths = tail.get(1..).unwrap_or_default();
     let mut flags = 0;
     for option in options {
         flags |= match option.as_str() {
@@ -34,20 +36,33 @@ pub(super) fn parse(args: &[String]) -> Option<Form> {
         };
     }
     match flags {
-        1 | 3 if !paths.is_empty() && paths.iter().all(|p| literal(p)) => {
+        1 | 3 if !paths.is_empty() => {
+            let paths = paths.iter().map(|path| literal(path));
             Some(Form::LsFilesStage(LsFiles {
-                paths: paths.to_vec(),
+                paths: paths.collect::<Option<_>>()?,
                 nul: flags == 3,
             }))
         }
-        14 if paths.is_empty() => Some(Form::LsFilesOthers),
+        12 | 14 if paths.is_empty() => Some(Form::LsFilesOthers(flags == 14)),
         _ => None,
     }
 }
 
-fn literal(path: &str) -> bool {
+/// The path git looks for: one with no glob in it, or any after `:(literal)`.
+fn literal(path: &str) -> Option<String> {
+    let whole = path.strip_prefix(":(literal)");
+    let plain = whole.or_else(|| (!path.contains(['*', '?', '['])).then_some(path))?;
+    names(plain).then(|| plain.to_owned())
+}
+
+/// Names joined by `/`, with no empty name, `.` or `..` (git reads those
+/// relative to the directory and normalizes them), no `.git` and no second
+/// `--`, nothing but `*?[` that a pathspec gives a meaning (`:` for magic and
+/// Windows drive letters, `\` for escapes, a leading `/`), and no control
+/// character.
+pub(super) fn names(path: &str) -> bool {
     path != "--"
-        && !path.contains(|c: char| c.is_control() || ":*?[\\".contains(c))
+        && !path.contains(|c: char| c.is_control() || ":\\".contains(c))
         && path.split('/').all(|name| {
             !name.is_empty() && name != "." && name != ".." && !name.eq_ignore_ascii_case(".git")
         })
@@ -73,6 +88,28 @@ mod tests {
             parsed(&["--stage", "--", "a/b c", "한글", "-x", "d/.gitignore"]),
             paths(&["a/b c", "한글", "-x", "d/.gitignore"])
         );
+        assert_eq!(
+            parsed(&["--stage", "--", ":(literal)d/[id]*?.tsx", "a"]),
+            paths(&["d/[id]*?.tsx", "a"])
+        );
+    }
+
+    #[test]
+    fn untracked_files_with_or_without_the_separator() {
+        for (args, expected) in [
+            (&["--others", "--exclude-standard"][..], Some(false)),
+            (&["--exclude-standard", "--others", "--"], Some(false)),
+            (&["--others", "-z", "--exclude-standard"], Some(true)),
+            (&["-z", "--others", "--exclude-standard", "--"], Some(true)),
+            (&["--others"], None),
+            (&["--others", "--exclude-standard", "a"], None),
+            (&["--others", "--exclude-standard", "--", "a"], None),
+            (&["--others", "--exclude-standard", "--stage"], None),
+        ] {
+            let args: Vec<String> = args.iter().map(|&arg| arg.to_owned()).collect();
+            let form = expected.map(Form::LsFilesOthers);
+            assert_eq!(parse(&args), form, "{args:?}");
+        }
     }
 
     #[test]
@@ -100,6 +137,14 @@ mod tests {
             &["--stage", "--", "[a]"],
             &["--stage", "--", "a\\b"],
             &["--stage", "--", ":(glob)a"],
+            &["--stage", "--", ":(literal)"],
+            &["--stage", "--", ":(literal)./a"],
+            &["--stage", "--", ":(literal)a/"],
+            &["--stage", "--", ":(literal)a\\b"],
+            &["--stage", "--", ":(literal)c:d"],
+            &["--stage", "--", ":(literal,icase)a"],
+            &["--stage", "--", ":(top,literal)a"],
+            &["--stage", "--", ":(literal):(literal)a"],
             &["--stage", "--", ":/a"],
             &["--stage", "--", "C:/a"],
             &["--stage", "--", "a\nb"],

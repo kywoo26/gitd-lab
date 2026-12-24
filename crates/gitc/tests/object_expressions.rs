@@ -8,6 +8,8 @@
 mod common;
 #[path = "common/object_states.rs"]
 mod object_states;
+#[path = "common/path_forms.rs"]
+mod path_forms;
 
 use Expect::{Fallback, Native};
 use common::{Expect, Harness};
@@ -42,7 +44,7 @@ fn generated_object_expressions_match_git() {
             ("nested/binary", true, true),
             ("nested", true, false),
             ("nested/absent", false, false),
-            ("./nested/binary", false, false),
+            ("./nested/binary", false, true),
         ] {
             let expr = format!("{rev}:{path}");
             for (args, direct) in [
@@ -53,14 +55,13 @@ fn generated_object_expressions_match_git() {
             }
         }
         for suffix in ["^{commit}", "^{tree}", "^{}"] {
-            h.assert(
-                &["cat-file", "-e", &format!("{rev}{suffix}")],
-                if commit && suffix == "^{commit}" {
-                    Native
-                } else {
-                    Fallback
-                },
-            );
+            let leads = match suffix {
+                "^{commit}" => commit,
+                "^{tree}" => commit || rev == tree,
+                _ => false,
+            };
+            let args = ["cat-file", "-e", &format!("{rev}{suffix}")];
+            h.assert(&args, if leads { Native } else { Fallback });
         }
     }
 }

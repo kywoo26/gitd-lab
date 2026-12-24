@@ -1326,8 +1326,10 @@ mod show {
             }
             let mut harness = Harness::new(fixture);
             isolate(&mut harness);
-            for call in calls("HEAD:tracked.txt") {
-                harness.assert(&argv(&call), expect);
+            for name in ["HEAD:tracked.txt", "HEAD:./tracked.txt"] {
+                for call in calls(name) {
+                    harness.assert(&argv(&call), expect);
+                }
             }
             // Settings that `show` does not read.
             let mut args = vec!["-c", "core.pager=cat", "-c", "x.y=z"];
@@ -1336,7 +1338,7 @@ mod show {
             for name in [
                 "HEAD:missing",
                 "HEAD:",
-                "HEAD:./tracked.txt",
+                "HEAD:../tracked.txt",
                 "HEAD",
                 "HEAD:tracked.txt/",
             ] {

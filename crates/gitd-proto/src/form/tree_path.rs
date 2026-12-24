@@ -11,17 +11,16 @@ pub struct TreePath {
 }
 
 impl TreePath {
-    /// The argument it was parsed from.
-    pub fn name(&self) -> String {
-        format!("{}:{}", self.rev.as_str(), self.path)
-    }
-
     /// `<rev>:<path>`, where `<path>` is only names, as stored in a tree.
     /// `./x` and `../x` are relative to the directory the call runs in, and
     /// `a//b`, `a/./b`, `a/` and the empty path are not names in a tree: git
     /// reads those in its own ways.
     pub(super) fn parse(arg: &str) -> Option<Self> {
         let (rev, path) = arg.split_once(':')?;
+        Self::new(rev, path)
+    }
+
+    pub(super) fn new(rev: &str, path: &str) -> Option<Self> {
         let rev = Rev::parse(rev)?;
         // Git 2.44 tries a describe suffix before splitting the object path.
         if path.rsplit_once("-g").is_some_and(|(_, suffix)| {
@@ -68,17 +67,6 @@ mod tests {
             parsed(&format!("{ID}:src/lib.rs")),
             path(Rev::Id(ID.to_owned()), "src/lib.rs")
         );
-    }
-
-    #[test]
-    fn the_name_is_what_was_parsed() {
-        let id = format!("{ID}:a/b");
-        for arg in ["HEAD:a", "HEAD:a/b c", id.as_str()] {
-            assert_eq!(
-                parsed(arg).map(|target| target.name()).as_deref(),
-                Some(arg)
-            );
-        }
     }
 
     #[test]

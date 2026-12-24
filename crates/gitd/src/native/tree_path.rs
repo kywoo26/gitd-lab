@@ -11,7 +11,7 @@ use gix::object::Kind;
 use gix::objs::TreeRefIter;
 use gix::objs::tree::{EntryMode, name_order};
 
-use super::objects::Objects;
+use super::objects::{Objects, header};
 use super::revision::resolve;
 
 /// The blob (or symbolic link) the path names. A directory, a submodule
@@ -27,52 +27,57 @@ pub(super) fn revision(objects: Objects<'_>, rev: &Rev) -> Option<ObjectId> {
     resolve(repo, rev)
 }
 
-pub(super) fn lookup(objects: Objects<'_>, target: &TreePath) -> Option<(EntryMode, ObjectId)> {
-    let mut tree = tree_of(objects, revision(objects, &target.rev)?)?;
-    let mut names = target.path.split('/').peekable();
-    while let Some(name) = names.next() {
-        let (mode, id) = entry(objects, tree, name.as_bytes())?;
-        if names.peek().is_some() {
-            if !mode.is_tree() {
-                return None;
-            }
-            tree = id;
-        } else {
-            return Some((mode, id));
-        }
-    }
-    None
+type Entry = (EntryMode, ObjectId);
+
+pub(super) fn lookup(objects: Objects<'_>, target: &TreePath) -> Option<Entry> {
+    let tree = tree_of(objects, revision(objects, &target.rev)?)?;
+    below(objects, tree, &target.path).ok()?
 }
 
-/// The tree of a commit. One written in upper-case hex is left to git.
+/// The entry along the path, if there is one. An error is for git to report.
+pub(super) fn below(objects: Objects<'_>, tree: ObjectId, path: &str) -> Result<Option<Entry>, ()> {
+    let (mut tree, mut path) = (tree, path);
+    while let Some((name, rest)) = path.split_once('/') {
+        match entry(objects, tree, name.as_bytes())? {
+            Some((mode, id)) if mode.is_tree() => (tree, path) = (id, rest),
+            _ => return Ok(None),
+        }
+    }
+    entry(objects, tree, path.as_bytes())
+}
+
 pub(super) fn tree_of(objects: Objects<'_>, commit: ObjectId) -> Option<ObjectId> {
-    let commit = objects.commit(commit)?;
-    let (line, _) = commit.data.split_at_checked("tree ".len() + 40)?;
+    tree_in(&objects.commit(commit)?.data)
+}
+
+/// The tree of a raw commit. One written in upper-case hex is left to git.
+pub(super) fn tree_in(commit: &[u8]) -> Option<ObjectId> {
+    let (line, _) = commit.split_at_checked("tree ".len() + 40)?;
     (!line.iter().any(u8::is_ascii_uppercase)).then_some(())?;
-    Some(commit.tree_id().ok()?.detach())
+    Some(header(commit)?.tree)
 }
 
 /// The first entry of the tree with this name. git stops looking where a
-/// tree is out of order, so a tree that is not in git's order is `None`.
-fn entry(objects: Objects<'_>, tree: ObjectId, name: &[u8]) -> Option<(EntryMode, ObjectId)> {
-    let object = objects.find(tree)?;
+/// tree is out of order, so a tree that is not in git's order is an error.
+fn entry(objects: Objects<'_>, tree: ObjectId, name: &[u8]) -> Result<Option<Entry>, ()> {
+    let object = objects.find(tree).ok_or(())?;
     if object.kind != Kind::Tree {
-        return None;
+        return Err(());
     }
     let mut found = None;
     let mut last: Option<(&[u8], bool)> = None;
     for entry in TreeRefIter::from_bytes(&object.data, objects.repo().object_hash()) {
-        let entry = entry.ok()?;
+        let entry = entry.map_err(drop)?;
         let this = (entry.filename.as_ref(), entry.mode.is_tree());
         if let Some((before, before_is_tree)) = last
             && name_order(before, before_is_tree, this.0, this.1).is_ge()
         {
-            return None;
+            return Err(());
         }
         last = Some(this);
         if found.is_none() && this.0 == name {
             found = Some((entry.mode, entry.oid.to_owned()));
         }
     }
-    found
+    Ok(found)
 }

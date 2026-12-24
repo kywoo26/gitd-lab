@@ -8,6 +8,18 @@ pub(super) fn c_style(path: &[u8], quote_high: bool, out: &mut Vec<u8>) {
     quoted(path, quote_high, false, out);
 }
 
+/// Ends a record of a listing with the path: under `-z` as it is, with a NUL,
+/// else quoted, with a newline.
+pub(super) fn end_record(path: &[u8], nul: bool, quote_high: bool, out: &mut Vec<u8>) {
+    if nul {
+        out.extend_from_slice(path);
+        out.push(0);
+    } else {
+        c_style(path, quote_high, out);
+        out.push(b'\n');
+    }
+}
+
 /// Porcelain v1 also encloses paths containing a space in double quotes.
 pub(super) fn c_style_with_spaces(path: &[u8], quote_high: bool, out: &mut Vec<u8>) {
     quoted(path, quote_high, true, out);
