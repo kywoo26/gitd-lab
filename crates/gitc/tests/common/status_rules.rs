@@ -187,7 +187,7 @@ const STATES: &[Case] = &[
     case(
         "attributes in the index are a malformed commit",
         |h| {
-            write(h, ".git/raw", "parent 12\ntracked.txt ident\n");
+            write(h, ".git/raw", "parent 12\n");
             let args = ["hash-object", "-t", "commit", "-w", "--literally"];
             let id = h.git(&[&args[..], &[".git/raw"]].concat()).stdout;
             let id = String::from_utf8(id).unwrap();
@@ -195,7 +195,7 @@ const STATES: &[Case] = &[
             git(h, &["update-index", "--add", "--cacheinfo", &entry]);
             changed(h);
         },
-        Native,
+        Fallback,
     ),
     // A pattern in quotes. The rule makes a file with CRLF in the index
     // one git calls modified, so reading it another way would show.

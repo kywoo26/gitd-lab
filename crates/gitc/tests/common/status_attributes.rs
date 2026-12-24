@@ -23,10 +23,9 @@ const STATES: &[&str] = &[
     r"user=f text; top=f -text; f=a\nb\n; commit; f=a\r\nb\r\n => N N",
     r"top=f text; f=a\nb\n; commit; dir=f !text; f=a\r\nb\r\n => N N",
     r"dir=f -filter; f=one\n; commit; info=f filter=lower; f=ONE\n => F F",
-    r"dir=f filter=lower; f=one\n; commit; info=f -filter; f=ONE\n => N N",
     r"user=F text; f=a\n; commit; git config core.ignoreCase true; f=a\r\n => F F",
     r"dir=f -text; DIR/.gitattributes=f text; DIR/f=a\n; f=a\n; commit; git config core.ignoreCase true; DIR/f=a\r\n; f=b\n => F F",
-    r"DIR/.gitattributes=f text; DIR/a=a\n; f=a\n; commit; git config core.ignoreCase true; DIR/a=b\n; f=a\r\n => N N",
+    r"DIR/.gitattributes=f text; DIR/X/a=a\n; f=a\n; commit; git config core.ignoreCase true; DIR/X/a=b\n; f=a\r\n => N N",
     r"DIR/.gitattributes=f text; DIR/a=a\n; DIRX/b=a\n; f=a\n; commit; git config core.ignoreCase true; DIR/a=b\n; DIRX/b=b\n; f=a\r\n => N N",
     // A macro means what the file with the last word on it says.
     r"top=[attr]binary text\nf binary; f=a\nb\n; commit; f=a\r\nb\r\n => F F",
@@ -41,15 +40,16 @@ const STATES: &[&str] = &[
     r"top=f eol=lf; f=a\n; commit; git update-index --chmod=+x .gitattributes; rm top; f=b\nc\n => N N",
     r"deep=f filter=lower; f=one\n; commit; git update-index --chmod=+x dir/deep/.gitattributes; rm deep; f=ONE\n => F F",
     r"deep=f ident; f=$Id$\n; commit; git update-index --chmod=+x dir/deep/.gitattributes; rm deep; f=$Id: 0 $\n => F F",
-    // The entry is a link to the text of `other`, `f text`. git reads that.
+    // An empty tree in its place, and a link to the text of `other`, `f text`.
+    r"git write-tree; f=a\n; commit; git update-index --add --cacheinfo 100644,4b825dc642cb6eb9a060e54bf8d69288fbee4904,.gitattributes; f=b\n => F F",
     r"other=f text; f=a\n; commit; git update-index --add --cacheinfo 120000,430939484c4ce02b76d7f7789b92f3023c9e9171,.gitattributes; f=a\r\n => F F",
     r"other=f text; f=a\n; commit; git update-index --add --cacheinfo 120000,430939484c4ce02b76d7f7789b92f3023c9e9171,.gitattributes; f=b\nc\n => F F",
-    // Where gix's stack has another file or macro win, little else may be odd.
-    r"dir=f filter=lower; f=one\n; commit; info=f -filter; spoil; f=ONE\n => F F",
-    r"user=[attr]a filter=lower; top=[attr]a -filter\nf a; f=one\n; commit; spoil; f=ONE\n => F F",
-    r"user=f filter=lower; deep=f -filter; f=one\n; commit; git update-index --chmod=+x dir/deep/.gitattributes; rm deep; spoil; f=ONE\n => F F",
-    r"dir=f filter=lower; f=one\n; commit; info=f -filter; git config core.safecrlf true; f=ONE\n => F F",
-    r"link a; commit; deep=f ident; info=f -ident; git config attr.tree HEAD; link b => F F",
+    // A filter or `ident` that only gix's stack finds is left to git as well.
+    r"dir=f filter=lower; f=one\n; commit; info=f -filter; f=ONE\n => F F",
+    r"user=[attr]a filter=lower; top=[attr]a -filter\nf a; f=one\n; commit; f=ONE\n => F F",
+    r"user=f filter=lower; deep=f -filter; f=one\n; commit; git update-index --chmod=+x dir/deep/.gitattributes; rm deep; f=ONE\n => F F",
+    r"git config core.autocrlf true; dir=x ident; info=x -ident; dir/x=one\r\n; f=z1\n; commit; spoil; dir/x=ONE\r\n; f=z2\n => F F",
+    r"dir=f -text; info=f !text; f=one\n; commit; git config core.safecrlf true; f=two\n => N N",
     // What converts the line endings, and what does not.
     r"f=a\n; commit; git config core.autocrlf true; f=a\r\n => F F",
     r"top=f crlf=input; f=a\nb\n; commit; f=a\r\nb\r\n => F F",

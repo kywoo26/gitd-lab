@@ -296,8 +296,15 @@ impl Seen {
             {
                 Worktree::Changed(*worktree_mode)
             }
-            // `Compare` has every file it is asked about for a change.
-            _ => {
+            // `Compare` says something of every file it is asked about.
+            EntryStatus::Change(
+                Change::Type { .. }
+                | Change::SubmoduleModification(_)
+                | Change::Modification { .. },
+            )
+            | EntryStatus::NeedsUpdate(_)
+            | EntryStatus::Conflict { .. }
+            | EntryStatus::IntentToAdd => {
                 self.refused = true;
                 return;
             }

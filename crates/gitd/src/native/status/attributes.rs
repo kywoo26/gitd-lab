@@ -6,10 +6,12 @@
 //! git's: the files of the directories under the top count more there than
 //! `info/attributes`, a file only the index has counts only if it is a plain
 //! one there, and a macro that is defined again may keep its old meaning.
+//! Line endings go by git's order alone. A file that is converted in another
+//! way is git's to compare, and is left to it if either order says so.
 
 use std::path::{Path, PathBuf};
 
-use gix::attrs::search::{Match, MetadataCollection, Outcome};
+use gix::attrs::search::{MetadataCollection, Outcome};
 use gix::attrs::{Search, Source, State, StateRef};
 use gix::bstr::{BStr, BString, ByteSlice as _};
 use gix::filter::plumbing::eol::{AttributesDigest, AutoCrlf, Configuration, Mode};
@@ -28,26 +30,23 @@ pub(super) struct Applied {
     /// git may guess at the line endings, as the configuration has it or a
     /// value of `text` or `crlf`.
     pub(super) guessed: bool,
-    /// gix's own stack finds other attributes.
-    pub(super) contested: bool,
 }
 
 pub(super) struct Attributes<'a> {
     judged: &'a Judged<'a>,
     index: &'a gix::index::State,
-    /// The attribute files that apply to every path but `info/attributes`,
-    /// which has the last word over all others. In each the later file has it.
-    top: Search,
-    info: Search,
-    /// Those of `dir` and the directories above it.
-    below: Search,
+    /// The rules of each attribute file, and whether gix's stack has them too.
+    /// The last has the last word there: first those for every path, up to
+    /// `info/attributes`, then those of the directories down to `dir`.
+    files: Vec<(Search, bool)>,
+    /// Where `info/attributes` is. To git it has the last word over all.
+    info: usize,
+    /// Empty for the top, or with a slash at the end.
     dir: BString,
     names: MetadataCollection,
-    found: Outcome,
-    /// As gix's stack finds them.
+    /// What git finds for a path, and what gix's stack does.
+    git: Outcome,
     gix: Outcome,
-    /// It passes over one of the files.
-    unseen: bool,
     case: Case,
     pub(super) config: Configuration,
     /// `attr.tree` has git take the attributes from a tree.
@@ -67,17 +66,16 @@ impl<'a> Attributes<'a> {
         let config = repo.config_snapshot();
         let fold = rules::ignore_case(repo)?;
         let mut names = MetadataCollection::default();
+        let built_in = Search::new_globals([""; 0], &mut Vec::new(), &mut names).ok()?;
         let mut read = Self {
             judged,
             index,
-            below: Search::new_globals([""; 0], &mut Vec::new(), &mut names).ok()?,
-            top: Search::default(),
-            info: Search::default(),
+            files: vec![(built_in, true)],
+            info: 0,
             dir: BString::default(),
             names,
-            found: Outcome::default(),
+            git: Outcome::default(),
             gix: Outcome::default(),
-            unseen: false,
             case: if fold { Case::Fold } else { Case::Sensitive },
             config: endings(&config)?,
             from_tree: config.string("attr.tree").is_some(),
@@ -87,117 +85,123 @@ impl<'a> Attributes<'a> {
         let user = config.trusted_path("core.attributesFile").ok()?;
         let user = user.or_else(|| rules::user_file("attributes"));
         for file in [system, user].into_iter().flatten() {
-            read.global(file)?;
+            read.global(&file)?;
         }
+        // This copies what the macros mean. gix's stack does so before it reads
+        // the files of the repository, git goes by all of them.
         let list = ATTRIBUTES.split(' ');
         read.gix.initialize_with_selection(&read.names, list);
-        read.directory(b"".into())?;
-        read.top = std::mem::take(&mut read.below);
-        read.global(repo.common_dir().join("info/attributes"))?;
-        read.info = std::mem::take(&mut read.below);
-        // The meaning of the macros is copied here, so all are known by now.
+        read.directory(b"")?;
+        read.info = read.files.len();
+        read.global(&repo.common_dir().join("info/attributes"))?;
         let list = ATTRIBUTES.split(' ');
-        read.found.initialize_with_selection(&read.names, list);
+        read.git.initialize_with_selection(&read.names, list);
         Some(read)
     }
 
     /// Adds a file whose patterns are relative to the top and which may
-    /// define macros, if it is there.
-    fn global(&mut self, file: PathBuf) -> Option<()> {
-        match rules::read(&file, true)? {
-            Found::File(text) => self.add(&text, file, None, true),
-            Found::Nothing => Some(()),
-        }
+    /// define macros.
+    fn global(&mut self, file: &Path) -> Option<()> {
+        let text = match rules::read(file, true)? {
+            Found::File(text) => text,
+            Found::Nothing => Vec::new(),
+        };
+        self.add(&text, "attributes".into(), true, true)
     }
 
-    /// Adds the `.gitattributes` of `dir`, as an empty one if there is none.
-    fn directory(&mut self, dir: &BStr) -> Option<()> {
-        let mut name = BString::from(dir);
-        if !name.is_empty() {
-            name.push(b'/');
-        }
-        name.extend_from_slice(b".gitattributes");
+    /// Adds the `.gitattributes` of `dir`. Where the work tree has none, git
+    /// reads the one in the index, whatever its mode (`read_attr_from_index`).
+    fn directory(&mut self, dir: &[u8]) -> Option<()> {
+        let name = BString::from([dir, b".gitattributes"].concat());
         let file = gix::path::from_bstr(name.as_bstr()).ok()?.into_owned();
-        let text = match rules::read(&self.judged.repo().workdir()?.join(&file), false)? {
-            Found::File(text) => text,
-            Found::Nothing => self.indexed(name.as_bstr())?,
+        let found = rules::read(&self.judged.repo().workdir()?.join(&file), false)?;
+        let (text, in_gix) = match (found, self.index.entry_by_path(name.as_bstr())) {
+            (Found::File(text), _) => (text, true),
+            (Found::Nothing, Some(entry)) => {
+                let plain = entry.mode == gix::index::entry::Mode::FILE;
+                (self.indexed(entry)?, plain)
+            }
+            (Found::Nothing, None) => (Vec::new(), true),
         };
         // Only the top of the work tree may define macros.
-        self.add(&text, file, Some(Path::new("")), dir.is_empty())
+        self.add(&text, file, dir.is_empty(), in_gix)
     }
 
-    /// The attribute file `name` in the index, which git reads when the work
-    /// tree has none, whatever its mode (`read_attr_from_index`), but only if
-    /// it is a blob. One that is a link there is left to git.
-    fn indexed(&mut self, name: &BStr) -> Option<Vec<u8>> {
-        let Some(entry) = self.index.entry_by_path(name) else {
-            return Some(Vec::new());
-        };
+    /// The text of an attribute file in the index. One that is a link there,
+    /// or no blob, is left to git.
+    fn indexed(&self, entry: &gix::index::Entry) -> Option<Vec<u8>> {
         (entry.mode != gix::index::entry::Mode::SYMLINK).then_some(())?;
-        self.unseen |= entry.mode != gix::index::entry::Mode::FILE;
         let objects = self.judged.judge()?;
         crate::native::pack_index::check(self.judged.repo())?;
         let object = objects.stat(entry.id)?;
-        (object.size() < rules::MAX_FILE).then_some(())?;
-        let text = objects.bytes(entry.id)?;
-        if object.kind() == Kind::Blob {
-            return Some(text);
-        }
-        lines::quiet(&text, false, self.case == Case::Fold).then(Vec::new)
+        let read = object.kind() == Kind::Blob && object.size() < rules::MAX_FILE;
+        read.then(|| objects.bytes(entry.id))?
     }
 
-    /// `None` if git would complain about the `text` of `file`.
-    fn add(&mut self, text: &[u8], file: PathBuf, root: Option<&Path>, macros: bool) -> Option<()> {
+    /// Adds the `text` of `file`, whose patterns are relative to where it is
+    /// under the top. `None` if git would complain about it.
+    fn add(&mut self, text: &[u8], file: PathBuf, macros: bool, in_gix: bool) -> Option<()> {
         lines::quiet(text, macros, self.case == Case::Fold).then_some(())?;
-        self.below
-            .add_patterns_buffer(text, file, root, &mut self.names, macros)
-            .ok()
+        let (mut rules, top) = (Search::default(), Some(Path::new("")));
+        rules
+            .add_patterns_buffer(text, file, top, &mut self.names, macros)
+            .ok()?;
+        self.files.push((rules, in_gix));
+        Some(())
     }
 
     /// Reads the files of the directories above `path`, as git does for any
     /// path it may convert. None is read twice if the paths come in order.
     /// `None` if git would complain about one of them.
     fn enter(&mut self, path: &BStr) -> Option<()> {
-        let within = |dir: &[u8]| {
-            let rest = path.strip_prefix(dir);
-            dir.is_empty() || rest.is_some_and(|rest| rest.starts_with(b"/"))
-        };
-        while !within(&self.dir) {
-            self.below.pop_pattern_list();
-            let above = self.dir.rfind_byte(b'/').unwrap_or(0);
+        while !path.starts_with(&self.dir) {
+            self.files.pop();
+            self.dir.pop();
+            let above = self.dir.rfind_byte(b'/').map_or(0, |at| at + 1);
             self.dir.truncate(above);
         }
         let known = self.dir.len();
-        for at in path.find_iter(b"/").filter(|&at| at > known) {
-            self.dir = path[..at].into();
-            self.directory(path[..at].as_bstr())?;
+        for at in path.find_iter(b"/").filter(|&at| at >= known) {
+            self.dir = path[..=at].into();
+            self.directory(&path[..=at])?;
         }
         Some(())
     }
 
     /// What git makes of the file at `path`. `None` if it would complain
-    /// (`enter`), if it takes the attributes from a tree, or if the file goes
-    /// through a conversion other than that of line endings: `ident`,
-    /// `working-tree-encoding`, or a `filter` whose driver the configuration
-    /// has anything about, as git runs no other. With `unasked`, where git
-    /// looks for no attributes, the tree does not matter.
+    /// (`enter`), if it takes the attributes from a tree, or if the file may
+    /// go through a conversion other than that of line endings. With
+    /// `unasked`, where git looks for no attributes, the tree does not matter.
     pub(super) fn of(&mut self, path: &BStr, unasked: bool) -> Option<Applied> {
         self.enter(path)?;
-        let state = |found: Match<'_>| found.assignment.state.to_owned();
-        let states = |found: &mut Outcome, order: [&Search; 3]| {
+        (!self.from_tree || unasked).then_some(())?;
+        let lookup = |found: &mut Outcome, files: &mut dyn Iterator<Item = &(Search, bool)>| {
             found.initialize(&self.names);
-            for files in order {
-                files.pattern_matching_relative_path(path, self.case, Some(false), found);
+            for (rules, _) in files {
+                rules.pattern_matching_relative_path(path, self.case, Some(false), found);
             }
-            found.iter_selected().map(state).collect::<Vec<_>>()
+            let states = found.iter_selected();
+            let states = states.map(|it| it.assignment.state.to_owned());
+            <[State; 6]>::try_from(states.collect::<Vec<_>>()).ok()
         };
-        let (top, info, below) = (&self.top, &self.info, &self.below);
-        let found = states(&mut self.found, [info, below, top]);
-        let contested = self.unseen || found != states(&mut self.gix, [below, info, top]);
-        (!self.from_tree || unasked && !contested).then_some(())?;
-        let [filter, ident, encoding, text, crlf, eol] = &found[..] else {
-            return None;
-        };
+        let files = self.files.iter().rev();
+        let last_word = std::iter::once(&self.files[self.info]);
+        let git = lookup(&mut self.git, &mut last_word.chain(files.clone()))?;
+        let gix = lookup(&mut self.gix, &mut files.filter(|(_, in_gix)| *in_gix))?;
+        (self.only_line_endings(&git) && self.only_line_endings(&gix)).then_some(())?;
+        let [.., text, crlf, eol] = &git;
+        let valued = [text, crlf].iter().any(|it| matches!(it, State::Value(_)));
+        Some(Applied {
+            endings: digest(text.as_ref(), crlf.as_ref(), eol.as_ref(), self.config),
+            guessed: valued || self.config.auto_crlf != AutoCrlf::Disabled,
+        })
+    }
+
+    /// Whether `states`, of the `ATTRIBUTES`, ask for no other conversion: no
+    /// `ident`, no `working-tree-encoding`, and no `filter` whose driver the
+    /// configuration has anything about, as git runs no other.
+    fn only_line_endings(&self, states: &[State; 6]) -> bool {
+        let [filter, ident, encoding, ..] = states;
         let unset = |state: &State| matches!(state, State::Unset | State::Unspecified);
         let config = self.judged.repo().config_snapshot();
         let configured = |name: &BStr| config.plumbing().section("filter", Some(name)).is_ok();
@@ -205,13 +209,7 @@ impl<'a> Attributes<'a> {
             State::Value(name) => configured(name.as_ref().as_bstr()),
             other => !unset(other),
         };
-        (!driven && unset(ident) && unset(encoding)).then_some(())?;
-        let valued = [text, crlf].iter().any(|it| matches!(it, State::Value(_)));
-        Some(Applied {
-            endings: digest(text.as_ref(), crlf.as_ref(), eol.as_ref(), self.config),
-            guessed: valued || self.config.auto_crlf != AutoCrlf::Disabled,
-            contested,
-        })
+        !driven && unset(ident) && unset(encoding)
     }
 }
 

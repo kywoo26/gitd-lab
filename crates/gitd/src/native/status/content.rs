@@ -56,10 +56,9 @@ impl Candidate {
         self.same != Some(true) || self.executable_bit_changed
     }
 
-    /// Whether git, or this, may read the blob of the index to compare it.
+    /// Whether git may read the blob of the index to compare the file.
     pub(super) fn blob_read(&self) -> bool {
-        let read = |it: Applied| it.guessed || it.contested;
-        self.mode == Mode::SYMLINK || self.applied.is_some_and(read)
+        self.mode == Mode::SYMLINK || self.applied.is_some_and(|it| it.guessed)
     }
 
     /// `Binary` for a link, which git does not convert.
@@ -106,9 +105,12 @@ impl Candidate {
             file.take(size).read_to_end(&mut bytes).ok()?;
             let mut converted = Vec::new();
             let mut convert = |options| {
-                // git before 2.98 does not open the blob of a file whose size
-                // changed. It matters only if the file is that very blob: one
-                // with CRLF has another id than the file without the CRs.
+                // To guess, git opens the blob of any file that is not binary
+                // (`convert.c`, `has_crlf_in_index`). What is in it matters
+                // only if the file has CRLF, and gix asks for no other. git
+                // before 2.98 does not open it if the size changed. Then it
+                // matters only if the file is that very blob: one with CRLF
+                // has another id than the file without the CRs.
                 let blob = &mut |into: &mut Vec<u8>| {
                     if self.size.changed && hash(&bytes) != Some(self.id) {
                         return Ok(None);
@@ -179,9 +181,7 @@ fn open(path: &Path, bytes: u64) -> Option<File> {
 ///   goes by the size, and not since (`read-cache.c`, `ie_modified`);
 /// - does not get its line endings back from a checkout, and `core.safecrlf`
 ///   is on, or it is changed and `git diff` warns about it, as it does unless
-///   the setting is off (`convert.c`, `check_global_conv_flags_eol`);
-/// - gets other attributes from gix's stack, and `core.safecrlf` is on or the
-///   blob of the index, which git may read where this does not, is damaged.
+///   the setting is off (`convert.c`, `check_global_conv_flags_eol`).
 pub(super) fn compare(
     judged: &Judged<'_>,
     index: &gix::index::State,
@@ -210,10 +210,6 @@ pub(super) fn compare(
         // `reuse_worktree_file`), if only to complain about their files.
         let unasked = link && links && !by_content;
         let applied = attributes.of(path, unasked)?;
-        if applied.contested {
-            (!strict).then_some(())?;
-            judged.judge()?.bytes(it.id)?;
-        }
         it.applied = (!link).then_some(applied);
     }
     let checks = (strict || by_content && !off).then_some(attributes.config);
