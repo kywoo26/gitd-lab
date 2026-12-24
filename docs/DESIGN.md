@@ -63,7 +63,7 @@ native git 2.56.0 기준선([R5](research/R5-target-repos-baseline.md))에서 �
 - 저장소를 믿을지 정하는 `safe.*`. `safe.bareRepository=all|explicit`만 받는다.
 - 표기를 gix가 git과 다르게 읽는 것: `=`이 없는 것, 키나 값의 앞뒤에 공백이 있는 것(git은 그대로 읽고 gix는 잘라 낸다), section 이름이 빈 키.
 
-거꾸로 `-c`로만 받는 값도 있다. `-c core.fsmonitor=`처럼 비워 보낸 값은 git이 "없음"으로 읽는 것을 확인한 키(`EMPTY_IS_NONE`)에서 받는다. 설정 파일에서는 gix가 git이 오류로 끝내는 `키`와 빈 값인 `키 =`를 구별하지 못해 계속 거절한다. `core.attributesFile=`은 기본 위치의 속성 파일도 쓰지 않는다는 뜻이라, 속성을 읽는 명령(`status`, `diff`, `show`, `ls-files --others`)은 이 값이 있으면 fallback한다.
+거꾸로 규칙 표가 거절하는 빈 값을 `-c`에서는 받기도 한다. `-c core.fsmonitor=`처럼 비워 보내면 git이 "없음"으로 읽는 것을 확인한 키(`native/config/table.rs`의 `EMPTY_IS_NONE`)다. 설정 파일에서는 gix가 빈 값과 `=` 없는 키를 구별하지 못하므로 이 예외를 두지 않는다.
 
 `core.quotePath`가 `false`여도 `status`·`diff`·`ls-files`는 큰따옴표와 탭을 이스케이프한다. `-z`를 쓰면 경로 바이트를 그대로 내보낸다.
 
@@ -71,12 +71,7 @@ native git 2.56.0 기준선([R5](research/R5-target-repos-baseline.md))에서 �
 
 `includeIf`의 조건은 git과 gix가 다른 값과 비교할 때가 있다. linked worktree에서 git은 그 worktree의 전용 디렉터리를, gix는 공통 디렉터리를 보고, HEAD가 symbolic ref를 여러 번 거치면 git은 마지막 브랜치를, gix는 첫 이름을 본다. 그래서 git의 답을 확신할 수 있는 조건만 git이 비교하는 값으로 한 번 더 판정하고, gix가 읽은 파일과 어긋나거나 확신할 수 없으면 출력 전에 fallback한다. git의 규칙을 모두 옮기면 드문 표기에서 조금씩 어긋나 틀린 답이 되지만, 넘기면 느려질 뿐이다. 어떤 조건을 판정하는지는 `native/include_condition.rs`, 포함한 파일을 어떻게 대조하는지는 `native/config_files.rs`의 머리말에 있다.
 
-`rev-parse`의 위치 옵션은 이미 연 저장소의 작업 트리, git 디렉터리, 공통 디렉터리와 현재 폴더에서 표기만 만든다(`native/rev_parse.rs`).
-
-- **상대 경로**: git은 작업 트리의 최상위로 옮겨 가 저장소를 `.git`이라고 부른다. 그래서 `--git-dir`은 최상위에서만 `.git`이고, `--git-common-dir`은 하위 폴더에서도 `../../.git`이다. `.git`이 파일이면(추가 worktree, 서브모듈) 둘 다 절대 경로다. `core.worktree`가 있으면 하위 폴더의 `--git-common-dir`이 절대 경로로 바뀌므로 넘긴다.
-- **`--show-superproject-working-tree`**: git은 상위 폴더의 저장소에 이 폴더가 서브모듈인지 묻는다. 데몬은 상위 폴더 어디에도 저장소가 없을 때만 "출력 없음"으로 답하고, 하나라도 있으면 넘긴다. 다른 저장소 안에 만든 worktree도 여기 걸린다.
-- **`--path-format`**: 맨 앞의 `absolute` 하나만 받는다.
-- **넘기는 자리**: 링크를 거친 폴더, `.git` 안, bare 저장소와 거기서 뻗은 worktree.
+`rev-parse`의 위치 옵션은 저장소를 따로 해석하지 않는다. 이미 연 저장소의 작업 트리, git 디렉터리, 공통 디렉터리와 현재 폴더에서 git의 표기만 만들고, 어느 표기인지 확신할 수 없으면 출력 전에 fallback한다. 상위 폴더에 저장소가 있을 때의 `--show-superproject-working-tree`도 답을 만들지 않고 넘긴다. 옵션별 규칙은 `native/rev_parse.rs`의 주석에, 자리별 route는 시험 표(`crates/gitc/tests/common/repo_location.rs`)에 있다.
 
 미지원 조각 하나, 모호한 리비전, 재현할 수 없는 진단 중 하나라도 만나면 요청 전체를 fallback한다. 엔진은 결과를 메모리에 모으고 전송은 모든 검사가 성공한 뒤 시작한다. 뒤쪽 레코드에서 실패해도 첫 프레임은 [규약](PROTOCOL.md)의 fallback이다. 엔진을 확장하는 PR은 허용·미지원 조각을 고정된 순서로 조합해 route를 검사하고, native인 경우 git 2.44, 2.56, 2.98의 stdout·stderr·종료 코드와 대조한다.
 

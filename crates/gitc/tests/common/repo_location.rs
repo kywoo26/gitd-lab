@@ -31,10 +31,13 @@ const PLACES: &[(&str, &[&str])] = &[
     ("main", &[]), ("main/d 1/한글", &[]),
     ("linked", &[]), ("linked/d 1/한글", &[]),
     ("super", &[]), ("super/sub", &[SUPER]), ("super/sub/d 1/한글", &[SUPER]),
+    ("super/lib/sub", &[SUPER]),
     ("super/other", &[SUPER]), ("super/other/d 1/한글", &[SUPER]),
     ("bare.git/inside", &[SUPER]),
     // git names the common directory in another way below the top.
     ("moved", &[]), ("moved/d 1/한글", &[COMMON]),
+    // And everywhere where a `commondir` does, though it names `.git`.
+    ("named", &[COMMON]), ("named/d 1/한글", &[COMMON]),
     ("main/.git", &["--"]), ("main/.git/worktrees/linked", &["--"]), ("", &["--"]),
     // Every command is git's in a repository that is bare for gix.
     ("bare.git", &["--"]), ("of bare", &["--"]),
@@ -61,7 +64,7 @@ fn location_options_match_git_in_every_place_or_fall_back() {
         git("", &["init", "-q", "--initial-branch=main", place]);
         git(place, &["commit", "-q", "--allow-empty", "-m", "base"]);
     };
-    for place in ["main", "super", "super/other", "moved"] {
+    for place in ["main", "super", "super/other", "moved", "named"] {
         commit(place);
     }
     #[cfg(unix)]
@@ -70,14 +73,17 @@ fn location_options_match_git_in_every_place_or_fall_back() {
     git("", &["clone", "-q", "--bare", "main", "bare.git"]);
     git("bare.git", &["worktree", "add", "-q", "../of bare", "main"]);
     git("bare.git", &["clone", "-q", "../main", "inside"]);
-    let submodule = ["submodule", "add", "-q", "../main", "sub"];
-    let allowed = ["-c", "protocol.file.allow=always"];
-    git("super", &[&allowed[..], &submodule].concat());
+    for path in ["sub", "lib/sub"] {
+        let submodule = ["submodule", "add", "-q", "../main", path];
+        let allowed = ["-c", "protocol.file.allow=always"];
+        git("super", &[&allowed[..], &submodule].concat());
+    }
     let moved = root.join("moved");
     git(
         "moved",
         &["config", "core.worktree", moved.to_str().unwrap()],
     );
+    fs::write(root.join("named/.git/commondir"), ".\n").unwrap();
     #[cfg(unix)]
     std::os::unix::fs::symlink(root.join("main"), root.join("link")).unwrap();
 

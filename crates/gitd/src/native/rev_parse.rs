@@ -21,7 +21,9 @@ pub(super) fn answer(
         return None;
     }
     // git goes to the top of the work tree and calls the repository `.git`
-    // there, unless a `.git` file or `commondir` names it by a path.
+    // there, unless a `.git` file or `commondir` names it by a path. Asked
+    // from below, it writes the whole path of the git directory, but the way
+    // up to the common one.
     let dot_git = top.join(".git");
     let below = cwd.strip_prefix(top).ok()?;
     let up = "../".repeat(below.iter().count());
@@ -33,9 +35,11 @@ pub(super) fn answer(
             RevParsePart::GitDir if up.is_empty() && repo.git_dir() == dot_git => ".git".into(),
             RevParsePart::GitDir | RevParsePart::AbsoluteGitDir => absolute(repo.git_dir())?,
             RevParsePart::GitCommonDir if repo.common_dir() == dot_git => {
-                // Below the top git writes the whole path under `core.worktree`.
+                // git writes the whole path where a `commondir` names even
+                // `.git` itself, and below the top under `core.worktree`.
+                let named = repo.refs.common_dir().is_some();
                 let moved = repo.config_snapshot().string("core.worktree").is_some();
-                (up.is_empty() || !moved)
+                (!named && (up.is_empty() || !moved))
                     .then(|| format!("{up}.git"))?
                     .into()
             }

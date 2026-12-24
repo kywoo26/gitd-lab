@@ -177,7 +177,8 @@ fn supported(
 ///
 /// - sparse checkout: git looks at files the index says to skip;
 /// - an ignore or attributes file given by a relative path, which git
-///   takes from the caller's directory and gix from the daemon's;
+///   takes from the caller's directory and gix from the daemon's, or by an
+///   empty one, which git takes for no file and not for the default one;
 /// - `core.fsmonitor` naming a hook, which git would run.
 pub(super) fn worktree_supported(config: &gix::config::Snapshot<'_>) -> bool {
     let relative = |key: &str| {

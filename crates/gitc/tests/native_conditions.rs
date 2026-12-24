@@ -376,11 +376,12 @@ fn worktree_setup_matches_git() {
     }
 
     fs::write(&file, &original).unwrap();
-    fs::rename(root.join(".git"), root.join("real.git")).unwrap();
+    // Outside the work tree: inside it, `status` is git's.
+    fs::rename(root.join(".git"), root.join("../real.git")).unwrap();
     for (pointer, expected) in [
-        ("present/../real.git", Native),
-        ("missing/../real.git", Fallback),
-        ("tracked.txt/../real.git", Fallback),
+        ("present/../../real.git", Native),
+        ("missing/../../real.git", Fallback),
+        ("tracked.txt/../../real.git", Fallback),
     ] {
         harness.name = format!("gitdir: {pointer}");
         fs::write(root.join(".git"), format!("gitdir: {pointer}\n")).unwrap();

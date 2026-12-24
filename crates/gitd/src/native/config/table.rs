@@ -634,7 +634,8 @@ pub(super) const COMMAND_LINE_RULES: &[Rule] = &[
 ];
 
 /// Keys that `-c <key>=` sets to nothing: no monitor, no tree, no file. In a
-/// file gix does not tell that from the key without `=`, which git refuses.
+/// file gix does not tell that from the key without `=`, which is true to git
+/// or an error.
 pub(super) const EMPTY_IS_NONE: [(&str, &str); 3] = [
     ("core", "fsmonitor"),
     ("core", "attributesfile"),

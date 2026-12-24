@@ -16,6 +16,7 @@ pub(in crate::native) fn answer(repo: &gix::Repository, cwd: &Path) -> Option<Ve
         return None;
     }
     rules::standard_excludes_quiet(repo)?;
+    untracked::git_dir_unlisted(repo)?;
     let index = super::index::read(repo)?;
     index.verify_entries().ok()?;
     if index.entries().iter().any(|entry| {

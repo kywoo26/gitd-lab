@@ -189,8 +189,9 @@ fn what_is_off_is_answered_and_what_is_on_is_left_to_git() {
         &["log", "-n", "1", "--format=%H"],
         &["show", "HEAD:tracked.txt"],
     ];
-    let h = Harness::new(Fixture::Clean);
+    let mut h = Harness::new(Fixture::Clean);
     write(&h, "new.txt", "untracked\n");
+    write(&h, "d/new.txt", "untracked\n");
     let file = h.repo.path().join(".git/config");
     let base = std::fs::read_to_string(&file).unwrap();
     // The value on the command line, and in a file where it differs: gix does
@@ -200,6 +201,7 @@ fn what_is_off_is_answered_and_what_is_on_is_left_to_git() {
         ("core.fsmonitor", listing, "off", Native, Native),
         ("core.fsmonitor", listing, "0", Native, Native),
         ("core.fsmonitor", listing, "", Native, Fallback),
+        ("core.fsmonitor", listing, "true", Fallback, Fallback),
         (
             "core.fsmonitor",
             listing,
@@ -226,6 +228,9 @@ fn what_is_off_is_answered_and_what_is_on_is_left_to_git() {
     for form in signed {
         h.assert(form, Fallback);
     }
+    // Off, but git lists from the directory it is asked in.
+    h.cwd.push("d");
+    h.assert(&with(&[WATCH.0], UNTRACKED[2]), Fallback);
 }
 
 const UNTRACKED: [&[&str]; 3] = [
