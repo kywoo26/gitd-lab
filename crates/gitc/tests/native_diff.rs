@@ -235,15 +235,6 @@ const STATES: &[Case] = &[
         },
         Native,
     ),
-    // Unchanged once converted: git lists nothing and rewrites the index.
-    diff(
-        "only the line endings differ",
-        |h| {
-            config(h, "core.autocrlf", "true");
-            write(h, "tracked.txt", "original\r\n");
-        },
-        Fallback,
-    ),
     diff(
         "filter on a changed file",
         |h| {

@@ -129,6 +129,17 @@ const STATES: &[Case] = &[
         },
         Native,
     ),
+    // Unlike attributes, which git takes from there (`attributes`).
+    case(
+        "ignore file only the index has, executable",
+        |h| {
+            write(h, ".gitignore", "*.log\n");
+            git(h, &["update-index", "--add", "--chmod=+x", ".gitignore"]);
+            fs::remove_file(h.repo.path().join(".gitignore")).unwrap();
+            write(h, "x.log", "not ignored\n");
+        },
+        Native,
+    ),
     // Attribute files, read when a file has to be.
     #[cfg(unix)]
     case(
@@ -184,7 +195,7 @@ const STATES: &[Case] = &[
             git(h, &["update-index", "--add", "--cacheinfo", &entry]);
             changed(h);
         },
-        Native,
+        Fallback,
     ),
     // A pattern in quotes. The rule makes a file with CRLF in the index
     // one git calls modified, so reading it another way would show.

@@ -82,9 +82,7 @@ fn plain_target(
     if size >= 260 {
         return None;
     }
-    let read = [(name.to_owned(), Mode::SYMLINK)];
-    super::rules::attribute_files_quiet(judged, index, &read)?;
-    super::rules::converted_as_stored(judged.repo(), index, &read).then_some(())?;
+    super::attributes::Attributes::new(judged, index)?.of(name, false)?;
     // The only remaining conversion, CRLF, preserves a path with no newline.
     let mut bytes = Vec::new();
     std::fs::File::open(path)

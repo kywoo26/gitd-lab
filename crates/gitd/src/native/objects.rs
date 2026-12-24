@@ -7,10 +7,9 @@
 //! only on the way whether it reads one: `Judged` judges just before that. A
 //! shallow file is for each form to judge.
 
-use std::borrow::Cow;
 use std::io::ErrorKind::NotFound;
 use std::path::Path;
-use std::sync::{Arc, OnceLock};
+use std::sync::OnceLock;
 
 use gix::object::Kind;
 use gix::odb::{Header as _, find};
@@ -29,6 +28,10 @@ impl<'repo> Objects<'repo> {
 
     pub(super) fn repo(self) -> &'repo Repository {
         self.0
+    }
+
+    pub(super) fn handle(self) -> Handle {
+        Handle(self.0.clone())
     }
 
     /// An object of any kind, but a commit only if git takes its `header`.
@@ -70,6 +73,15 @@ impl<'repo> Objects<'repo> {
     /// A commit whose `header` git takes.
     pub(super) fn commit(self, id: ObjectId) -> Option<gix::Commit<'repo>> {
         self.find(id)?.try_into_commit().ok()
+    }
+}
+
+/// `Objects` for another thread.
+pub(super) struct Handle(Repository);
+
+impl Handle {
+    pub(super) fn objects(&self) -> Objects<'_> {
+        Objects(&self.0)
     }
 }
 
@@ -134,76 +146,35 @@ pub(super) fn no_loose_replace_refs(repo: &Repository) -> Option<()> {
 /// as they were written is judged once: before the first of them is read,
 /// and not at all if none is.
 pub(super) struct Judged<'repo> {
-    repo: Cow<'repo, Repository>,
-    verdict: Arc<OnceLock<bool>>,
+    repo: &'repo Repository,
+    verdict: OnceLock<bool>,
 }
 
 impl<'repo> Judged<'repo> {
-    pub(super) fn when_read(repo: &Repository) -> Self {
-        let mut repo = repo.clone();
-        let verdict = Arc::<OnceLock<bool>>::default();
-        let judge = Judge {
-            refs: repo.refs.clone(),
-            verdict: Arc::clone(&verdict),
-        };
-        // Clones of the repository and the threads gix compares files in
-        // get such a cache as well.
-        #[expect(clippy::disallowed_fields, reason = "sets the cache that judges")]
-        repo.objects
-            .set_object_cache(move || Box::new(judge.clone()));
+    pub(super) fn when_read(repo: &'repo Repository) -> Self {
         Self {
-            repo: Cow::Owned(repo),
-            verdict,
+            repo,
+            verdict: OnceLock::new(),
         }
     }
 
     pub(super) fn already(objects: Objects<'repo>) -> Self {
         Self {
-            repo: Cow::Borrowed(objects.0),
-            verdict: Arc::new(true.into()),
+            repo: objects.0,
+            verdict: true.into(),
         }
     }
 
-    pub(super) fn repo(&self) -> &Repository {
-        &self.repo
+    pub(super) fn repo(&self) -> &'repo Repository {
+        self.repo
     }
 
-    /// For a read gix's cache does not see: of a header, or one that git
-    /// makes and gix does not.
-    pub(super) fn judge(&self) -> Option<Objects<'_>> {
-        judge(&self.repo.refs, &self.verdict).then_some(Objects(&self.repo))
-    }
-
-    /// `None` if gix asked for an object that git would read in another way,
-    /// and so compared something else (`Judge`).
-    pub(super) fn sound(&self) -> Option<()> {
-        self.verdict.get().is_none_or(|&good| good).then_some(())
-    }
-}
-
-fn judge(refs: &Store, verdict: &OnceLock<bool>) -> bool {
-    *verdict.get_or_init(|| read_as_written(refs).is_some())
-}
-
-/// gix asks its object cache before it opens an object, also where only gix
-/// knows that it needs one: attributes the work tree lacks, or the line
-/// endings a file had. This cache holds nothing. In a repository that does
-/// not pass it gives an empty blob, so that gix opens nothing there.
-#[derive(Clone)]
-struct Judge {
-    refs: Store,
-    verdict: Arc<OnceLock<bool>>,
-}
-
-impl gix::odb::pack::cache::Object for Judge {
-    fn put(&mut self, _: ObjectId, _: Kind, _: &[u8]) {}
-
-    fn get(&mut self, _: &ObjectId, out: &mut Vec<u8>) -> Option<Kind> {
-        if judge(&self.refs, &self.verdict) {
-            return None;
-        }
-        out.clear();
-        Some(Kind::Blob)
+    /// For a read of the daemon's, or one that git makes and it does not.
+    pub(super) fn judge(&self) -> Option<Objects<'repo>> {
+        let judged = || read_as_written(&self.repo.refs).is_some();
+        self.verdict
+            .get_or_init(judged)
+            .then_some(Objects(self.repo))
     }
 }
 

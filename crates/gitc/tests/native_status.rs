@@ -7,9 +7,13 @@
 
 #[path = "common/status_around.rs"]
 mod around;
+#[path = "common/status_attributes.rs"]
+mod attributes;
 #[path = "common/status_cases.rs"]
 mod cases;
 mod common;
+#[path = "common/status_line_endings.rs"]
+mod line_endings;
 #[path = "common/quote_path.rs"]
 mod quote_path;
 #[path = "common/status_rule_shapes.rs"]
@@ -23,7 +27,7 @@ mod zero_size;
 
 use std::fs;
 
-use cases::{Case, DESKTOP, QUIET, V2_BRANCH, case, config, git, run, side_branch, write};
+use cases::{Case, DESKTOP, QUIET, V1, V2_BRANCH, case, config, git, run, side_branch, write};
 use common::{Expect, Harness};
 use testkit::Fixture;
 
@@ -404,6 +408,12 @@ const STATES: &[Case] = &[
 #[test]
 fn states_and_conditions_match_git() {
     run(STATES, |_| {});
+}
+
+#[test]
+fn files_that_differ_in_line_endings_match_git() {
+    let harness = Harness::new(Fixture::Clean);
+    line_endings::check(&harness, ".", "tracked.txt", &[V1, V2_BRANCH, DESKTOP]);
 }
 
 /// `status` parses sections the other forms do not read. A key in them

@@ -1,9 +1,9 @@
 //! What changed: HEAD against the index, the index against the work tree,
 //! and what the work tree has that the index does not.
 //!
-//! gix does the comparing; this module asks for it the way `git status`
-//! asks (`wt-status.c`, `wt_status_collect`) and refuses every state in
-//! which the two are not known to agree.
+//! gix finds what may have changed, asked the way `git status` asks
+//! (`wt-status.c`, `wt_status_collect`), and `content` reads those files.
+//! Every state in which git is not known to agree is refused.
 //!
 //! git refreshes the index before it compares and writes it back when it
 //! may. The daemon never writes it. An entry as new as the index itself
@@ -67,7 +67,10 @@ pub(super) struct Changes {
 /// - a tracked path is now a directory with a repository in it, or neither
 ///   a file nor a symbolic link;
 /// - a file that had to be read has a configured filter, `ident` or an
-///   encoding, or attributes from a file git would complain about;
+///   encoding, or attributes from a file git would complain about
+///   (`attributes`);
+/// - a file has another size than the index records, but the content of the
+///   index once its line endings are converted (`content::compare`);
 /// - an ignore file that git would warn about (`rules`);
 /// - a directory could not be read (git warns), or holds something that
 ///   is neither file, link nor directory;
@@ -203,8 +206,8 @@ mod tests {
 
     use super::{Compare, Judged, Look, Untracked, compared, plain_index, unstaged};
 
-    /// Where only gix knows that it needs an object, replace refs are judged
-    /// before it opens one, and not at all where it needs none.
+    /// Replace refs are judged before the comparison opens an object, and not
+    /// at all where it needs none.
     #[test]
     fn no_object_is_opened_before_replace_refs_are_judged() {
         let fixture = Repo::new(Fixture::Clean).unwrap();
@@ -251,8 +254,8 @@ mod tests {
         assert_eq!(unstaged(), (Some(2), true), "without replace refs");
     }
 
-    /// To guess at the line endings of a changed file gix reads the blob the
-    /// index has, which is not the one git would read.
+    /// To guess at the line endings of a changed file git reads the blob the
+    /// index has, or what replaces it.
     #[test]
     fn nothing_compared_with_a_replaced_object_is_given_out() {
         let fixture = Repo::new(Fixture::Clean).unwrap();
