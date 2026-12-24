@@ -8,17 +8,15 @@ use gix::dir::entry::{Kind, Status};
 use gix::dir::walk::{EmissionMode, delegate::Collect};
 use gix::index::entry::Flags;
 
-use crate::native::status::{rules, untracked, worktree_supported};
+use crate::native::status::{rules, unmonitored, untracked, worktree_supported};
 
 pub(in crate::native) fn answer(repo: &gix::Repository, cwd: &Path) -> Option<Vec<u8>> {
     let config = repo.config_snapshot();
-    if repo.workdir()? != cwd
-        || config.string("core.fsmonitor").is_some()
-        || !worktree_supported(&config)
-    {
+    if repo.workdir()? != cwd || !unmonitored(&config) || !worktree_supported(&config) {
         return None;
     }
     rules::standard_excludes_quiet(repo)?;
+    untracked::git_dir_unlisted(repo)?;
     let index = super::index::read(repo)?;
     index.verify_entries().ok()?;
     if index.entries().iter().any(|entry| {

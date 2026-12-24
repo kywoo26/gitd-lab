@@ -21,7 +21,70 @@ fn stale(harness: &Harness) {
     file.set_modified(then).unwrap();
 }
 
+/// Moves the git directory, and leaves nothing to list in it but the lock
+/// that git itself holds while it looks for untracked files.
+fn move_git_dir(harness: &Harness, to: &str) {
+    git(harness, &["init", "-q", "--separate-git-dir", to]);
+    let rules = "/meta/*\n!/meta/index.lock\n";
+    write(harness, &format!("{to}/info/exclude"), rules);
+    write(harness, "new.txt", "new\n");
+}
+
 const STATES: &[Case] = &[
+    Case {
+        args: &["-c", "core.fsmonitor=", "status", "--porcelain", "-uall"],
+        ..case(
+            "git directory in the tree",
+            |h| move_git_dir(h, "meta"),
+            Fallback,
+        )
+    },
+    Case {
+        args: &["ls-files", "--others", "--exclude-standard", "-z", "--"],
+        ..case(
+            "git directory in the tree",
+            |h| move_git_dir(h, "meta"),
+            Fallback,
+        )
+    },
+    Case {
+        args: &["status", "--porcelain", "-uno"],
+        ..case(
+            "git directory in the tree",
+            |h| move_git_dir(h, "meta"),
+            Native,
+        )
+    },
+    case(
+        "git directory elsewhere",
+        |h| move_git_dir(h, "../meta"),
+        Native,
+    ),
+    Case {
+        cwd: ".git/w",
+        ..case(
+            "git directory in the tree, all of it in a `.git`",
+            |h| {
+                write(h, ".git/w/new.txt", "new\n");
+                let init = ["init", "-q", "--separate-git-dir", ".git/w/meta", ".git/w"];
+                git(h, &init);
+                let commit = ["commit", "-q", "--allow-empty", "-m", "base"];
+                git(h, &[&["-C", ".git/w"], &commit[..]].concat());
+            },
+            Fallback,
+        )
+    },
+    // The same directory, by another name than that of the work tree.
+    #[cfg(unix)]
+    case(
+        "git directory in the tree, through a link",
+        |h| {
+            move_git_dir(h, "meta");
+            std::os::unix::fs::symlink(h.repo.path(), h.repo.path().join("../link")).unwrap();
+            write(h, ".git", "gitdir: ../link/meta\n");
+        },
+        Fallback,
+    ),
     // git looks HEAD up in the commit graph, and reports one it cannot load.
     case(
         "commit graph",

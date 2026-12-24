@@ -143,7 +143,8 @@ fn plain_history(repo: &gix::Repository, single_ref: bool) -> Option<Objects<'_>
         (!repo.is_shallow().ok()?).then_some(())?;
         no_loose_replace_refs(repo)?;
     }
-    if set(repo, "log.showSignature") || ref_named_replace(repo)? {
+    let signed = repo.config_snapshot().boolean("log.showSignature") == Some(true);
+    if signed || ref_named_replace(repo)? {
         return None;
     }
     Objects::new(repo)

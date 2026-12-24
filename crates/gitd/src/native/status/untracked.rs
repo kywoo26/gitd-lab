@@ -9,8 +9,19 @@
 //! asked for every file and the folding is done here.
 
 use std::collections::HashSet;
+use std::path::Path;
 
 use gix::bstr::{BString, ByteSlice as _};
+
+/// `None` if the git directory is itself among the files, in the work tree
+/// under another name than `.git`: git may list the lock it holds there.
+pub(in crate::native) fn git_dir_unlisted(repo: &gix::Repository) -> Option<()> {
+    let (git_dir, top) = (repo.git_dir(), repo.workdir()?);
+    let skipped = |dir: &Path| dir.ends_with(".git") && !top.starts_with(dir);
+    let unlisted = git_dir.ancestors().any(skipped)
+        || !(git_dir.canonicalize().ok()?).starts_with(top.canonicalize().ok()?);
+    unlisted.then_some(())
+}
 
 /// The lines for `found`, sorted. `None` if a repository holds index
 /// entries, or, with `core.ignoreCase`, if a name differs from one in the

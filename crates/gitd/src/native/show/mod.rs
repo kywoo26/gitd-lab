@@ -33,13 +33,9 @@ pub(super) fn answer(show: &Show, repo: &gix::Repository, cwd: &Path) -> Option<
     // move the attribute files to places `attributes` does not look at, and
     // git warns on stderr of a notes ref that it cannot resolve
     // (`notes.displayRef`), which `show` reads even for a blob.
-    let moved = [
-        "log.showSignature",
-        "core.attributesFile",
-        "attr.tree",
-        "notes.displayRef",
-    ];
-    if moved.iter().any(|key| config.string(*key).is_some()) {
+    let moved = ["core.attributesFile", "attr.tree", "notes.displayRef"];
+    let signed = config.boolean("log.showSignature") == Some(true);
+    if signed || moved.iter().any(|key| config.string(*key).is_some()) {
         return None;
     }
     // `show` loads the notes of the default ref, even for a blob (the ref

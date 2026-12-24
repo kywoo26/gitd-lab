@@ -10,8 +10,8 @@
 //! checks may refuse what git accepts (a fallback), never the reverse.
 //!
 //! The caller's leading `-c` settings are the last file git reads, and are
-//! checked like one, by the same list. `COMMAND_LINE_RULES` has the few keys
-//! for which that is not so.
+//! checked like one, by the same list. `COMMAND_LINE_RULES` and
+//! `EMPTY_IS_NONE` have the few keys for which that is not so.
 
 mod table;
 mod value;
@@ -118,6 +118,9 @@ pub(super) fn refused(form: &Form, config: &gix::config::File) -> Vec<String> {
         // gix makes settings of environment variables too, such as `TERM`.
         // `environment` judges those git knows; of the rest one matters.
         let variables = name == "gitoxide" && source == Source::EnvOverride;
+        let none = |key: &str| {
+            source == Source::Cli && table::EMPTY_IS_NONE.contains(&(name.as_str(), key))
+        };
         let body = section.body();
         for rule in rules.into_iter().flatten() {
             let mut keys = names(&body);
@@ -125,7 +128,9 @@ pub(super) fn refused(form: &Form, config: &gix::config::File) -> Vec<String> {
             keys.retain(|key| {
                 let values = body.values(key);
                 let mut values = values.iter();
-                !values.all(|value| allowed(&rule.check, key, &value.to_string()))
+                !values.all(|value| {
+                    value.is_empty() && none(key) || allowed(&rule.check, key, &value.to_string())
+                })
             });
             refused.extend(keys.iter().map(|key| rule.name(subsection, key)));
         }

@@ -11,12 +11,17 @@ const WATCH: Setting = ("core.fsmonitor=false", "no-such-hook");
 const SIGNED: Setting = ("log.showSignature=false", "true");
 const QUOTED: Setting = ("core.quotepath=false", "true");
 const COLORED: Setting = ("color.ui=false", "always");
+const NO_ATTRIBUTES: Setting = ("core.attributesFile=", "/nowhere");
 
 /// What applications put before their calls (`bench/node/calls-apps.json`),
 /// each with a value for the repository that says otherwise.
 #[rustfmt::skip]
 const APPS: &[(&str, &[Setting])] = &[
     ("Codex", &[("safe.bareRepository=explicit", "all"), ("core.hooksPath=/dev/null", "x"), WATCH]),
+    ("Codex worktree", &[
+        ("safe.bareRepository=explicit", "all"), ("core.hooksPath=/dev/null", "x"),
+        ("core.fsmonitor=", "no-such-hook"), ("attr.tree=", "HEAD"), NO_ATTRIBUTES,
+    ]),
     ("Zed", &[WATCH, SIGNED]),
     ("SourceGit", &[
         ("core.quotepath=off", "true"), ("credential.helper=manager", "store"),
@@ -51,12 +56,13 @@ fn what_applications_set_is_answered_for_every_form_over_repository_values() {
             config(&h, setting.split_once('=').unwrap().0, otherwise);
         }
         let settings: Vec<&str> = settings.iter().map(|(setting, _)| *setting).collect();
-        // Under any value of these, in a file or not, these commands are git's.
+        // These read attributes, and leave a file of them that is not at an
+        // absolute path to git.
         let refused = |args: &[&str]| {
-            let is = |setting: Setting, names: &[&str]| {
-                settings.contains(&setting.0) && args.iter().any(|arg| names.contains(arg))
-            };
-            is(WATCH, &["ls-files"]) || is(SIGNED, &["log", "show"])
+            let reads = ["status", "diff", "show", "--others"];
+            settings.contains(&NO_ATTRIBUTES.0)
+                && args.iter().any(|arg| reads.contains(arg))
+                && !args.contains(&"submodule")
         };
         for (_, args) in gitd_proto::form::examples() {
             let expect = if refused(args) { Fallback } else { Native };
@@ -165,6 +171,7 @@ fn a_setting_the_rules_refuse_in_a_file_is_refused_before_the_command() {
         &["core.somethingNew=1"],
         &["status.showStash=true"],
         &["core.fsmonitor=no-such-hook"],
+        &["core.hooksPath="],
         &["gitoxide.core.refsNamespace=x"],
     ] {
         h.assert(&with(settings, &["status", "--porcelain"]), Fallback);
@@ -172,6 +179,58 @@ fn a_setting_the_rules_refuse_in_a_file_is_refused_before_the_command() {
     config(&h, "core.quotePath", "bogus");
     let form = &["-c", "core.quotepath=false", "status", "--porcelain"];
     h.assert(form, Fallback);
+}
+
+/// A setting that says off is as good as none.
+#[test]
+fn what_is_off_is_answered_and_what_is_on_is_left_to_git() {
+    let listing: &[&[&str]] = &[&["ls-files", "--stage", "--", "tracked.txt"], UNTRACKED[2]];
+    let signed: &[&[&str]] = &[
+        &["log", "-n", "1", "--format=%H"],
+        &["show", "HEAD:tracked.txt"],
+    ];
+    let mut h = Harness::new(Fixture::Clean);
+    write(&h, "new.txt", "untracked\n");
+    write(&h, "d/new.txt", "untracked\n");
+    let file = h.repo.path().join(".git/config");
+    let base = std::fs::read_to_string(&file).unwrap();
+    // The value on the command line, and in a file where it differs: gix does
+    // not tell an empty value there from none.
+    for (key, forms, value, leading, in_file) in [
+        ("core.fsmonitor", listing, "false", Native, Native),
+        ("core.fsmonitor", listing, "off", Native, Native),
+        ("core.fsmonitor", listing, "0", Native, Native),
+        ("core.fsmonitor", listing, "", Native, Fallback),
+        ("core.fsmonitor", listing, "true", Fallback, Fallback),
+        (
+            "core.fsmonitor",
+            listing,
+            "no-such-hook",
+            Fallback,
+            Fallback,
+        ),
+        ("log.showSignature", signed, "false", Native, Native),
+        ("log.showSignature", signed, "no", Native, Native),
+        ("log.showSignature", signed, "", Native, Native),
+        ("log.showSignature", signed, "true", Fallback, Fallback),
+        ("log.showSignature", signed, "1", Fallback, Fallback),
+    ] {
+        h.case.replace(format!("{key}={value}"));
+        for form in forms {
+            h.assert(&with(&[&format!("{key}={value}")], form), leading);
+            config(&h, key, value);
+            h.assert(form, in_file);
+            std::fs::write(&file, &base).unwrap();
+        }
+    }
+    // On, to git.
+    std::fs::write(&file, base + "[log]\n\tshowSignature\n").unwrap();
+    for form in signed {
+        h.assert(form, Fallback);
+    }
+    // Off, but git lists from the directory it is asked in.
+    h.cwd.push("d");
+    h.assert(&with(&[WATCH.0], UNTRACKED[2]), Fallback);
 }
 
 const UNTRACKED: [&[&str]; 3] = [

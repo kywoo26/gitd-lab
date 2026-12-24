@@ -11,14 +11,13 @@ const unstaged = 'd00/s01/file.txt';
 const missing = 'd00/s02/file.txt';
 const untracked = 'd00/s02/new.txt';
 
-export async function withAppScenarios(git, run) {
+export async function withAppScenarios(git, run, scratch = resolve('.scratch')) {
   const readCalls = async name => JSON.parse(await readFile(new URL(name, import.meta.url), 'utf8'));
   const best = await readCalls('calls-app-best.json');
   const typical = best.concat(await readCalls('calls-app-typical-extra.json'));
   assert.equal(best.length, 22);
   assert.equal(typical.length, 28);
 
-  const scratch = resolve('.scratch');
   await mkdir(scratch, { recursive: true });
   const dir = await mkdtemp(join(scratch, 'app-'));
   try {

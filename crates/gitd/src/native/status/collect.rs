@@ -71,6 +71,8 @@ pub(super) struct Changes {
 ///   (`attributes`);
 /// - a file has another size than the index records, but the content of the
 ///   index once its line endings are converted (`content::compare`);
+/// - untracked files are listed and the git directory is among them
+///   (`untracked::git_dir_unlisted`);
 /// - an ignore file that git would warn about (`rules`);
 /// - a directory could not be read (git warns), or holds something that
 ///   is neither file, link nor directory;
@@ -86,6 +88,9 @@ pub(super) fn changes(
     let repo = objects.repo();
     let index = plain_index(repo)?;
     super::rules::standard_excludes_quiet(repo)?;
+    if untracked != Untracked::No {
+        super::untracked::git_dir_unlisted(repo)?;
+    }
     let mut tracked = super::staged::staged(objects, &head_tree, &index, Some(copies))?;
     let judged = Judged::already(objects);
     let seen = compared(&judged, &index, untracked, Compare::SizeFirst, look)?;

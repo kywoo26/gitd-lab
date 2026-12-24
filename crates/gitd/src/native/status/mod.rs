@@ -177,7 +177,8 @@ fn supported(
 ///
 /// - sparse checkout: git looks at files the index says to skip;
 /// - an ignore or attributes file given by a relative path, which git
-///   takes from the caller's directory and gix from the daemon's;
+///   takes from the caller's directory and gix from the daemon's, or by an
+///   empty one, which git takes for no file and not for the default one;
 /// - `core.fsmonitor` naming a hook, which git would run.
 pub(super) fn worktree_supported(config: &gix::config::Snapshot<'_>) -> bool {
     let relative = |key: &str| {
@@ -191,6 +192,11 @@ pub(super) fn worktree_supported(config: &gix::config::Snapshot<'_>) -> bool {
         .is_some_and(|value| !BOOLEAN.iter().any(|word| value == *word));
     let sparse = config.boolean("core.sparseCheckout").unwrap_or(false);
     !(hook || sparse || relative("core.excludesFile") || relative("core.attributesFile"))
+}
+
+/// Whether git reads the index without a file system monitor.
+pub(super) fn unmonitored(config: &gix::config::Snapshot<'_>) -> bool {
+    config.string("core.fsmonitor").is_none() || config.boolean("core.fsmonitor") == Some(false)
 }
 
 /// Whether the caller's git would write the index it refreshed

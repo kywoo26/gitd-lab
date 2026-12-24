@@ -1133,7 +1133,7 @@ mod ls_files_conditions {
             ("core.quotePath", "true", Native),
             ("core.quotePath", "bogus", Fallback),
             ("core.fsmonitor", "true", Fallback),
-            ("core.fsmonitor", "false", Fallback),
+            ("core.fsmonitor", "false", Native),
             ("core.fsmonitor", "/nonexistent/hook", Fallback),
             ("core.untrackedCache", "true", Native),
             ("core.untrackedCache", "false", Native),
@@ -1610,7 +1610,7 @@ mod show {
             ("an unrelated textconv", &[("textconv.x", "y")], Native),
             (
                 "log.showSignature",
-                &[("log.showSignature", "false")],
+                &[("log.showSignature", "true")],
                 Fallback,
             ),
             (
