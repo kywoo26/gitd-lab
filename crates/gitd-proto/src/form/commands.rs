@@ -6,7 +6,7 @@
 macro_rules! gitd_commands {
     ($consumer:ident) => {
         $consumer! {
-            (args, encoding, repo, cwd, request)
+            (args, repo, cwd, request)
             rev_parse "rev-parse" => rev_parse::parse(args);
                 RevParseRev(rev: Rev) => rev_parse::revision(rev, repo);
                 | RevParse(parts: Vec<RevParsePart>) => rev_parse::answer(parts, repo, cwd);
@@ -20,7 +20,7 @@ macro_rules! gitd_commands {
                 CatFile(target: CatFile) => cat_file::answer(target, repo);
             show "show" => show::parse(args);
                 Show(target: Show) => show::answer(target, repo, cwd);
-            log "log" => log::parse(args, encoding).map(Form::Log);
+            log "log" => log::parse(args).map(Form::Log);
                 Log(log: Log) => log::answer(log, repo);
             for_each_ref "for-each-ref" => for_each_ref::parse(args).map(Form::ForEachRef);
                 ForEachRef(refs: ForEachRef) => for_each_ref::answer(refs, repo);

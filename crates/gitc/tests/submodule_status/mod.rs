@@ -20,6 +20,29 @@ fn submodule_status_paths_and_options() {
     harness.assert(SUB_STATUS, Native);
 }
 
+#[test]
+fn submodule_status_goes_by_leading_settings() {
+    let harness = Harness::new(Fixture::SubmoduleClean);
+    // A commit without a name, which git abbreviates.
+    for args in [
+        "remote remove origin",
+        "commit -q --allow-empty -m next",
+        "checkout -q --detach HEAD^",
+        "config core.abbrev 9",
+    ] {
+        let args = ["-C", "module"].into_iter().chain(args.split(' '));
+        let done = harness.git(&args.collect::<Vec<_>>());
+        assert!(done.status.success(), "{done:?}");
+    }
+    for (setting, expect) in [
+        ("core.abbrev=12", Native),
+        ("core.abbrev=bogus", Fallback),
+        ("submodule.module.active=false", Native),
+    ] {
+        harness.assert(&[&["-c", setting], SUB_STATUS].concat(), expect);
+    }
+}
+
 #[rustfmt::skip]
 const HISTORIES: &[(&str, Expect)] = &[
     ("", Native),

@@ -7,7 +7,8 @@
 //! pair is sent to one form, using the same round-robin order on every OS.
 //! With `GITD_CONFIG_VALUES_FULL=1` every form sees every key/value pair,
 //! including keys checked by other forms. An in-process answer must match git's
-//! stdout and exit code, with nothing on stderr.
+//! stdout and exit code, with nothing on stderr. The form whose turn it is gets
+//! the pair as a leading `-c` as well, which the rules take for one in a file.
 //! A key added to the rules is tried here without a change to this file.
 
 #![expect(
@@ -296,11 +297,28 @@ impl Worker {
         let (mut tried, mut native, mut wrong) = (0, 0, Vec::new());
         // Keys with few values start at different forms.
         let first = key.section.len() + key.name.len();
-        for (at, value) in corpus(key.value).into_iter().enumerate() {
-            if !full && (first + at) % turn.1 != turn.0 {
+        let values = corpus(key.value).into_iter().enumerate();
+        for ((at, value), leading) in
+            values.flat_map(|value| [(value.clone(), false), (value, true)])
+        {
+            if (leading || !full) && (first + at) % turn.1 != turn.0 {
                 continue;
             }
             self.set(key, value.as_deref());
+            let (mut argv, mut setting) = (argv.to_vec(), String::new());
+            if leading {
+                let Some(value) = &value else { continue };
+                self.append("");
+                for part in [Some(key.section), key.subsection.as_deref()]
+                    .into_iter()
+                    .flatten()
+                {
+                    setting = format!("{setting}{part}.");
+                }
+                setting = format!("{setting}{}={value}", key.name);
+                argv.splice(..0, ["-c", &setting]);
+            }
+            let argv = &argv[..];
             tried += 1;
             let Some((stdout, code)) = self.ask(argv) else {
                 continue;

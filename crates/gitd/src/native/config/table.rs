@@ -31,13 +31,21 @@ const COUNT: Value = Int(0, INT_MAX);
 )]
 const SIZE: Value = Int(0, u32::MAX as i64);
 
+/// git reads this on macOS alone. gix composes the names of files and refs
+/// wherever it is true.
+const PRECOMPOSE: Value = if cfg!(target_os = "macos") {
+    Bool
+} else {
+    OneOf(&["false", "no", "off", "0"])
+};
+
 const CORE: &[(&str, Value)] = &[
     ("repositoryformatversion", Int(0, 1)),
     ("filemode", Bool),
     ("bare", Bool),
     ("logallrefupdates", BoolOr(&["always"])),
     ("ignorecase", Bool),
-    ("precomposeunicode", Bool),
+    ("precomposeunicode", PRECOMPOSE),
     ("symlinks", Bool),
     ("autocrlf", BoolOr(&["input"])),
     ("safecrlf", BoolOr(&["warn"])),
@@ -598,6 +606,32 @@ const STATUS_RULES: &[Rule] = &[
 /// Settings of gix alone, which git passes over: another base for replace
 /// refs, another index, a namespace. In no file for any form.
 const GIX_RULES: &[Rule] = &[rule("gitoxide", Names::Any, Check::Refused)];
+
+/// What a leading `-c` must not say besides, for any form: where git does not
+/// treat it as the last line of a file. git reads the format and the place of
+/// a repository from its own files alone (`setup.c`, `check_repo_format`),
+/// gix from `-c` too. git reads the file a `-c include.path` names, gix does
+/// not. And `safe.*` says whether to trust the repository at all.
+pub(super) const COMMAND_LINE_RULES: &[Rule] = &[
+    rule(
+        "core",
+        Names::None,
+        Check::Partial(&[
+            ("repositoryformatversion", OneOf(&[])),
+            ("bare", OneOf(&[])),
+            ("worktree", OneOf(&[])),
+        ]),
+    ),
+    rule("extensions", Names::Any, Check::Refused),
+    rule("include", Names::Any, Check::Refused),
+    rule("includeif", Names::Any, Check::Refused),
+    rule(
+        "safe",
+        Names::None,
+        Check::Strict(&[("barerepository", OneOf(&["all", "explicit"]))]),
+    ),
+    rule("safe", Names::Named, Check::Refused),
+];
 
 // Keep a rule common if a startup configuration reader in any supported
 // Git version reads it for all commands.

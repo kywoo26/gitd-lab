@@ -1145,7 +1145,9 @@ mod ls_files_conditions {
             ("core.splitIndex", "true", Native),
             ("core.symlinks", "false", Native),
             ("core.protectNTFS", "true", Native),
-            ("core.precomposeUnicode", "true", Native),
+            ("core.precomposeUnicode", "false", Native),
+            #[cfg(not(target_os = "macos"))]
+            ("core.precomposeUnicode", "true", Fallback),
             ("core.trustctime", "false", Native),
             ("core.checkStat", "minimal", Native),
             ("core.preloadIndex", "true", Native),
@@ -1327,6 +1329,10 @@ mod show {
             for call in calls("HEAD:tracked.txt") {
                 harness.assert(&argv(&call), expect);
             }
+            // Settings that `show` does not read.
+            let mut args = vec!["-c", "core.pager=cat", "-c", "x.y=z"];
+            args.extend(["show", "--textconv", "HEAD:tracked.txt"]);
+            harness.assert(&args, expect);
             for name in [
                 "HEAD:missing",
                 "HEAD:",
@@ -1342,22 +1348,6 @@ mod show {
             for args in [
                 &["show", "--no-textconv", "HEAD:tracked.txt"][..],
                 &["show", "--textconv", "HEAD:tracked.txt", "HEAD:tracked.txt"],
-                &[
-                    "-c",
-                    "core.pager=cat",
-                    "show",
-                    "--textconv",
-                    "HEAD:tracked.txt",
-                ],
-                &[
-                    "-c",
-                    "i18n.logOutputEncoding=UTF-8",
-                    "-c",
-                    "x.y=z",
-                    "show",
-                    "--textconv",
-                    "HEAD:tracked.txt",
-                ],
             ] {
                 harness.assert(args, Fallback);
             }

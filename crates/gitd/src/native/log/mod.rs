@@ -4,9 +4,8 @@
 //!    joined.
 //! 2. repository: history as git sees it is the history in the objects
 //!    (no shallow file, grafts or replace refs) and no signature output.
-//!    Any template needs UTF-8 output (`-c i18n.logOutputEncoding=UTF-8`,
-//!    or an `i18n` encoding git takes for UTF-8, or none) and mailmap
-//!    files git opens without error. `%aN`/`%aE` also need the mailmap of
+//!    Any template needs UTF-8 output (an `i18n` encoding git takes for
+//!    UTF-8, or none) and mailmap files git opens without error. `%aN`/`%aE` also need the mailmap of
 //!    the work tree only (`mailmap`). A template that reads more than ids
 //!    also needs commits git reads as written (`commit`) and the default
 //!    decoration set (`decorations`).
@@ -186,7 +185,7 @@ impl Readers {
         let mut readers = Self::default();
         // git formats in UTF-8 and converts the whole output, ids too, to
         // the log output encoding.
-        if !log.utf8_output && !output_in_utf8(repo)? {
+        if !output_in_utf8(repo)? {
             return None;
         }
         // `%aN`/`%aE` read the mailmap to map with it. `log` also reads it

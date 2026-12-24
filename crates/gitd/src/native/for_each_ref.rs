@@ -139,12 +139,6 @@ fn check_repository(form: &ForEachRef, repo: &Repository) -> Option<()> {
     {
         return None;
     }
-    // gix applies precomposeUnicode even where Git ignores it.
-    if !cfg!(target_os = "macos")
-        && repo.config_snapshot().boolean("core.precomposeUnicode") == Some(true)
-    {
-        return None;
-    }
     let linked = (repo.git_dir() != dir).then_some(repo.git_dir());
     for base in std::iter::once(dir).chain(linked) {
         let refs = base.join("refs");

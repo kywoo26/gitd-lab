@@ -54,9 +54,16 @@ native git 2.56.0 기준선([R5](research/R5-target-repos-baseline.md))에서 �
 
 명령 이름, 파서, `Form` 변형, 응답 함수는 `gitd-proto/src/form/commands.rs`의 같은 행에 등록한다. 이 표로 클라이언트·데몬 공용 파서와 데몬의 빠짐없는 분기를 만든다. 기존 명령의 옵션이나 atom은 그 명령의 인자 타입과 응답 모듈에서 확장한다. 새 명령을 맡은 PR은 등록 행과 대표 argv를 추가하고, 그 명령이 읽는 설정과 작업 트리 조건도 확인한다.
 
-명령 앞의 `-c core.quotepath=false` 또는 `-c core.quotepath=true`는 한 번만 받는다. 키는 대소문자를 구분하지 않고 명령행 값은 소문자 `true`와 `false`만 받는다. `-c`에 `FALSE`, `off`, `0`, `no` 같은 다른 표기를 쓰면 출력 전에 fallback한다. 설정 파일의 `core.quotePath`는 불리언 규칙에 따라 `yes`·`no`, `on`·`off`, `1`·`0`도 허용한다. 함께 쓸 수 있는 다른 `-c`는 `log`와 `show` 앞의 `-c i18n.logOutputEncoding=UTF-8`뿐이다.
+명령 앞의 `-c <키>=<값>`은 git처럼 가장 나중에 읽는 설정 파일로 다룬다. 모든 명령이 몇 번이든 받고, 이 요청에만 적용한다. 받을 키의 목록은 따로 없다. gix의 명령행 설정으로 넘겨 설정 파일과 같은 규칙 표로 판정하므로, 파일에서 받는 값은 `-c`로도 받고 파일에서 거절하는 값은 뒤의 `-c`가 덮어도 거절한다. git이 서브모듈 안에서 도는 git에 `-c`를 넘기듯, 데몬도 서브모듈을 같은 설정으로 연다.
 
-저장소를 열 때 명령행 설정을 이 요청에만 적용해 `status`·`diff`·`ls-files`의 경로 인용과 `config --get core.quotePath`에 반영한다. `false`여도 큰따옴표와 탭은 이스케이프한다. `-z`를 쓰면 경로 바이트를 그대로 내보낸다.
+`-c`가 설정 파일과 다르게 읽히는 아래 경우는 출력 전에 fallback한다. 앞의 셋은 규칙 표의 `COMMAND_LINE_RULES`에, 마지막은 `form::parse`에 있다.
+
+- git이 저장소의 설정 파일에서만 읽는 `core.bare`, `core.worktree`, `core.repositoryFormatVersion`, `extensions.*`. git은 `-c`를 무시하고 gix는 `core.worktree`를 따른다.
+- 다른 파일을 읽게 하는 `include.path`와 `includeIf.*`. gix는 `-c`에서 온 것을 읽지 않는다.
+- 저장소를 믿을지 정하는 `safe.*`. `safe.bareRepository=all|explicit`만 받는다.
+- 표기를 gix가 git과 다르게 읽는 것: `=`이 없는 것, 키나 값의 앞뒤에 공백이 있는 것(git은 그대로 읽고 gix는 잘라 낸다), section 이름이 빈 키.
+
+`core.quotePath`가 `false`여도 `status`·`diff`·`ls-files`는 큰따옴표와 탭을 이스케이프한다. `-z`를 쓰면 경로 바이트를 그대로 내보낸다.
 
 설정 파일에 `[gitoxide]` section의 키가 하나라도 있으면 모든 명령을 fallback한다(`native/config`). Git은 이 section을 무시하지만 gix는 이것으로 교체 ref의 경로, index 파일, ref namespace 등을 바꾼다. gix가 환경 변수로 만든 같은 이름의 section은 답을 바꾸는 `GIX_PARSE_PRECIOUS`만 막는다.
 

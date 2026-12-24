@@ -162,18 +162,12 @@ export function rewrite(argv, input, skip) {
 
   const globals = [];
   let i = 0;
-  let encoding = false;
   for (; argv[i]?.startsWith('-'); i++) {
     if (argv[i] === '-C') {
       if (undo('-C <디렉터리>')) i++; else globals.push(argv[i], argv[++i]);
     } else if (argv[i] === '-c') {
-      const setting = argv[++i];
-      const command = argv.slice(i + 1).find((arg, at, rest) => !arg.startsWith('-') && !['-c', '-C'].includes(rest[at - 1]));
-      const utf8 = setting === 'i18n.logOutputEncoding=UTF-8';
-      // Only log and show take the encoding.
-      const keep = utf8 ? ['log', 'show'].includes(command) : /^core\.quotepath=(?:true|false)$/i.test(setting);
-      if (keep || !undo(lead)) globals.push('-c', setting);
-      if (utf8 && !keep) encoding = true;
+      // gitd judges a setting by its value and the command: `explain` says which calls need the piece.
+      if (undo(lead)) i++; else globals.push(argv[i], argv[++i]);
     } else if (['--no-pager', '--no-optional-locks'].includes(argv[i])) globals.push(argv[i]);
     else throw new Error(`unknown option before the command: ${argv[i]}`);
   }
@@ -183,9 +177,7 @@ export function rewrite(argv, input, skip) {
 
   const covered = whole.find(([, form]) => form.test(words.join(' ')));
   if (covered) return done(undo(covered[0]) ? ['rev-parse', 'HEAD'] : words);
-  const result = done(call(words));
-  // `stash list` becomes a log, which takes the encoding that stash does not.
-  return skip === lead && encoding ? { ...result, argv: [...globals, 'rev-parse', 'HEAD'] } : result;
+  return done(call(words));
 
   function call([command, ...args]) {
     const has = (...names) => args.some(arg => names.includes(arg));

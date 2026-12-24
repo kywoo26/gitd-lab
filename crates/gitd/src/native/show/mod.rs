@@ -1,8 +1,6 @@
 //! `git show [--textconv] <rev>:<path>`.
 //!
-//! 1. arguments: `form::TreePath`, with optional `--textconv` and, if the caller
-//!    sets it, `-c i18n.logOutputEncoding=UTF-8`, which `show` does not use
-//!    for a blob.
+//! 1. arguments: `form::TreePath`, with optional `--textconv`.
 //! 2. repository: `show` of a blob prints its bytes, unless a driver of the
 //!    path has a `textconv` (`diff.<driver>.textconv`; Git for Windows sets
 //!    one for `astextplain`), so no attribute file may name such a driver for

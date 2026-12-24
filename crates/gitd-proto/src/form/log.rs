@@ -53,8 +53,6 @@ pub struct Log {
     pub nul: bool,
     /// Never empty: git writes nothing at all for an empty template.
     pub template: Vec<Part>,
-    /// `-c i18n.logOutputEncoding=UTF-8` came before `log`.
-    pub utf8_output: bool,
 }
 
 impl Log {
@@ -78,7 +76,7 @@ impl Log {
 ///
 /// A count is plain decimal digits. git also takes a sign and leading
 /// blanks, and a negative count means no limit; those stay with git.
-pub(super) fn parse(args: &[String], utf8_output: bool) -> Option<Log> {
+pub(super) fn parse(args: &[String]) -> Option<Log> {
     let (options, explicit) = match args {
         [options @ .., end] if end == "--" => (options, true),
         _ => (args, false),
@@ -142,7 +140,6 @@ pub(super) fn parse(args: &[String], utf8_output: bool) -> Option<Log> {
         ending,
         nul,
         template,
-        utf8_output,
     })
 }
 
@@ -222,7 +219,7 @@ mod tests {
 
     fn parsed(args: &[&str]) -> Option<Log> {
         let args: Vec<String> = args.iter().map(|&arg| arg.to_owned()).collect();
-        parse(&args, false)
+        parse(&args)
     }
 
     fn log(max_count: u32, ending: Ending) -> Log {
@@ -234,7 +231,6 @@ mod tests {
             ending,
             nul: false,
             template: vec![Part::Hash],
-            utf8_output: false,
         }
     }
 
@@ -303,9 +299,8 @@ mod tests {
         ];
         for (template, expected) in cases {
             let args = ["-1".to_owned(), format!("--format={template}")];
-            let parsed = parse(&args, true).unwrap();
+            let parsed = parse(&args).unwrap();
             assert_eq!(&parsed.template, expected, "{template}");
-            assert!(parsed.utf8_output);
         }
     }
 

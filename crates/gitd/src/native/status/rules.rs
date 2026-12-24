@@ -6,6 +6,8 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use gix::bstr::ByteSlice as _;
+use gix::glob::pattern::Case;
+use gix::ignore::{Search, search::Ignore};
 
 use super::lines;
 
@@ -54,29 +56,42 @@ pub(in crate::native) fn ignore_files_quiet(
 }
 
 /// Git initializes the repository and user excludes for status even with -uno.
+///
+/// gix matches these, unlike a `.gitignore`, against the root of the work
+/// tree too, as a directory without a name. Where `*` or `*/` excludes it,
+/// nothing below is untracked to gix, whatever git makes of the other rules.
 pub(in crate::native) fn standard_excludes_quiet(repo: &gix::Repository) -> Option<()> {
     let ignore_case = ignore_case(repo)?;
-    plain_ignore_file(&repo.common_dir().join("info/exclude"), true, ignore_case)?;
     let named = repo.config_snapshot().trusted_path("core.excludesFile");
-    if let Some(file) = named.ok()?.or_else(|| user_file("ignore")) {
-        plain_ignore_file(&file, true, ignore_case)?;
+    let user = named.ok()?.or_else(|| user_file("ignore"));
+    let mut excludes = Search::default();
+    // The last rule that matches decides, as in `Search::from_git_dir`.
+    for file in user
+        .into_iter()
+        .chain([repo.common_dir().join("info/exclude")])
+    {
+        let text = plain_ignore_file(&file, true, ignore_case)?;
+        excludes
+            .add_patterns_buffer(&text, file, None, Ignore::default())
+            .ok()?;
     }
-    Some(())
+    let root = excludes.pattern_matching_relative_path("".into(), Some(true), Case::Sensitive);
+    root.is_none_or(|rule| rule.pattern.is_negative())
+        .then_some(())
 }
 
-/// An ignore file git reads as gix does and without a warning, or none:
-/// not too large, and of the common shape (`lines::common`). Where a
-/// directory can be opened, git opens one of that name and gets nothing
-/// out of it, without a word.
-fn plain_ignore_file(file: &Path, follow: bool, ignore_case: bool) -> Option<()> {
+/// The text of an ignore file git reads as gix does and without a warning,
+/// or of none: not too large, and of the common shape (`lines::common`).
+/// Where a directory can be opened, git opens one of that name and gets
+/// nothing out of it, without a word.
+fn plain_ignore_file(file: &Path, follow: bool, ignore_case: bool) -> Option<Vec<u8>> {
     if cfg!(unix) && !follow && file.symlink_metadata().is_ok_and(|found| found.is_dir()) {
-        return Some(());
+        return Some(Vec::new());
     }
-    let plain = match read(file, follow)? {
-        Found::File(text) => lines::common(&text, ignore_case),
-        Found::Nothing => true,
-    };
-    plain.then_some(())
+    match read(file, follow)? {
+        Found::File(text) => lines::common(&text, ignore_case).then_some(text),
+        Found::Nothing => Some(Vec::new()),
+    }
 }
 
 pub(super) enum Found {

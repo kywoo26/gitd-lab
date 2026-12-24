@@ -284,6 +284,40 @@ fn submodule_states_match_git() {
     run(conditions::REFUSALS, without_system_line_endings);
 }
 
+/// git hands the caller's `-c` on to the status it runs inside.
+#[test]
+fn leading_settings_reach_the_status_inside() {
+    let h = Harness::new(Fixture::SubmoduleClean);
+    without_system_line_endings(&h);
+    nested(&h);
+    untracked(&h);
+    write(&h, "module/inner/new.txt", "new\n");
+    write(&h, "ignore", "new.txt\n");
+    let ignore = h.repo.path().join("ignore");
+    let ignore = format!("core.excludesFile={}", ignore.display());
+    let none = "status.showUntrackedFiles=no";
+    let cases: &[(&[&str], Expect)] = &[
+        (&[none], Native),
+        (&[none, "status.showUntrackedFiles=all"], Native),
+        (&[&ignore, r#"core.editor="a b" c"#], Native),
+        // Only the status inside a diff reads this one, overridden or not.
+        (&["status.branch=bogus", "status.branch=false"], Fallback),
+        (&["color.status.header=bogus"], Fallback),
+    ];
+    for opposite in ["all", "no"] {
+        for (settings, expect) in cases {
+            for args in [cases::V2_BRANCH, DESKTOP, V1, DIFF] {
+                let settings = settings.iter().flat_map(|setting| ["-c", *setting]);
+                let argv: Vec<&str> = settings.chain(args.iter().copied()).collect();
+                h.assert(&argv, *expect);
+            }
+        }
+        let inside = ["config", "status.showUntrackedFiles", opposite];
+        git_in(&h, "module", &inside);
+        modified(&h);
+    }
+}
+
 #[test]
 fn files_inside_that_differ_in_line_endings_match_git() {
     let harness = Harness::new(Fixture::SubmoduleClean);

@@ -11,7 +11,7 @@ use std::path::Path;
 use gix::index::entry::{Flags, Mode};
 use gix::{ObjectId, Repository};
 
-use super::config::{Value, valid};
+use super::config::{Value, from_command_line, valid};
 use super::revision::resolve;
 use gitd_proto::form::{Form, Rev};
 
@@ -52,6 +52,7 @@ pub(super) fn answer(repo: &Repository, cwd: &Path) -> Option<Vec<u8>> {
         return None;
     }
     let modules = mappings(root)?;
+    let settings = from_command_line(repo);
     let prefix: Vec<_> = cwd
         .strip_prefix(root)
         .ok()?
@@ -75,7 +76,7 @@ pub(super) fn answer(repo: &Repository, cwd: &Path) -> Option<Vec<u8>> {
 
         let child = if metadata(&checkout.join(".git")).ok()?.is_some() {
             Some(
-                super::open(&checkout, &Form::RevParseRev(Rev::Head), None, None)
+                super::open(&checkout, &Form::RevParseRev(Rev::Head), &settings, None)
                     .ok()
                     .filter(|(r, _)| r.workdir() == Some(checkout.as_path()))?,
             )

@@ -45,6 +45,8 @@ pub(super) struct Look {
 #[derive(Clone)]
 pub(super) struct Submodules {
     pub(super) workdir: PathBuf,
+    /// The caller's `-c`, which that status goes by as well.
+    pub(super) settings: Vec<String>,
     pub(super) look: Look,
     pub(super) plain: bool,
 }
@@ -89,8 +91,8 @@ impl Submodules {
             untracked,
             ignore_submodules: None,
         };
-        let (repo, packed) =
-            crate::native::open(&dir, &Form::Status(status.clone()), None, None).ok()?;
+        let form = Form::Status(status.clone());
+        let (repo, packed) = crate::native::open(&dir, &form, &self.settings, None).ok()?;
         (repo.workdir() == Some(dir.as_path())).then_some(())?;
         let mut dirty = Dirty {
             new_commits: resolve(&repo, &Rev::Head)? != recorded,
