@@ -79,7 +79,6 @@ fn plain_ignore_file(file: &Path, follow: bool, ignore_case: bool) -> Option<()>
     plain.then_some(())
 }
 
-#[derive(Clone, PartialEq, Eq)]
 pub(super) enum Found {
     /// A file with this text.
     File(Vec<u8>),

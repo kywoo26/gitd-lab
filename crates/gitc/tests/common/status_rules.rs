@@ -187,7 +187,7 @@ const STATES: &[Case] = &[
     case(
         "attributes in the index are a malformed commit",
         |h| {
-            write(h, ".git/raw", "parent 12\n!tracked.txt text\n");
+            write(h, ".git/raw", "parent 12\ntracked.txt ident\n");
             let args = ["hash-object", "-t", "commit", "-w", "--literally"];
             let id = h.git(&[&args[..], &[".git/raw"]].concat()).stdout;
             let id = String::from_utf8(id).unwrap();

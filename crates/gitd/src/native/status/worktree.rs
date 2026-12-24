@@ -160,8 +160,11 @@ pub(super) fn compared(
         super::rules::ignore_files_quiet(repo, tracked.chain(found))?;
     }
     for (path, _, _, state) in &seen.changed {
-        if *state == Worktree::Deleted {
-            gone(workdir, path)?;
+        // git calls a tracked path that is now a directory with a `.git`
+        // in it a type change to a submodule, where gix sees a deletion.
+        let dir = workdir.join(gix::path::from_bstr(path.as_bstr()).ok()?);
+        if *state == Worktree::Deleted && holds_repository(&dir)? {
+            return None;
         }
     }
     let blob_read = by_content && seen.candidates.iter().any(Candidate::blob_read);
@@ -170,13 +173,6 @@ pub(super) fn compared(
         untracked: seen.untracked,
         blob_read,
     })
-}
-
-/// `None` if the tracked `path` is now a directory with a `.git` in it: git
-/// calls that a type change to a submodule, where gix sees a deletion.
-fn gone(workdir: &Path, path: &BString) -> Option<()> {
-    let dir = workdir.join(gix::path::from_bstr(path.as_bstr()).ok()?);
-    (!holds_repository(&dir)?).then_some(())
 }
 
 /// Git treats a zero stat size on a nonempty blob as smudged
@@ -282,10 +278,17 @@ impl Seen {
                 content_change: Some(size),
                 set_entry_stat_size_zero: racy,
             }) => {
-                let path = path.to_owned();
-                let candidate = Candidate::new(path, entry, *size, *executable_bit_changed, *racy);
-                self.candidates.push(candidate);
-                return;
+                return self.candidates.push(Candidate {
+                    path: path.to_owned(),
+                    mode: entry.mode,
+                    id: entry.id,
+                    size: *size,
+                    executable_bit_changed: *executable_bit_changed,
+                    racy: *racy,
+                    applied: None,
+                    same: None,
+                    one_way: false,
+                });
             }
             // git takes anything that is neither file nor link for a file.
             EntryStatus::Change(Change::Type { worktree_mode })
@@ -293,15 +296,8 @@ impl Seen {
             {
                 Worktree::Changed(*worktree_mode)
             }
-            // `Compare` says something of every file it is asked about.
-            EntryStatus::Change(
-                Change::Type { .. }
-                | Change::SubmoduleModification(_)
-                | Change::Modification { .. },
-            )
-            | EntryStatus::NeedsUpdate(_)
-            | EntryStatus::Conflict { .. }
-            | EntryStatus::IntentToAdd => {
+            // `Compare` has every file it is asked about for a change.
+            _ => {
                 self.refused = true;
                 return;
             }

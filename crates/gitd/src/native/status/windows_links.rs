@@ -82,7 +82,7 @@ fn plain_target(
     if size >= 260 {
         return None;
     }
-    super::attributes::Attributes::new(judged, index)?.line_endings(name)?;
+    super::attributes::Attributes::new(judged, index)?.of(name, false)?;
     // The only remaining conversion, CRLF, preserves a path with no newline.
     let mut bytes = Vec::new();
     std::fs::File::open(path)

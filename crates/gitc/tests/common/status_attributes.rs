@@ -27,6 +27,7 @@ const STATES: &[&str] = &[
     r"user=F text; f=a\n; commit; git config core.ignoreCase true; f=a\r\n => F F",
     r"dir=f -text; DIR/.gitattributes=f text; DIR/f=a\n; f=a\n; commit; git config core.ignoreCase true; DIR/f=a\r\n; f=b\n => F F",
     r"DIR/.gitattributes=f text; DIR/a=a\n; f=a\n; commit; git config core.ignoreCase true; DIR/a=b\n; f=a\r\n => N N",
+    r"DIR/.gitattributes=f text; DIR/a=a\n; DIRX/b=a\n; f=a\n; commit; git config core.ignoreCase true; DIR/a=b\n; DIRX/b=b\n; f=a\r\n => N N",
     // A macro means what the file with the last word on it says.
     r"top=[attr]binary text\nf binary; f=a\nb\n; commit; f=a\r\nb\r\n => F F",
     r"user=[attr]a text; top=[attr]a -text\nf a; f=a\nb\n; commit; f=a\r\nb\r\n => N N",
@@ -43,12 +44,19 @@ const STATES: &[&str] = &[
     // The entry is a link to the text of `other`, `f text`. git reads that.
     r"other=f text; f=a\n; commit; git update-index --add --cacheinfo 120000,430939484c4ce02b76d7f7789b92f3023c9e9171,.gitattributes; f=a\r\n => F F",
     r"other=f text; f=a\n; commit; git update-index --add --cacheinfo 120000,430939484c4ce02b76d7f7789b92f3023c9e9171,.gitattributes; f=b\nc\n => F F",
+    // Where gix's stack has another file or macro win, little else may be odd.
+    r"dir=f filter=lower; f=one\n; commit; info=f -filter; spoil; f=ONE\n => F F",
+    r"user=[attr]a filter=lower; top=[attr]a -filter\nf a; f=one\n; commit; spoil; f=ONE\n => F F",
+    r"user=f filter=lower; deep=f -filter; f=one\n; commit; git update-index --chmod=+x dir/deep/.gitattributes; rm deep; spoil; f=ONE\n => F F",
+    r"dir=f filter=lower; f=one\n; commit; info=f -filter; git config core.safecrlf true; f=ONE\n => F F",
+    r"link a; commit; deep=f ident; info=f -ident; git config attr.tree HEAD; link b => F F",
     // What converts the line endings, and what does not.
     r"f=a\n; commit; git config core.autocrlf true; f=a\r\n => F F",
     r"top=f crlf=input; f=a\nb\n; commit; f=a\r\nb\r\n => F F",
     r"top=f text -crlf; f=a\nb\n; commit; f=a\r\nb\r\n => F F",
     r"top=f -text eol=lf; f=a\nb\n; commit; f=a\r\nb\r\n => N N",
-    r"top=f text=auto eol=crlf; f=a\n; commit; f=b\n => N F",
+    r"top=f text=auto eol=crlf; f=a\n; commit; git config core.safecrlf warn; f=b\n => N F",
+    r"top=f text=auto eol=crlf; f=a\n; commit; f=b\n; chmod 755 f => N N",
     r"git config core.eol crlf; top=f text; f=a\n; commit; f=b\n => N F",
     r"top=f eol=lf; f=a\nb\n; commit; f=a\r\nb\r\n => F F",
     r"top=f text=auto eol=lf; f=a\0\nb\n; commit; f=a\0\r\nb\r\n => N N",
@@ -64,6 +72,14 @@ const STATES: &[&str] = &[
     r"f=a\r\n; commit; git config core.autocrlf true; touch f => N F",
     r"f=a\r\n; commit; git config core.autocrlf true; touch f; spoil => F F",
     r"git config core.safecrlf false; git config core.autocrlf true; f=a\r\nb\r\n; commit; spoil; f=A\r\nb\r\n => F F",
+    // With `core.safecrlf` on, a checkout has to give the line endings back.
+    r"top=f text=auto eol=crlf; f=a\n; commit; git config core.safecrlf true; spoil; f=b\n => F F",
+    r"top=f text=auto eol=crlf; f=a\n; commit; git config core.safecrlf true; touch f => F F",
+    r"top=f text=auto eol=crlf; f=a\n; commit; git config core.safecrlf true; f=b\nc\n => N F",
+    // The file is read if its size is the same, and objects may be then.
+    r"f=a\n; commit; chmod 100 f => F F",
+    r"f=a\n; commit; info=f -text; git config core.autocrlf true; git config diff.autoRefreshIndex false; git replace HEAD HEAD~1; f=b\n => F F",
+    r"top=f text=other; f=a\n; commit; git config diff.autoRefreshIndex false; git replace HEAD HEAD~1; f=b\n => F F",
     // A large file, whose length is looked at first.
     r"top=f text; big=\0\nb\n; commit; big=\0\r\nb\n => F F",
     r"git config core.autocrlf true; big=a\r\n; commit; big=a\r\nb\r\n => N N",
@@ -73,8 +89,10 @@ const STATES: &[&str] = &[
     r"top=f text; f=a\nb\n; commit; git read-tree HEAD; f=a\r\nb\r\n => N F",
     r"git config core.autocrlf true; f=; commit; f=a\r\n; chmod 0 f => N F",
     // A link is not converted, but a file that stands for one is.
-    r"link a; commit; info=f filter=lower; link longer => N N",
-    r"link a; commit; deep=!f text; link longer => N F",
+    r"link a; commit; info=f ident; spoil; link b => F F",
+    r"link a; commit; deep=!f text; spoil; link a => F F",
+    r"top=!f text; link a; commit; git rm -q .gitattributes; git commit -qm x; git config attr.tree HEAD~1; link b => N F",
+    r"top=!f text; link a; commit; git rm -q .gitattributes; git commit -qm x; git config attr.tree HEAD~1; git config core.symlinks false; link b => F F",
     r"git config core.autocrlf true; link a; commit; git config core.symlinks false; link longer; dir/deep/longer=a => N N",
     r"git config core.autocrlf true; link a; commit; git config core.symlinks false; rm f; f=longer\n => N F",
     r"git config core.autocrlf true; link a\nb\n; commit; git config core.symlinks false; rm f; f=a\r\nb\r\n => F F",
@@ -112,12 +130,13 @@ fn make(h: &Harness, steps: &str) {
         _ => root.join(name),
     };
     let file = path("f");
+    // git may compare what is as new as the index, so there is nothing else.
+    git(h, &["rm", "-qr", "."]);
     fs::create_dir_all(file.parent().unwrap()).unwrap();
-    let user = path("user");
     for (key, value) in [
         ("core.autocrlf", "false"),
         ("core.eol", "lf"),
-        ("core.attributesFile", user.to_str().unwrap()),
+        ("core.attributesFile", path("user").to_str().unwrap()),
         ("filter.lower.clean", "sed s/ONE/one/"),
     ] {
         git(h, &["config", key, value]);

@@ -39,13 +39,8 @@ pub(crate) fn check(h: &Harness, dir: &str, file: &str, forms: &[&[&str]]) {
         ("CRLF to LF", &crlf, lf.clone(), true),
         ("LF to CRLF", &lf, crlf.clone(), true),
         ("CRLF to both", &crlf, crlf.replacen("\r\n", "\n", 1), true),
-        ("CRLF to LF, and more", &crlf, lf.clone() + "more\n", false),
-        (
-            "LF to CRLF, and more",
-            &lf,
-            crlf.clone() + "more\r\n",
-            false,
-        ),
+        ("CRLF to LF, more", &crlf, lf.clone() + "more\n", false),
+        ("LF to CRLF, more", &lf, crlf.clone() + "more\r\n", false),
         ("a line", &crlf, crlf.clone() + "more\r\n", false),
         ("the same size", &lf, lf.replacen("two", "TWO", 1), false),
     ];

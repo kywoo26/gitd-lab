@@ -8,6 +8,7 @@ use std::io::{Read as _, Seek as _};
 use std::path::Path;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
+use std::thread::Builder;
 
 use gix::ObjectId;
 use gix::bstr::{BString, ByteSlice as _};
@@ -16,7 +17,7 @@ use gix::filter::plumbing::eol::{AttributesDigest, Configuration, convert_to_git
 use gix::index::entry::Mode;
 use gix::objs::Kind;
 
-use super::attributes::{Attributes, endings};
+use super::attributes::{Applied, Attributes};
 use crate::native::objects::{Handle, Judged, Objects};
 
 /// From this size on, the length of a file is looked at before the content.
@@ -38,63 +39,42 @@ pub(super) struct Candidate {
     pub(super) path: BString,
     pub(super) mode: Mode,
     pub(super) id: ObjectId,
-    size: Size,
+    pub(super) size: Size,
     pub(super) executable_bit_changed: bool,
     /// Its stat data is what the index records, but as new as the index.
     pub(super) racy: bool,
-    link: bool,
-    /// `Binary` for a link, which git does not convert.
-    endings: AttributesDigest,
-    found: Found,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Found {
-    /// Not read, or not to be read.
-    Unread,
-    Other,
-    /// Another content, whose line endings a checkout would not give back.
-    OneWay,
-    Same,
+    /// What the attributes make of it, or `None` for a link.
+    pub(super) applied: Option<Applied>,
+    /// Whether it is what the index has, if it was read.
+    pub(super) same: Option<bool>,
+    /// A checkout would not give its line endings back.
+    pub(super) one_way: bool,
 }
 
 impl Candidate {
-    pub(super) fn new(
-        path: BString,
-        entry: &gix::index::Entry,
-        size: Size,
-        executable_bit_changed: bool,
-        racy: bool,
-    ) -> Self {
-        Self {
-            path,
-            mode: entry.mode,
-            id: entry.id,
-            size,
-            executable_bit_changed,
-            racy,
-            link: false,
-            endings: AttributesDigest::Binary,
-            found: Found::Unread,
-        }
-    }
-
     pub(super) fn changed(&self) -> bool {
-        self.found != Found::Same || self.executable_bit_changed
+        self.same != Some(true) || self.executable_bit_changed
     }
 
-    /// Whether git reads the blob of the index to compare the file.
+    /// Whether git, or this, may read the blob of the index to compare it.
     pub(super) fn blob_read(&self) -> bool {
-        self.mode == Mode::SYMLINK || self.endings.is_auto_text()
+        let read = |it: Applied| it.guessed || it.contested;
+        self.mode == Mode::SYMLINK || self.applied.is_some_and(read)
     }
 
-    /// Whether every git finds a change without reading the file.
+    /// `Binary` for a link, which git does not convert.
+    fn endings(&self) -> AttributesDigest {
+        self.applied
+            .map_or(AttributesDigest::Binary, |it| it.endings)
+    }
+
+    /// Whether the size makes the file a change to every git.
     fn settled(&self) -> bool {
-        let converted = self.endings != AttributesDigest::Binary && !self.id.is_empty_blob();
-        self.executable_bit_changed || self.size.changed && !converted
+        let converted = self.endings() != AttributesDigest::Binary && !self.id.is_empty_blob();
+        self.size.changed && (self.executable_bit_changed || !converted)
     }
 
-    /// Finds out what the file is, and with `safe` whether it is `OneWay`.
+    /// Finds out what the file is, and with `safe` whether it is `one_way`.
     /// `None` if it or a blob git needs cannot be read.
     fn compare(
         &mut self,
@@ -107,10 +87,10 @@ impl Candidate {
         let kind = self.id.kind();
         let hash = |bytes: &[u8]| gix::objs::compute_hash(kind, Kind::Blob, bytes).ok();
         let mut one_way = false;
-        let id = if self.link {
+        let id = if self.applied.is_none() {
             let target = gix::path::into_bstr(path.read_link().ok()?).ok()?;
             hash(&gix::path::to_unix_separators_on_windows(target))?
-        } else if self.endings == AttributesDigest::Binary {
+        } else if self.endings() == AttributesDigest::Binary {
             let (file, size) = (&mut open(&path, self.size.bytes)?, self.size.bytes);
             let (progress, stop) = (&mut gix::progress::Discard, &AtomicBool::new(false));
             gix::objs::compute_stream_hash(kind, Kind::Blob, file, size, progress, stop).ok()?
@@ -118,7 +98,7 @@ impl Candidate {
             let mut file = open(&path, self.size.bytes)?;
             let large = self.size.changed && self.size.bytes >= LARGE;
             if large && self.other_length(&mut file, objects?)? {
-                self.found = Found::Other;
+                self.same = Some(false);
                 return Some(());
             }
             let (mut bytes, size) = (Vec::new(), self.size.bytes);
@@ -137,7 +117,7 @@ impl Candidate {
                     *into = blob.ok_or(gix::error::message("a blob git reads"))?;
                     Ok(Some(()))
                 };
-                convert_to_git(&bytes, self.endings, &mut converted, blob, options)
+                convert_to_git(&bytes, self.endings(), &mut converted, blob, options)
             };
             let checked = safe.map(|config| {
                 let round_trip_check = Some(RoundTripCheck::Fail { rela_path: &name });
@@ -154,11 +134,7 @@ impl Candidate {
             };
             hash(if done { &converted } else { &bytes })?
         };
-        self.found = match id == self.id {
-            true => Found::Same,
-            false if one_way => Found::OneWay,
-            false => Found::Other,
-        };
+        (self.same, self.one_way) = (Some(id == self.id), one_way);
         Some(())
     }
 
@@ -171,13 +147,9 @@ impl Candidate {
         let blob = objects.stat(self.id)?.size();
         let (mut crlf, mut cr) = (0, false);
         let mut part = vec![0; 1 << 16];
-        loop {
-            let read = file.read(&mut part).ok()?;
+        while let read @ 1.. = file.read(&mut part).ok()? {
             let part = &part[..read];
-            if read == 0 {
-                break;
-            }
-            if self.endings.is_auto_text() && part.contains(&0) {
+            if self.endings().is_auto_text() && part.contains(&0) {
                 crlf = 0;
                 break;
             }
@@ -205,54 +177,53 @@ fn open(path: &Path, bytes: u64) -> Option<File> {
 /// - has another size than the index records, but its content once its line
 ///   endings are converted. Such a file is modified to git before 2.98, which
 ///   goes by the size, and not since (`read-cache.c`, `ie_modified`);
-/// - is changed and `git diff`, which converts it then, would warn that a
-///   checkout does not give its line endings back, as it does unless
-///   `core.safecrlf` is off (`convert.c`, `check_global_conv_flags_eol`).
+/// - does not get its line endings back from a checkout, and `core.safecrlf`
+///   is on, or it is changed and `git diff` warns about it, as it does unless
+///   the setting is off (`convert.c`, `check_global_conv_flags_eol`);
+/// - gets other attributes from gix's stack, and `core.safecrlf` is on or the
+///   blob of the index, which git may read where this does not, is damaged.
 pub(super) fn compare(
     judged: &Judged<'_>,
     index: &gix::index::State,
     candidates: &mut [Candidate],
     by_content: bool,
 ) -> Option<()> {
+    if candidates.is_empty() {
+        return Some(());
+    }
     let repo = judged.repo();
     let workdir = repo.workdir()?;
+    let mut attributes = Attributes::new(judged, index)?;
     let links = repo.filesystem_options().ok()?.symlink;
-    let mut attributes = None;
+    let config = repo.config_snapshot();
+    let key = "core.safecrlf";
+    let off = config.boolean(key) == Some(false);
+    let strict = !off && config.string(key).is_some_and(|it| it != "warn");
     candidates.sort_unstable_by(|a, b| a.path.cmp(&b.path));
     for it in candidates.iter_mut() {
         let path = it.path.as_bstr();
+        let file = workdir.join(gix::path::from_bstr(path).ok()?);
         // Without `core.symlinks` a link may be checked out as a file, and
         // is converted like one, but it can also still be a link.
-        let on_disk = || {
-            let file = workdir.join(gix::path::from_bstr(path).ok()?);
-            Some(file.symlink_metadata().ok()?.is_symlink())
-        };
-        it.link = it.mode == Mode::SYMLINK && (links || on_disk()?);
-        if it.link && !by_content {
-            continue;
-        }
-        if attributes.is_none() {
-            attributes = Some(Attributes::new(judged, index)?);
-        }
-        let attributes = attributes.as_mut()?;
+        let link = it.mode == Mode::SYMLINK && (links || file.is_symlink());
         // `git diff` looks up the attributes of a link too (`diff.c`,
         // `reuse_worktree_file`), if only to complain about their files.
-        if it.link {
-            attributes.enter(path)?;
-        } else {
-            it.endings = attributes.line_endings(path)?;
+        let unasked = link && links && !by_content;
+        let applied = attributes.of(path, unasked)?;
+        if applied.contested {
+            (!strict).then_some(())?;
+            judged.judge()?.bytes(it.id)?;
         }
+        it.applied = (!link).then_some(applied);
     }
-    let config = repo.config_snapshot();
-    let safe = by_content && config.boolean("core.safecrlf") != Some(false);
-    let safe = if safe { Some(endings(&config)?) } else { None };
+    let checks = (strict || by_content && !off).then_some(attributes.config);
     let unread: Vec<_> = candidates.iter_mut().filter(|it| !it.settled()).collect();
-    compare_in_threads(judged, unread, workdir, safe)?;
-    let refused = |it: &Candidate| match it.found {
-        Found::Unread => !it.settled(),
-        Found::Other => false,
-        Found::OneWay => true,
-        Found::Same => it.size.changed,
+    compare_in_threads(judged, unread, workdir, checks)?;
+    let refused = |it: &Candidate| match it.same {
+        None => !it.settled(),
+        Some(same) if it.size.changed => same,
+        Some(false) if !it.executable_bit_changed => it.one_way,
+        Some(_) => it.one_way && strict,
     };
     (!candidates.iter().any(refused)).then_some(())
 }
@@ -268,8 +239,8 @@ fn compare_in_threads(
 ) -> Option<()> {
     let (mut blobs, mut largest) = (false, 1);
     for it in &unread {
-        if it.endings != AttributesDigest::Binary {
-            blobs |= it.size.changed || it.endings.is_auto_text();
+        if it.endings() != AttributesDigest::Binary {
+            blobs |= it.size.changed || it.endings().is_auto_text();
             largest = largest.max(it.size.bytes);
         }
     }
@@ -290,7 +261,11 @@ fn compare_in_threads(
     std::thread::scope(|scope| {
         for _ in 1..threads {
             let handle = objects.map(Objects::handle);
-            scope.spawn(move || compare(handle.as_ref().map(Handle::objects)));
+            let compare = move || compare(handle.as_ref().map(Handle::objects));
+            // Without another thread these do all of it.
+            if Builder::new().spawn_scoped(scope, compare).is_err() {
+                break;
+            }
         }
         compare(objects);
     });
@@ -301,10 +276,9 @@ fn compare_in_threads(
 mod tests {
     #[test]
     fn a_file_that_was_replaced_since_it_was_looked_at_is_refused() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("f");
-        std::fs::write(&path, "a\n").unwrap();
-        let read = [1, 2, 3].map(|bytes| super::open(&path, bytes).is_some());
+        let file = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(file.path(), "a\n").unwrap();
+        let read = [1, 2, 3].map(|bytes| super::open(file.path(), bytes).is_some());
         assert_eq!(read, [false, true, false]);
     }
 }
