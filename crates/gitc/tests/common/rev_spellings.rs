@@ -8,13 +8,19 @@ use std::path::PathBuf;
 
 use super::{Expect, Expect::Fallback, Expect::Native, Fixture, Harness, git};
 
+/// Leads through a tag, and to a tree of any name.
+const TREE: &[&str] = &["cat-file", "-e", "{}^{tree}"];
+
 /// `{}` is the revision. The first prints its ID and reads no object.
 const COMMANDS: &[&[&str]] = &[
     &["rev-parse", "{}"],
     &["ls-tree", "-r", "--name-only", "-z", "{}", "--"],
     &["cat-file", "-e", "{}:tracked.txt"],
     &["cat-file", "-e", "{}^{commit}"],
+    TREE,
+    &["ls-tree", "-l", "{}", "--", "tracked.txt"],
     &["show", "{}:tracked.txt"],
+    &["show", "{}:./tracked.txt", "--"],
     &["log", "-1", "--format=%H", "{}", "--"],
     &["log", "--format=%H", "{}..main", "--"],
     &["diff", "--name-status", "{}", "--"],
@@ -328,8 +334,9 @@ fn a_ref_to_another_object() {
         fs::write(&gone, &missing).unwrap();
         for rev in ["annotated", "tree", "blob", "gone", &missing] {
             for command in COMMANDS {
-                let prints = command[0] == "rev-parse";
-                lab.assert(command, rev, if prints { Native } else { Fallback });
+                let leads = *command == TREE && ["annotated", "tree"].contains(&rev);
+                let native = command[0] == "rev-parse" || leads;
+                lab.assert(command, rev, if native { Native } else { Fallback });
             }
         }
         fs::remove_file(gone).unwrap();

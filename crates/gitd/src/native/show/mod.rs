@@ -1,6 +1,8 @@
-//! `git show [--textconv] <rev>:<path>`.
+//! `git show [--textconv] <rev>:<path> [--]`.
 //!
-//! 1. arguments: `form::TreePath`, with optional `--textconv`.
+//! 1. arguments: `form::Show`. The path after `<rev>:./` starts at the
+//!    caller's directory, so it is put after what `rev-parse --show-prefix`
+//!    prints, and what git reads for the path it reads for the whole one.
 //! 2. repository: `show` of a blob prints its bytes, unless a driver of the
 //!    path has a `textconv` (`diff.<driver>.textconv`; Git for Windows sets
 //!    one for `astextplain`), so no attribute file may name such a driver for
@@ -8,8 +10,8 @@
 //!    way) must not make it write to stderr (`attributes`). `show` loads
 //!    the default notes ref too, so there is none, and the mailmap, so no file
 //!    of it may be one git cannot open (`mailmap_files`), and the commit-graph (`commit_graph`) loads. `show` reads its argument as a
-//!    revision first, so no file may have the name of the argument (git
-//!    would refuse the call as ambiguous). The path names a blob
+//!    revision first, so without a `--` no file may have the name of the
+//!    argument (git would refuse the call as ambiguous). The path names a blob
 //!    (`tree_path`) of a size that is held in memory.
 //! 3. output: the bytes of the blob.
 
@@ -17,7 +19,7 @@ mod attributes;
 
 use std::path::Path;
 
-use gitd_proto::form::{Rev, Show};
+use gitd_proto::form::{Rev, RevParsePart, Show, TreePath};
 use gix::object::Kind;
 
 use super::revision::{absent, unambiguous};
@@ -27,7 +29,13 @@ use super::revision::{absent, unambiguous};
 const LIMIT: u64 = 16 << 20;
 
 pub(super) fn answer(show: &Show, repo: &gix::Repository, cwd: &Path) -> Option<Vec<u8>> {
-    let target = &show.target;
+    let mut target = show.target.clone();
+    if show.relative {
+        let prefix = super::rev_parse::answer(&[RevParsePart::ShowPrefix], repo, cwd)?;
+        let prefix = String::from_utf8(prefix).ok()?;
+        target.path.insert_str(0, prefix.strip_suffix('\n')?);
+    }
+    let TreePath { rev, path } = &target;
     let config = repo.config_snapshot();
     // `log.showSignature` is `log`'s, `core.attributesFile` and `attr.tree`
     // move the attribute files to places `attributes` does not look at, and
@@ -61,16 +69,17 @@ pub(super) fn answer(show: &Show, repo: &gix::Repository, cwd: &Path) -> Option<
     // git dies on an argument that is also the name of a file. On Windows a
     // colon ends the name of a drive, if that is one letter, or of a file
     // with a stream of the name after it.
-    let clear = match &target.rev {
-        _ if !cfg!(windows) => absent(&cwd.join(target.name())),
-        Rev::Name(name) => name.len() > 1 && absent(&cwd.join(name)),
-        Rev::Head | Rev::Id(_) => true,
+    let clear = match (&show.ambiguous, rev) {
+        (None, _) => true,
+        (Some(argument), _) if !cfg!(windows) => absent(&cwd.join(argument)),
+        (_, Rev::Name(name)) => name.len() > 1 && absent(&cwd.join(name)),
+        (_, Rev::Head | Rev::Id(_)) => true,
     };
     clear.then_some(())?;
     if show.textconv {
-        attributes::quiet(repo, &target.path, &textconv_drivers(config.plumbing()))?;
+        attributes::quiet(repo, path, &textconv_drivers(config.plumbing()))?;
     }
-    let id = super::tree_path::blob(objects, target)?;
+    let id = super::tree_path::blob(objects, &target)?;
     let header = objects.stat(id)?;
     if header.kind() != Kind::Blob || header.size() > LIMIT {
         return None;

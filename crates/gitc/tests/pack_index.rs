@@ -28,7 +28,7 @@ fn forms(h: &Harness, objects: Expect, graph: bool) {
             | Form::SymbolicRef
             | Form::DiffNameStatus
             | Form::LsFilesStage(_)
-            | Form::LsFilesOthers
+            | Form::LsFilesOthers(_)
             | Form::SubmoduleStatus => Native,
             Form::Log(log) if log.hash_only() && graph => Native,
             Form::Log(_)

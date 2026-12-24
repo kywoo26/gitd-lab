@@ -27,9 +27,9 @@ macro_rules! gitd_commands {
             status "status" => status::parse(args).map(Form::Status);
                 Status(status: Status) => status::answer(status, repo, request);
             ls_tree "ls-tree" => ls_tree::parse(args);
-                LsTree(rev: Rev) => ls_tree::answer(rev, repo, cwd);
+                LsTree(tree: LsTree) => ls_tree::answer(tree, repo, cwd);
             ls_files "ls-files" => ls_files::parse(args);
-                LsFilesOthers => ls_files::others(repo, cwd);
+                LsFilesOthers(nul: bool) => ls_files::others(*nul, repo, cwd);
                 | LsFilesStage(files: LsFiles) => ls_files::answer(files, repo, cwd);
             diff "diff" => diff::parse(args);
                 DiffNameStatus => diff::answer(repo, request);

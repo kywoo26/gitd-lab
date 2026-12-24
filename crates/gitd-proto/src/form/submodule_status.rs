@@ -1,5 +1,6 @@
 use super::Form;
 
 pub(super) fn parse(args: &[String]) -> Option<Form> {
-    matches!(args, [status] if status == "status").then_some(Form::SubmoduleStatus)
+    let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    matches!(words[..], ["status"] | ["status", "--"]).then_some(Form::SubmoduleStatus)
 }

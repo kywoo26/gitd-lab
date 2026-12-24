@@ -661,7 +661,7 @@ pub(super) fn rules(form: &Form) -> impl Iterator<Item = &'static Rule> {
     let diff = matches!(form, Form::DiffNameStatus | Form::DiffNames(_));
     let submodule = status || diff || matches!(form, Form::SubmoduleStatus);
     // The forms that read the index with threads check `[index]`.
-    let index = submodule || matches!(form, Form::LsFilesStage(_) | Form::LsFilesOthers);
+    let index = submodule || matches!(form, Form::LsFilesStage(_) | Form::LsFilesOthers(_));
     let upstream = matches!(form, Form::Status(status) if status.branch)
         || matches!(form, Form::ForEachRef(refs) if refs.atoms.iter().copied().any(Atom::is_upstream));
     (GIX_RULES.iter())

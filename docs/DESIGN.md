@@ -65,7 +65,7 @@ native git 2.56.0 기준선([R5](research/R5-target-repos-baseline.md))에서 �
 
 거꾸로 규칙 표가 거절하는 빈 값을 `-c`에서는 받기도 한다. `-c core.fsmonitor=`처럼 비워 보내면 git이 "없음"으로 읽는 것을 확인한 키(`native/config/table.rs`의 `EMPTY_IS_NONE`)다. 설정 파일에서는 gix가 빈 값과 `=` 없는 키를 구별하지 못하므로 이 예외를 두지 않는다.
 
-`core.quotePath`가 `false`여도 `status`·`diff`·`ls-files`는 큰따옴표와 탭을 이스케이프한다. `-z`를 쓰면 경로 바이트를 그대로 내보낸다.
+`core.quotePath`가 `false`여도 `status`·`diff`·`ls-files`·`ls-tree`는 큰따옴표와 탭을 이스케이프한다. `-z`를 쓰면 경로 바이트를 그대로 내보낸다.
 
 설정 파일에 `[gitoxide]` section의 키가 하나라도 있으면 모든 명령을 fallback한다(`native/config`). Git은 이 section을 무시하지만 gix는 이것으로 교체 ref의 경로, index 파일, ref namespace 등을 바꾼다. gix가 환경 변수로 만든 같은 이름의 section은 답을 바꾸는 `GIX_PARSE_PRECIOUS`만 막는다.
 
@@ -89,11 +89,13 @@ native git 2.56.0 기준선([R5](research/R5-target-repos-baseline.md))에서 �
 - `refs/` 밖에서 읽는 파일은 HEAD뿐이다. `.git`에 `ORIG_HEAD`나 `config`처럼 이름이 같은 다른 파일이 있으면 넘긴다. symbolic ref가 중간에 `ORIG_HEAD` 같은 파일을 거쳐도 넘긴다. git은 따라가지만 직접 읽을 만큼 쓰이는 형태가 아니다.
 - `refs/bisect/`, `refs/worktree/`, `refs/rewritten/`으로 시작하는 이름은 그 작업 트리의 git 디렉터리에서 찾는다. 영문 대문자와 `-`, `_`만으로 된 이름(HEAD, `ORIG_HEAD`, `TOPIC`)도 `refs/`를 붙이지 않은 첫 자리는 거기서 찾는다. 나머지는 공용 디렉터리에서 찾는다.
 
-`resolve`가 준 ID가 커밋이라는 보장은 없다. 태그 객체, 트리, blob을 가리키는 ref와 없는 객체의 ID도 그대로 나온다. `rev-parse`는 git처럼 그 ID를 출력하고, 나머지 명령은 커밋을 읽지 못하면 넘긴다. 주석 태그를 커밋으로 벗기지 않는다.
+`resolve`가 준 ID가 커밋이라는 보장은 없다. 태그 객체, 트리, blob을 가리키는 ref와 없는 객체의 ID도 그대로 나온다. `rev-parse`는 git처럼 그 ID를 출력하고, 나머지 명령은 커밋을 읽지 못하면 넘긴다. 주석 태그를 커밋으로 벗기지 않는다. 예외는 둘이다. `cat-file -s <전체 ID>`는 종류와 상관없이 크기를 내고, `cat-file -e <rev>^{tree}`는 태그를 벗겨 트리까지 따라간다.
 
-같은 이름의 파일이 작업 트리에 있을 때는 git의 답이 달라지는 호출만 넘긴다. `--`를 생략한 `diff`와 범위, 인자 전체가 파일 이름인 `show <rev>:<path>`다. `rev-parse`, `ls-tree`, `cat-file`, `merge-base`와 `--`를 붙인 호출은 파일이 있어도 답이 같다.
+같은 이름의 파일이 작업 트리에 있을 때는 git의 답이 달라지는 호출만 넘긴다. `--`를 생략한 `diff`와 범위, 적은 그대로의 인자(`HEAD:./a`이면 그 문자열)가 파일 이름인 `show <rev>:<path>`다. `rev-parse`, `ls-tree`, `cat-file`, `merge-base`와 `--`를 붙인 호출은 파일이 있어도 답이 같다.
 
 Windows의 `show <rev>:<path>`는 조건이 다르다. 콜론 앞이 한 글자이면 드라이브 이름으로, 그보다 길면 파일의 스트림을 가리키는 이름으로 읽힐 수 있어서다. 한 글자 이름은 숫자라도 넘긴다. 더 긴 이름은 현재 디렉터리에 그 이름의 파일이나 폴더가 있으면, 스트림이 있는지 보지 않고 넘긴다. HEAD와 전체 ID는 파일을 보지 않고 받는다.
+
+경로를 받는 명령은 git이 글자 그대로 찾는다고 확신하는 표기만 받는다. `show <rev>:./<path>`는 `rev-parse --show-prefix`가 내는 현재 폴더에 이어 붙인 경로로 읽고, 속성도 그 경로로 찾는다. pathspec magic은 `ls-files --stage`의 `:(literal)`만 받는다. 다른 magic, `..`, 끝의 `/`, `ls-tree`의 여러 경로처럼 규칙이 따로 있는 표기는 출력 전에 fallback한다. 명령별 표기는 `form/`의 주석에, 경로와 자리별 route는 시험 표(`crates/gitc/tests/common/path_forms.rs`)에 있다.
 
 `show`는 인자 말고도 기본 notes ref를 이름으로 찾는다. git은 `refs/notes/commits`도 여섯 자리에서 찾으므로, `refs/tags/refs/notes/commits`처럼 어느 자리에든 ref가 있으면 넘긴다.
 
@@ -108,7 +110,7 @@ Windows의 `show <rev>:<path>`는 조건이 다르다. 콜론 앞이 한 글자�
 - 작업 트리를 비교할 때는 객체가 필요한지 비교하면서 안다(작업 트리에 없는 속성 파일, 예전 줄 끝). 그런 곳에는 `Judged`를 넘긴다. 객체를 읽기 전과 Git만 하는 읽기 앞에서 `Judged::judge`를 부르고, 받은 `Objects`로 읽는다. 판정은 요청마다 한 번이고, 객체를 읽지 않으면 하지 않는다. 줄 끝을 정하는 데 index의 blob이 필요하면 `Objects`로 읽고, 읽지 못하면 fallback한다. 손상된 객체를 Git만 여는 경우의 차이는 #261에 있다. 속성은 gix의 stack으로 찾지 않는다. 파일의 우선순위와 매크로 재정의가 git과 다르기 때문이다(`status/attributes.rs`). 줄 끝은 git의 순서로 본 값만 쓴다. 다른 변환(`filter`의 드라이버, `ident`, `working-tree-encoding`)은 git의 순서와 gix의 순서 가운데 하나라도 걸렸다고 하면 fallback한다. 설치 위치의 시스템 속성 파일은 gix가 찾은 설정 파일의 자리에서 찾으므로, `/etc`가 아닌 곳에 설치하고 시스템 설정이 비어 있는 git에서는 놓칠 수 있다.
 - `Objects`가 주는 커밋은 `commit`으로 읽든 종류를 모르고 `find`로 읽든 헤더 검사(`objects::header`)를 통과한 것뿐이다. 부모 줄의 형식이 틀리거나 어느 부모든 그 커밋의 트리와 ID가 같으면 fallback한다. Git은 트리의 종류를 이미 알고 있어 그 ID를 부모로 받아들이지 않는다. 이 검사에 부모 객체를 따로 열 필요는 없다.
 - 공용 헤더 검사는 트리와 부모 줄만 보고, 대문자 ID도 받는다. 이보다 엄한 조건은 그 명령에 둔다. 부모를 따라가는 형태와 `diff <기준>`은 원본 커밋을 `log::parse`로 해석한다. 이 함수는 대문자 ID, `author`로 시작하지 않는 줄, 그다음 `committer` 줄에서 읽지 못하는 시각을 거절한다. author의 이름과 시각은 보지 않는다. 단일 ref `log`가 commit-graph에서 읽은 커밋은 순회 때 원본을 해석하지 않으므로 순회에는 이 검사가 없다. 트리의 경로를 찾는 `cat-file`, `show`, `ls-tree`는 트리 ID가 대문자이면 fallback한다. `cat-file -e <rev>^{commit}`과 `%(*objectname)`은 gix가 커밋 전체를 해석하지 못하면 fallback한다.
-- shallow 파일은 이 판정에 넣지 않고 형태마다 따로 판단한다. `status`(`-b` 없음), `ls-tree`, `cat-file`의 경로 조회는 shallow 저장소에서도 직접 처리한다. 커밋의 부모를 따라가는 형태와 `show`, `cat-file -e <rev>^{commit}`, `diff <기준>`, `for-each-ref`는 fallback한다.
+- shallow 파일은 이 판정에 넣지 않고 형태마다 따로 판단한다. `status`(`-b` 없음), `ls-tree`, `cat-file`의 경로·크기 조회와 `^{tree}`는 shallow 저장소에서도 직접 처리한다. 커밋의 부모를 따라가는 형태와 `show`, `cat-file -e <rev>^{commit}`, `diff <기준>`, `for-each-ref`는 fallback한다.
 - `crates/gitc/tests/common/object_states.rs`가 모든 대표 argv를 저장소 상태 표와 교차한다. 명령을 더하면 `route`에서 분류하고, 상태를 더하면 표에 한 줄을 더한다.
 
 ### 프로토콜

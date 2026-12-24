@@ -15,6 +15,16 @@ fn git(harness: &Harness, args: &[&str]) {
 fn check(harness: &Harness, expected: Expect) {
     for (form, argv) in gitd_proto::form::examples() {
         let route = match form {
+            // `^{tree}` parses the commit.
+            gitd_proto::form::Form::CatFile(gitd_proto::form::CatFile::Tree(_))
+            | gitd_proto::form::Form::Log(_)
+            | gitd_proto::form::Form::MergeBase(_)
+            | gitd_proto::form::Form::RevList(_)
+            | gitd_proto::form::Form::ForEachRef(_)
+            | gitd_proto::form::Form::Status(_)
+            | gitd_proto::form::Form::Show(_)
+            | gitd_proto::form::Form::DiffNames(_)
+            | gitd_proto::form::Form::LsTree(_) => expected,
             // `cat-file -s` and `ls-files` read one object by name and the
             // index, and do not open it.
             gitd_proto::form::Form::RevParseRev(_)
@@ -23,16 +33,8 @@ fn check(harness: &Harness, expected: Expect) {
             | gitd_proto::form::Form::ConfigGet(_)
             | gitd_proto::form::Form::CatFile(_)
             | gitd_proto::form::Form::LsFilesStage(_)
-            | gitd_proto::form::Form::LsFilesOthers
+            | gitd_proto::form::Form::LsFilesOthers(_)
             | gitd_proto::form::Form::DiffNameStatus => Expect::Native,
-            gitd_proto::form::Form::Log(_)
-            | gitd_proto::form::Form::MergeBase(_)
-            | gitd_proto::form::Form::RevList(_)
-            | gitd_proto::form::Form::ForEachRef(_)
-            | gitd_proto::form::Form::Status(_)
-            | gitd_proto::form::Form::Show(_)
-            | gitd_proto::form::Form::DiffNames(_)
-            | gitd_proto::form::Form::LsTree(_) => expected,
             gitd_proto::form::Form::SubmoduleStatus => continue,
         };
         harness.assert(argv, route);

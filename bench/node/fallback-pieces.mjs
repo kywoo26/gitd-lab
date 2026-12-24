@@ -41,9 +41,7 @@ const refs = text => text.split(' ').map(name => `ref %(${name})`);
 export const bundles = {
   '앞의 -c 설정': [lead],
   '저장소 위치': [],
-  '객체와 경로 표기': ['cat-file -s <객체 ID>', 'cat-file -e <리비전>^{tree}', 'ls-tree -l <리비전> -- <경로>', 'ls-tree <리비전> (한 단계)',
-    'ls-files --others (끝의 -- 없이)', 'ls-files --others (-z 없이)', '경로의 :(literal)', 'show <리비전>:./<경로>', 'show <리비전>:<경로> --',
-    'submodule status --'],
+  '객체와 경로 표기': [],
   '커밋 확인과 심볼릭 ref': ['rev-parse --verify [-q]', 'rev-parse --end-of-options', '<리비전>^{commit}', 'symbolic-ref (--short 없이)',
     'symbolic-ref (-q 없이)', 'symbolic-ref refs/remotes/<원격>/HEAD', 'branch --show-current'],
   '환경 변수 조건': fields('환경 변수', 'GIT_EXEC_PATH GIT_TEST_DISALLOW_ABBREVIATED_OPTIONS'),
@@ -298,28 +296,6 @@ export function rewrite(argv, input, skip) {
       if (not.length && not.length === names.length - 1 && undo('rev-list A ^B')) names = [`${(not.find(name => name.includes('@{')) ?? not[0]).slice(1)}..${names.find(name => !name.startsWith('^'))}`];
       if (!options.some(arg => /^--(?:count|parents|left-right|max-parents=0)$/.test(arg)) && undo('rev-list A..B (ID만)')) options.push('--parents');
       if (has('--count') && end) end = !undo('rev-list --count의 끝 --');
-    } else if (command === 'cat-file') {
-      if (has('-s') && /^[0-9a-f]{40}$/.test(names[0]) && undo('cat-file -s <객체 ID>')) names = ['HEAD:docs/readme.txt'];
-      names = names.map(name => name.endsWith('^{tree}') && undo('cat-file -e <리비전>^{tree}') ? name.replace('^{tree}', '^{commit}') : name);
-    } else if (command === 'ls-tree') {
-      const long = options.find(arg => arg.startsWith('-l'));
-      const listing = options.length ? undefined : 'ls-tree <리비전> (한 단계)';
-      const piece = long ? 'ls-tree -l <리비전> -- <경로>' : listing;
-      if (piece && undo(piece)) {
-        options = [...options.filter(arg => arg !== long), '-r', '--name-only', '-z'];
-        if (long) { paths = []; end = false; }
-      }
-    } else if (command === 'ls-files') {
-      paths = paths.map(path => path.startsWith(':(literal)') && undo('경로의 :(literal)') ? path.slice(10) : path);
-      if (has('--others')) {
-        if (!end) end = undo('ls-files --others (끝의 -- 없이)');
-        if (!has('-z') && undo('ls-files --others (-z 없이)')) options.push('-z');
-      }
-    } else if (command === 'submodule') {
-      if (end) end = !undo('submodule status --');
-    } else if (command === 'show') {
-      names = names.map(name => name.includes(':./') && undo('show <리비전>:./<경로>') ? name.replace(':./', ':') : name);
-      if (end) end = !undo('show <리비전>:<경로> --');
     } else if (command === 'config') {
       if (!options.some(arg => /^(?:--get.*|-l|--list)$/.test(arg)) && undo('config <키>')) options.push('--get');
       // A pattern and a listing leave no key behind for the plain `--get`.

@@ -39,6 +39,7 @@ pub use diff::{DiffNames, DiffOutput, DiffTarget};
 pub use for_each_ref::{Atom, ForEachRef};
 pub use log::{Ending, Log, Part};
 pub use ls_files::LsFiles;
+pub use ls_tree::{Listing, LsTree};
 pub use rev_list::RevList;
 pub use rev_parse::RevParsePart;
 pub use revision::Rev;
@@ -119,10 +120,6 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
         rev: Rev::Head,
         path: "tracked.txt".to_owned(),
     };
-    let files = LsFiles {
-        paths: vec!["tracked.txt".to_owned()],
-        nul: false,
-    };
     let log_template = Log {
         nul: true,
         template: vec![
@@ -155,12 +152,14 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
         Form::RevList(RevList::Count([Rev::Head, Rev::Head])),
         Form::Log(log),
         Form::CatFile(CatFile::Size(size.clone())),
-        Form::LsTree(Rev::Head),
-        Form::LsFilesOthers,
-        Form::LsFilesStage(files),
+        Form::CatFile(CatFile::Tree(Rev::Head)),
+        Form::LsFilesOthers(true),
+        Form::LsFilesStage(ls_files::example()),
         Form::Show(Show {
             target: size,
+            relative: false,
             textconv: true,
+            ambiguous: Some("HEAD:tracked.txt".to_owned()),
         }),
         Form::Log(log_template),
         Form::ConfigGet(config_get_example()),
@@ -169,6 +168,7 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
         Form::SubmoduleStatus,
     ]
     .into_iter()
+    .chain(ls_tree::examples())
     .chain(status_examples())
     .chain(diff::examples())
     .map(|form| {
@@ -188,9 +188,11 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
                 "-z",
             ],
             Form::Log(_) => &["log", "-n", "1", "--format=%H"],
+            Form::CatFile(CatFile::Tree(_)) => &["cat-file", "-e", "HEAD^{tree}"],
             Form::CatFile(_) => &["cat-file", "-s", "HEAD:tracked.txt"],
+            Form::LsTree(tree) if !tree.nul => &["ls-tree", "-l", "HEAD", "--", "tracked.txt"],
             Form::LsTree(_) => &["ls-tree", "-r", "--name-only", "-z", "HEAD", "--"],
-            Form::LsFilesOthers => &["ls-files", "--others", "--exclude-standard", "-z", "--"],
+            Form::LsFilesOthers(_) => &["ls-files", "--others", "--exclude-standard", "-z", "--"],
             Form::LsFilesStage(_) => &["ls-files", "--stage", "--", "tracked.txt"],
             Form::Show(_) => &["show", "--textconv", "HEAD:tracked.txt"],
             Form::Status(status) => status_example_args(status),
@@ -351,6 +353,8 @@ mod tests {
                 rev: Rev::Head,
                 path: "a".to_owned(),
             },
+            relative: false,
+            ambiguous: Some("HEAD:a".to_owned()),
         })
     }
 

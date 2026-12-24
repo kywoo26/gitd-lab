@@ -4,14 +4,18 @@ use super::{Expect, Fixture, Harness, Stdio, assert_stdio};
 use Expect::{Fallback, Native};
 
 const SUB_STATUS: &[&str] = &["submodule", "status"];
+const ENDED: &[&str] = &["submodule", "status", "--"];
 
 #[test]
 fn submodule_status_paths_and_options() {
     let mut harness = Harness::new(Fixture::SubmoduleModified);
     harness.assert(SUB_STATUS, Native);
+    harness.assert(ENDED, Native);
+    harness.assert(&["submodule", "status", "--", "module"], Fallback);
     harness.cwd = harness.repo.path().join("nested");
     std::fs::create_dir(&harness.cwd).unwrap();
     harness.assert(SUB_STATUS, Native);
+    harness.assert(ENDED, Native);
     for arg in ["--recursive", "--cached", "module"] {
         harness.assert(&["submodule", "status", arg], Fallback);
     }
