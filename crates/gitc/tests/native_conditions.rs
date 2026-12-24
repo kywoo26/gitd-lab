@@ -6,6 +6,8 @@
 #![expect(clippy::unwrap_used, reason = "test helpers fail by panicking")]
 
 mod common;
+#[path = "common/include_conditions.rs"]
+mod include_conditions;
 
 use std::fs;
 

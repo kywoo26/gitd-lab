@@ -57,6 +57,27 @@ pub fn compared(vars: impl IntoIterator<Item = (OsString, OsString)>) -> Option<
     Some(env)
 }
 
+/// The caller's name for its directory. No daemon compares it with its own.
+pub const PWD: &str = "PWD";
+
+/// The `env` of a request from `cwd`, a real path: the compared part of
+/// `vars`, and `PWD` as it is unless `cwd` is that path or below it. git
+/// matches `includeIf "gitdir:…"` with it too, except on Windows; where it
+/// leads is for the daemon to see. `None` if one of them is not Unicode.
+pub fn for_request(vars: impl IntoIterator<Item = (OsString, OsString)>, cwd: &str) -> Option<Env> {
+    let is_pwd = |(name, _): &(OsString, OsString)| cfg!(unix) && name == PWD;
+    let (pwd, vars): (Vec<_>, Vec<_>) = vars.into_iter().partition(is_pwd);
+    let mut env = compared(vars)?;
+    for (_, pwd) in pwd {
+        let pwd = pwd.into_string().ok()?;
+        let below = |rest: &str| rest.is_empty() || rest.starts_with('/') || pwd.ends_with('/');
+        if !cwd.strip_prefix(&*pwd).is_some_and(below) {
+            env.insert(PWD.into(), pwd);
+        }
+    }
+    Some(env)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -94,6 +115,9 @@ mod tests {
         let env = compared(vars(&[("git_dir", "x")])).unwrap();
         let expected = cfg!(windows).then(|| ("GIT_DIR".to_owned(), "x".to_owned()));
         assert_eq!(env.into_iter().next(), expected);
+        // git for Windows does not look at `PWD`.
+        let env = for_request(vars(&[("PWD", "/alias")]), "/repo").unwrap();
+        assert_eq!(env.contains_key(PWD), cfg!(unix));
     }
 
     #[cfg(unix)]
@@ -109,5 +133,6 @@ mod tests {
         // Variables that are not compared do not matter.
         assert_eq!(compared([("PATH".into(), bad())]), Some(Env::new()));
         assert_eq!(compared([(bad(), "x".into())]), Some(Env::new()));
+        assert_eq!(for_request([("PWD".into(), bad())], "/"), None);
     }
 }

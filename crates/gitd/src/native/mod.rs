@@ -16,6 +16,7 @@ mod config_files;
 mod environment;
 mod gitdir;
 mod history;
+mod include_condition;
 mod loose_commit;
 mod mailmap_files;
 mod objects;
@@ -36,6 +37,7 @@ use gitd_proto::request::Request;
 
 use crate::git;
 
+use include_condition::Conditions;
 use packed_refs::PackedRefs;
 pub(crate) use reason::Reason;
 
@@ -83,7 +85,8 @@ pub(crate) fn answer(request: &Request, supports_native: &git::Check) -> Result<
     supports_native.get_or_init(git::prepare_native).clone()?;
     let cwd = Path::new(&request.cwd);
     let form = &call.form;
-    let (repo, packed) = open(cwd, form, call.quote_path)?;
+    let pwd = request.env.as_ref().and_then(|env| env.get(env::PWD));
+    let (repo, packed) = open(cwd, form, call.quote_path, pwd.map(String::as_str))?;
     let in_work_tree = |dir| !in_git_directory(cwd, dir);
     if needs_work_tree(form) && !repo.workdir().is_some_and(in_work_tree) {
         return Err(Reason::Repository("inside-git-dir"));
@@ -123,11 +126,13 @@ fn none(names: Vec<String>, reason: fn(Vec<String>) -> Reason) -> Result<(), Rea
 /// files refs (gix cannot read reftable), no alternates (git reports a
 /// missing one on stderr), configuration git accepts (`config`), read
 /// from the files git reads (`config_files`). An answer from it stands only
-/// if the packed refs are `unchanged` after it.
+/// if the packed refs are `unchanged` after it. `pwd` is the request's; git
+/// enters a submodule by another name, so there it is `None`.
 fn open(
     cwd: &Path,
     form: &Form,
     quote_path: Option<bool>,
+    pwd: Option<&str>,
 ) -> Result<(gix::Repository, PackedRefs), Reason> {
     let _span = gix::trace::coarse!("gitd.open");
     // Keep discovery's trust defaults and every file value for validation.
@@ -172,11 +177,11 @@ fn open(
     require(!alternates.exists(), "alternates")?;
     let workdir = repo.workdir().ok_or(Reason::Repository("bare"))?;
     require(found_as_git_finds_it(cwd, workdir), "discovery")?;
-    require(gitdir::supported(&repo), "git-dir")?;
+    let head = gitdir::supported_head(&repo).ok_or(Reason::Repository("git-dir"))?;
     let packed = PackedRefs::supported(&repo);
     let packed = packed.ok_or(Reason::Repository("packed-refs"))?;
     none(config::refused(form, config.plumbing()), Reason::Config)?;
-    if !config_files::read_as_git(&repo) {
+    if !config_files::read_as_git(&repo, &Conditions::new(&repo, &head, cwd, pwd)) {
         return Err(Reason::ConfigFiles);
     }
     Ok((repo, packed))

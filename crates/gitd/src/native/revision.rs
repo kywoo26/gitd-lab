@@ -61,7 +61,7 @@ pub(super) fn direct_branch<'a>(repo: &Repository, head: &'a str) -> Option<&'a 
     let branch = head.strip_prefix("ref: refs/heads/")?;
     let path = repo.common_dir().join(head.strip_prefix("ref: ")?);
     match path.symlink_metadata() {
-        Ok(_) if oid(gitdir::trim_eol(&gitdir::read_regular(&path, 255)?)) => Some(branch),
+        Ok(meta) if oid(gitdir::trim_eol(&gitdir::read_known(&path, &meta, 255)?)) => Some(branch),
         Err(err) if err.kind() == NotFound => Some(branch),
         _ => None,
     }

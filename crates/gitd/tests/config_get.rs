@@ -158,6 +158,11 @@ impl Worker {
     /// A repository whose configuration files are all in the worker's
     /// directory, and a daemon, both with `extra` on top of `environment`.
     fn new(extra: &[(&str, &str)]) -> Self {
+        Self::without(&[], extra)
+    }
+
+    /// The same, but `unset` removed from `environment` first.
+    fn without(unset: &[&str], extra: &[(&str, &str)]) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let root = real_path(dir.path());
         let repo = root.join("repo");
@@ -165,6 +170,7 @@ impl Worker {
             std::fs::create_dir_all(root.join(sub)).unwrap();
         }
         let mut vars = environment(&root);
+        vars.retain(|name, _| !unset.iter().any(|unset| name.eq_ignore_ascii_case(unset)));
         // `@` in a value stands for this worker's directory.
         let at = root.to_str().unwrap();
         vars.extend(
@@ -560,9 +566,10 @@ fn include_sections_in_any_case() {
 
 /// One file reached from two places: git reads it each time, gix once.
 /// Files git does not open may be anything: an include target that is
-/// missing (a `~/.gitconfig-work` meant for another machine), the target of
-/// an `includeIf` whose condition does not hold, and `config.worktree`
-/// without `extensions.worktreeConfig`. Each must be answered.
+/// missing (a `~/.gitconfig-work` meant for another machine) and
+/// `config.worktree` without `extensions.worktreeConfig`. Each must be
+/// answered. Not so the unreadable target of an `includeIf` that does not
+/// hold: a client may not have said by what name it holds.
 #[test]
 fn files_git_does_not_open() {
     let mut worker = Worker::new(&[]);
@@ -595,7 +602,7 @@ fn files_git_does_not_open() {
             std::fs::create_dir_all(home.join(name)).unwrap();
         }
         let what = format!("{include:?} directory {directory:?}");
-        assert!(worker.compare(&what, "o.k"), "{what}: fell back");
+        assert_eq!(worker.compare(&what, "o.k"), directory.is_none(), "{what}");
         if let Some(name) = directory {
             std::fs::remove_dir(home.join(name)).unwrap();
         }
@@ -609,18 +616,12 @@ fn files_git_does_not_open() {
     worker.compare("includeIf that holds, of a directory", "o.k");
     std::fs::remove_dir(home.join("work.cfg")).unwrap();
     #[cfg(unix)]
-    for (condition, holds) in [
-        ("gitdir:~/work/", false),
-        (&*format!("gitdir:{gitdir}/"), true),
-    ] {
+    for condition in ["gitdir:~/work/", &*format!("gitdir:{gitdir}/")] {
         let text = format!("[o]\n\tk = global\n[includeIf \"{condition}\"]\n\tpath = ~/loop.cfg\n");
         worker.write(&[(Place::Global, text.as_bytes())]);
         std::os::unix::fs::symlink("loop.cfg", home.join("loop.cfg")).unwrap();
         let native = worker.compare(&format!("includeIf {condition} of a loop"), "o.k");
-        assert!(
-            native != holds,
-            "includeIf {condition} of a loop: native {native}"
-        );
+        assert!(!native, "includeIf {condition} of a loop: native");
         std::fs::remove_file(home.join("loop.cfg")).unwrap();
     }
     // `config.worktree` a directory, read only with the extension on.
@@ -674,6 +675,89 @@ fn gitdir_conditions_through_a_symbolic_link() {
         }
     }
     assert!(worker.wrong.is_empty(), "{:#?}", worker.wrong);
+}
+
+/// git takes `~/` and `./` in a condition from the real path of the home
+/// directory and of the file, gix from the path it was given. gitd judges `~/`
+/// and leaves `./` and brackets to git, be the file readable or not.
+#[cfg(unix)]
+#[test]
+fn conditions_behind_symbolic_links() {
+    use std::os::unix::fs::symlink;
+    // The repository, the home (`alias` and `re` lead to the directory they
+    // are in), the file its `.gitconfig` leads to, the condition, the file to
+    // include, the name the repository is entered by, and whether it is native.
+    #[rustfmt::skip]
+    let cases = [
+        ("repo", "", "x/config", "gitdir:~/repo/", "file", "repo", true),
+        ("repo", "", "x/config", "gitdir:~/work/", "file", "repo", true),
+        ("repo", "alias", "x/config", "gitdir:~/repo/", "file", "repo", false),
+        ("repo", "alias", "x/config", "gitdir:~/work/", "file", "repo", true),
+        ("repo", "re", "x/config", "gitdir:~/repo/", "file", "repo", false),
+        ("x/repo", "x", ".gitconfig", "gitdir:./repo/", "x/repo", "repo", false),
+        ("x/repo", "x", ".gitconfig", "gitdir:./repo/", "loop", "repo", false),
+        ("x/repo", "y", ".gitconfig", "gitdir:./repo/", "file", "repo", false),
+        ("base/repo", "", "base/.gitconfig", "gitdir/i:./[!R]*/", "base", "base/repo", false),
+        ("aaa/project", "aaa", "bbb/.gitconfig", "gitdir:./project/", "file", "aaa/project", false),
+        ("aaa/project", "bbb", "AAA/.gitconfig", "gitdir/i:./project/", "file", "aaa/project", false),
+    ];
+    for (repo, home, config, condition, target, pwd, native) in cases {
+        let mut worker = Worker::new(&[("HOME", &format!("@/{home}"))]);
+        let root = worker.root.clone();
+        for dir in ["x", "y", "aaa", "bbb", "AAA", "base"] {
+            std::fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        if repo != "repo" {
+            std::fs::rename(root.join("repo"), root.join(repo)).unwrap();
+        }
+        for (to, link) in [(".", "alias"), (".", "re"), ("loop", "loop")] {
+            symlink(to, root.join(link)).unwrap();
+        }
+        if repo != pwd {
+            symlink(repo, root.join(pwd)).unwrap();
+        }
+        std::fs::write(root.join("file"), "[o]\n\tk = included\n").unwrap();
+        let path = root.join(target);
+        let text = format!("[includeIf \"{condition}\"]\n\tpath = {}\n", path.display());
+        std::fs::write(root.join(config), text).unwrap();
+        symlink(root.join(config), root.join(home).join(".gitconfig")).unwrap();
+        for cwd in [repo, pwd] {
+            worker.repo = root.join(cwd);
+            worker.vars.insert("PWD".into(), root.join(pwd).into());
+            let vars = worker.vars.clone();
+            worker.env = env::for_request(vars, worker.repo.to_str().unwrap()).unwrap();
+            let what = format!("{home}/.gitconfig {condition} {target} from {cwd} as {pwd}");
+            assert_eq!(worker.compare(&what, "o.k"), native, "{what}");
+        }
+        assert!(worker.wrong.is_empty(), "{:#?}", worker.wrong);
+    }
+}
+
+/// Without `HOME` git reads no `~/.gitconfig`, but gix asks the system for a
+/// home directory. Git for Windows has `USERPROFILE`, as gix does.
+#[test]
+#[rustfmt::skip]
+fn a_caller_without_a_home() {
+    let homes = ["HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "XDG_CONFIG_HOME"];
+    let global = b"[o]\n\tk = global\n[includeIf \"gitdir:~/\"]\n\tpath = conditional.cfg\n";
+    let texts: &[(Place, &[u8])] = &[
+        (Place::Xdg, b"[o]\n\tk = xdg\n"),
+        (Place::Global, global),
+        (Place::IncludeIf, b"[o]\n\tk = conditional\n"),
+    ];
+    for (extra, native) in [
+        (None, false),
+        (Some(("HOME", "")), false),
+        (Some(("XDG_CONFIG_HOME", "@/xdg")), false),
+        (Some(("GIT_CONFIG_GLOBAL", "@/home/.gitconfig")), false),
+        (Some(("USERPROFILE", "@/home")), cfg!(windows)),
+        (Some(("HOME", "@/home")), true),
+    ] {
+        let mut worker = Worker::without(&homes, extra.as_slice());
+        worker.write(texts);
+        assert_eq!(worker.compare(&format!("{extra:?}"), "o.k"), native, "{extra:?}");
+        assert!(worker.wrong.is_empty(), "{:#?}", worker.wrong);
+    }
 }
 
 #[test]

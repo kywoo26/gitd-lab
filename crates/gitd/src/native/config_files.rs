@@ -10,108 +10,92 @@
 //! - the system and global files: git reads each it is given, gix skips a
 //!   path it has read already (`GIT_CONFIG_SYSTEM=$HOME/.gitconfig`);
 //! - files that exist but cannot be read (a directory, no permission, a
-//!   loop of symbolic links): git warns or dies, gix passes over them.
-//!
-//! - `includeIf "gitdir:…"`: git matches the real path of the git dir
-//!   (and one from the physical working directory), gix the path it found
-//!   from the request's directory; they differ through a symbolic link or,
-//!   on Windows, a short name such as `RUNNER~1`.
+//!   loop of symbolic links): git warns or dies, gix passes over them;
+//! - `includeIf`: gix compares a condition with other values than git in
+//!   places. `include_condition` says what git decides, or that it cannot
+//!   tell, and the sections gix read say what gix did. A file only git reads
+//!   makes no difference if it is missing or has only comments;
+//! - several `path`s in one include section: gix reads the files in reverse;
+//! - a file in UTF-16 or the like: git dies at its first bytes, gix skips
+//!   the byte order mark.
 //!
 //! A missing file, or a symbolic link to nothing, is skipped by both, and
-//! only the files git opens are looked at: `config.worktree` when
-//! `extensions.worktreeConfig` is on, and the targets of an `includeIf`
-//! whose condition holds.
+//! `config.worktree` is looked at only when `extensions.worktreeConfig` is
+//! on. Git does not open the target of an `includeIf` that does not hold,
+//! but it must be readable or missing too: a client that sends no `PWD` can
+//! hide that it holds, and what gix passes over leaves no section to tell.
 
+use std::fs::File;
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
+use gix::bstr::ByteSlice as _;
 use gix::config::Source;
 use gix::config::file::SectionRef;
+use unicode_bom::Bom;
 
-pub(super) fn read_as_git(repo: &gix::Repository) -> bool {
+use super::include_condition::Conditions;
+
+pub(super) fn read_as_git(repo: &gix::Repository, conditions: &Conditions<'_>) -> bool {
     let config = repo.config_snapshot();
     let sections: Vec<SectionRef<'_>> = config.plumbing().sections().collect();
     let worktree_config = config.boolean("extensions.worktreeConfig").unwrap_or(false);
     sections.iter().all(section_spelled_for_gix)
-        && gitdir_conditions_agree(repo, &sections)
         && base_files_distinct()
-        && base_files().iter().all(|path| readable_or_missing(path))
-        && readable_or_missing(&repo.common_dir().join("config"))
-        && (!worktree_config || readable_or_missing(&repo.git_dir().join("config.worktree")))
-        && includes_readable(repo, &sections)
+        && base_files().iter().all(|path| read_alike(path, true))
+        && read_alike(&repo.common_dir().join("config"), true)
+        && (!worktree_config || read_alike(&repo.git_dir().join("config.worktree"), true))
+        && includes_agree(conditions, &sections)
 }
 
-/// Without `includeIf "gitdir…"` nothing to agree on; with one, the git dir
-/// gix found must be its own real path, so both match the same text.
-fn gitdir_conditions_agree(repo: &gix::Repository, sections: &[SectionRef<'_>]) -> bool {
-    let conditional = sections.iter().any(|section| {
-        let header = section.header();
-        header.name() == "includeIf"
-            && header
-                .subsection_name()
-                .is_some_and(|condition| condition.starts_with(b"gitdir"))
-    });
-    !conditional || is_real_path(repo.git_dir())
-}
-
-/// `path` is absolute and is what resolving its links and short names
-/// gives, apart from Windows' `\\?\` prefix.
-fn is_real_path(path: &Path) -> bool {
-    let Ok(real) = std::fs::canonicalize(path) else {
-        return false;
-    };
-    let real = real.to_string_lossy();
-    let real = real.strip_prefix(r"\\?\").unwrap_or(&real);
-    path.is_absolute() && path == Path::new(real)
-}
-
-/// Every include target git opens is readable or missing. Cheaply first:
-/// every target any include section names. Only if one of those is neither
-/// are the conditions of `includeIf` evaluated, as gix evaluated them for
-/// the snapshot, to leave out the targets git does not open.
-fn includes_readable(repo: &gix::Repository, sections: &[SectionRef<'_>]) -> bool {
-    let mut all_readable = true;
-    for section in sections {
-        let Some(targets) = include_targets(section) else {
-            return false;
+/// gix read the files git reads for every include section. What gix includes
+/// comes right after the section, one level deeper.
+fn includes_agree(conditions: &Conditions<'_>, sections: &[SectionRef<'_>]) -> bool {
+    sections.iter().enumerate().all(|(index, section)| {
+        let targets = include_targets(section);
+        let target = match targets.as_deref() {
+            Some([]) => return true,
+            Some([target]) => target,
+            _ => return false,
         };
-        all_readable &= targets.iter().all(|path| readable_or_missing(path));
+        let below = |next: &SectionRef<'_>| next.meta().level > section.meta().level;
+        let included = sections.get(index + 1).is_some_and(below);
+        let header = section.header();
+        let holds = match (header.name().as_bytes(), header.subsection_name()) {
+            (b"include", None) => Some(true),
+            (b"includeIf", Some(condition)) => conditions.hold(condition),
+            _ => Some(false),
+        };
+        match holds {
+            Some(true) => read_alike(target, included),
+            Some(false) => !included && readable_or_missing(target),
+            None => false,
+        }
+    })
+}
+
+/// git reads the file at `path`, if there is one, without a word, and gix
+/// has all it says: gix has `seen` sections of it, or there are none.
+fn read_alike(path: &Path, seen: bool) -> bool {
+    let limit = if seen { 4 } else { u64::MAX };
+    let alike = |file: File| {
+        let mut text = Vec::new();
+        file.take(limit).read_to_end(&mut text).is_ok()
+            && matches!(Bom::from(&*text), Bom::Null | Bom::Utf8)
+            && (seen || only_comments(&text))
+    };
+    match std::fs::metadata(path) {
+        Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+        Ok(meta) => meta.is_file() && File::open(path).is_ok_and(alike),
     }
-    all_readable
-        || active_includes(repo).is_some_and(|paths| paths.iter().all(|p| readable_or_missing(p)))
 }
 
-/// The files the include sections of the configuration name, of
-/// `includeIf` only those whose condition holds: gix resolves the includes
-/// once more and reports each path it would read.
-fn active_includes(repo: &gix::Repository) -> Option<Vec<PathBuf>> {
-    use gix::config::file::includes;
-    let home = env("HOME").map(PathBuf::from);
-    let branch = repo.head_name().ok()?;
-    let interpolate = gix::config::path::interpolate::Context {
-        home_dir: home.as_deref(),
-        ..Default::default()
-    };
-    let conditional = includes::conditional::Context {
-        git_dir: Some(repo.git_dir()),
-        branch_name: branch.as_ref().map(AsRef::as_ref),
-    };
-    let options = gix::config::file::init::Options {
-        includes: includes::Options::follow(interpolate, conditional),
-        ..Default::default()
-    };
-    let mut file = repo.config_snapshot().plumbing().clone();
-    let mut paths = Vec::new();
-    file.resolve_includes_with_observer(options, |path| paths.push(path.to_owned()))
-        .ok()?;
-    Some(paths)
-}
-
-/// Git and gix apply multiple paths from a single include section in opposite order.
-pub(super) fn includes_more_than_one(section: &SectionRef<'_>) -> bool {
-    let header = section.header();
-    let name = header.name();
-    let includes = name.eq_ignore_ascii_case(b"include") || name.eq_ignore_ascii_case(b"includeif");
-    includes && section.values("path").len() > 1
+fn only_comments(text: &[u8]) -> bool {
+    let text = text.strip_prefix(b"\xef\xbb\xbf").unwrap_or(text);
+    text.split(|&byte| byte == b'\n').all(|line| {
+        let mut rest = line.iter().skip_while(|byte| b" \t\r".contains(byte));
+        rest.next().is_none_or(|byte| b"#;".contains(byte))
+    })
 }
 
 /// A section has the same name and include behavior in git and gix.
@@ -197,7 +181,7 @@ fn include_targets(section: &SectionRef<'_>) -> Option<Vec<PathBuf>> {
 pub(super) fn readable_or_missing(path: &Path) -> bool {
     match std::fs::metadata(path) {
         Err(error) => error.kind() == std::io::ErrorKind::NotFound,
-        Ok(meta) => meta.is_file() && std::fs::File::open(path).is_ok(),
+        Ok(meta) => meta.is_file() && File::open(path).is_ok(),
     }
 }
 
@@ -222,6 +206,27 @@ mod tests {
                 !file.sections().all(|s| section_spelled_for_gix(&s)),
                 "{text}"
             );
+        }
+    }
+
+    #[test]
+    fn files_read_by_git_and_gix_alike() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("file");
+        for (text, unseen, seen) in [
+            (&b""[..], true, true),
+            (b" # a\n\t; b\r\n\n#", true, true),
+            (b"[a]\nk = v\n", false, true),
+            (b"[a\n", false, true),
+            (b"\x0c\n", false, true),
+            (b"\xef\xbb\xbf[a]\n", false, true),
+            (b"\xef\xbb\xbf# a\n", true, true),
+            (b"\xff\xfe", false, false),
+            (b"\xfe\xff[a]\n", false, false),
+        ] {
+            std::fs::write(&file, text).unwrap();
+            assert_eq!(read_alike(&file, false), unseen, "{text:?}");
+            assert_eq!(read_alike(&file, true), seen, "{text:?}");
         }
     }
 

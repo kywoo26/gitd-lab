@@ -58,7 +58,9 @@ native git 2.56.0 기준선([R5](research/R5-target-repos-baseline.md))에서 �
 
 저장소를 열 때 명령행 설정을 이 요청에만 적용해 `status`·`diff`·`ls-files`의 경로 인용과 `config --get core.quotePath`에 반영한다. `false`여도 큰따옴표와 탭은 이스케이프한다. `-z`를 쓰면 경로 바이트를 그대로 내보낸다.
 
-설정 파일에 `[gitoxide]` section의 키가 하나라도 있으면 모든 명령을 fallback한다(`native/config`). Git은 이 section을 무시하지만 gix는 이것으로 교체 ref의 경로, index 파일, ref namespace 등을 바꾼다. gix가 환경 변수로 만든 같은 이름의 section은 답을 바꾸는 `GIX_PARSE_PRECIOUS`만 막는다. 다만 linked worktree에서 `includeIf "gitdir:…"`가 그 worktree의 전용 디렉터리에만 맞으면 gix가 포함할 파일을 빠뜨린다. 그 파일의 키에는 이 규칙이 아직 닿지 않는다(#252).
+설정 파일에 `[gitoxide]` section의 키가 하나라도 있으면 모든 명령을 fallback한다(`native/config`). Git은 이 section을 무시하지만 gix는 이것으로 교체 ref의 경로, index 파일, ref namespace 등을 바꾼다. gix가 환경 변수로 만든 같은 이름의 section은 답을 바꾸는 `GIX_PARSE_PRECIOUS`만 막는다.
+
+`includeIf`의 조건은 git과 gix가 다른 값과 비교할 때가 있다. linked worktree에서 git은 그 worktree의 전용 디렉터리를, gix는 공통 디렉터리를 보고, HEAD가 symbolic ref를 여러 번 거치면 git은 마지막 브랜치를, gix는 첫 이름을 본다. 그래서 git의 답을 확신할 수 있는 조건만 git이 비교하는 값으로 한 번 더 판정하고, gix가 읽은 파일과 어긋나거나 확신할 수 없으면 출력 전에 fallback한다. git의 규칙을 모두 옮기면 드문 표기에서 조금씩 어긋나 틀린 답이 되지만, 넘기면 느려질 뿐이다. 어떤 조건을 판정하는지는 `native/include_condition.rs`, 포함한 파일을 어떻게 대조하는지는 `native/config_files.rs`의 머리말에 있다.
 
 미지원 조각 하나, 모호한 리비전, 재현할 수 없는 진단 중 하나라도 만나면 요청 전체를 fallback한다. 엔진은 결과를 메모리에 모으고 전송은 모든 검사가 성공한 뒤 시작한다. 뒤쪽 레코드에서 실패해도 첫 프레임은 [규약](PROTOCOL.md)의 fallback이다. 엔진을 확장하는 PR은 허용·미지원 조각을 고정된 순서로 조합해 route를 검사하고, native인 경우 git 2.44와 2.56의 stdout·stderr·종료 코드와 대조한다.
 

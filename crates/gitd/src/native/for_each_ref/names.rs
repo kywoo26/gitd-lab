@@ -7,9 +7,6 @@ use super::Refs;
 pub(super) fn check_includes(repo: &Repository, refs: &Refs<'_>) -> Option<()> {
     let config = repo.config_snapshot();
     for section in config.plumbing().sections() {
-        if super::super::config_files::includes_more_than_one(&section) {
-            return None;
-        }
         let header = section.header();
         if header.name() == "includeIf"
             && header

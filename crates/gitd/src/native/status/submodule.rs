@@ -89,7 +89,8 @@ impl Submodules {
             untracked,
             ignore_submodules: None,
         };
-        let (repo, packed) = crate::native::open(&dir, &Form::Status(status.clone()), None).ok()?;
+        let (repo, packed) =
+            crate::native::open(&dir, &Form::Status(status.clone()), None, None).ok()?;
         (repo.workdir() == Some(dir.as_path())).then_some(())?;
         let mut dirty = Dirty {
             new_commits: resolve(&repo, &Rev::Head)? != recorded,

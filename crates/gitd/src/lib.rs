@@ -90,7 +90,7 @@ pub fn explain(argv: Vec<String>, stdout: &mut impl Write) -> io::Result<()> {
 fn request_here(argv: Vec<String>) -> io::Result<Request> {
     let cwd = std::env::current_dir()?.into_os_string().into_string();
     let cwd = cwd.map_err(|_| io::Error::other("the current directory is not Unicode"))?;
-    let env = gitd_proto::env::compared(std::env::vars_os());
+    let env = gitd_proto::env::for_request(std::env::vars_os(), &cwd);
     Ok(Request { cwd, argv, env })
 }
 

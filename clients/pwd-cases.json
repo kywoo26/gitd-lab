@@ -1,0 +1,23 @@
+[
+  ["gitdir:work/repo/", "repo", "@/repo", false, "native"],
+  ["gitdir:work/repo/", "repo/sub", "@/repo", false, "native"],
+  ["gitdir:work/repo/", "repo/sub", "@/repo/", false, "native"],
+  ["gitdir:work/repo/", "repo", "/", false, "native"],
+  ["gitdir:work/repo/", "repo", "", false, "native"],
+  ["gitdir:work/repo/", "repo", "@/work/repo", true, "fallback"],
+  ["gitdir:work/repo/", "repo/sub", "@/work/repo", true, "fallback"],
+  ["gitdir:work/repo/", "repo/sub", "@/work/repo/sub", true, "native"],
+  ["gitdir:work/repo/", "repo", "../work/repo", true, "fallback"],
+  ["gitdir:work/repo/", "repo/sub", "../work/repo", true, "fallback"],
+  ["gitdir:work/repo/", "repo/sub", "../../work/repo", true, "native"],
+  ["gitdir:@//repo/", "repo", "@//repo", true, "fallback"],
+  ["gitdir:@//repo/", "repo", "@/repo/", true, "fallback"],
+  ["gitdir:work/repo/", "repo", "@/linked", true, "native"],
+  ["gitdir:work/repo/", "repo", "@/rep", true, "native"],
+  ["gitdir:work/repo/", "repo", "@/extra", true, "native"],
+  ["gitdir:work/repo/", "repo", "@/\ufffd", true, "native"],
+  ["gitdir:work/linked/", "linked", "@/work/linked", true, "native"],
+  ["gitdir:@/repo/.git/", "repo/.git", "@/repo/.git", false, "fallback"],
+  ["gitdir:work/repo/.git/", "repo/.git", "@/work/repo/.git", true, "fallback"],
+  ["onbranch:main", "repo", "@/work/repo", true, "native"]
+]
