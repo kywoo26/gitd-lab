@@ -224,14 +224,6 @@ impl Worker {
         }
     }
 
-    /// Asks from `cwd`, entered by the name `pwd`.
-    #[cfg(unix)]
-    fn enter(&mut self, cwd: PathBuf, pwd: PathBuf) {
-        self.vars.insert("PWD".into(), pwd.into());
-        self.env = env::for_request(self.vars.clone(), cwd.to_str().unwrap()).unwrap();
-        self.repo = cwd;
-    }
-
     fn path(&self, place: Place) -> PathBuf {
         let dir = &self.root;
         match place {
@@ -574,9 +566,10 @@ fn include_sections_in_any_case() {
 
 /// One file reached from two places: git reads it each time, gix once.
 /// Files git does not open may be anything: an include target that is
-/// missing (a `~/.gitconfig-work` meant for another machine), the target of
-/// an `includeIf` whose condition does not hold, and `config.worktree`
-/// without `extensions.worktreeConfig`. Each must be answered.
+/// missing (a `~/.gitconfig-work` meant for another machine) and
+/// `config.worktree` without `extensions.worktreeConfig`. Each must be
+/// answered. Not so the unreadable target of an `includeIf` that does not
+/// hold: a client may not have said by what name it holds.
 #[test]
 fn files_git_does_not_open() {
     let mut worker = Worker::new(&[]);
@@ -609,7 +602,7 @@ fn files_git_does_not_open() {
             std::fs::create_dir_all(home.join(name)).unwrap();
         }
         let what = format!("{include:?} directory {directory:?}");
-        assert!(worker.compare(&what, "o.k"), "{what}: fell back");
+        assert_eq!(worker.compare(&what, "o.k"), directory.is_none(), "{what}");
         if let Some(name) = directory {
             std::fs::remove_dir(home.join(name)).unwrap();
         }
@@ -623,18 +616,12 @@ fn files_git_does_not_open() {
     worker.compare("includeIf that holds, of a directory", "o.k");
     std::fs::remove_dir(home.join("work.cfg")).unwrap();
     #[cfg(unix)]
-    for (condition, holds) in [
-        ("gitdir:~/work/", false),
-        (&*format!("gitdir:{gitdir}/"), true),
-    ] {
+    for condition in ["gitdir:~/work/", &*format!("gitdir:{gitdir}/")] {
         let text = format!("[o]\n\tk = global\n[includeIf \"{condition}\"]\n\tpath = ~/loop.cfg\n");
         worker.write(&[(Place::Global, text.as_bytes())]);
         std::os::unix::fs::symlink("loop.cfg", home.join("loop.cfg")).unwrap();
         let native = worker.compare(&format!("includeIf {condition} of a loop"), "o.k");
-        assert!(
-            native != holds,
-            "includeIf {condition} of a loop: native {native}"
-        );
+        assert!(!native, "includeIf {condition} of a loop: native");
         std::fs::remove_file(home.join("loop.cfg")).unwrap();
     }
     // `config.worktree` a directory, read only with the extension on.
@@ -692,9 +679,7 @@ fn gitdir_conditions_through_a_symbolic_link() {
 
 /// git takes `~/` and `./` in a condition from the real path of the home
 /// directory and of the file, gix from the path it was given. gitd judges `~/`
-/// and is native where the link makes no difference. It leaves `./` and
-/// brackets to git, and must not take the file for one git does not open,
-/// whether it could be read or not.
+/// and leaves `./` and brackets to git, be the file readable or not.
 #[cfg(unix)]
 #[test]
 fn conditions_behind_symbolic_links() {
@@ -725,10 +710,11 @@ fn conditions_behind_symbolic_links() {
         if repo != "repo" {
             std::fs::rename(root.join("repo"), root.join(repo)).unwrap();
         }
-        for (to, link) in [(".", "alias"), (".", "re"), ("loop", "loop"), (repo, pwd)] {
-            if to != link || to == "loop" {
-                symlink(to, root.join(link)).unwrap();
-            }
+        for (to, link) in [(".", "alias"), (".", "re"), ("loop", "loop")] {
+            symlink(to, root.join(link)).unwrap();
+        }
+        if repo != pwd {
+            symlink(repo, root.join(pwd)).unwrap();
         }
         std::fs::write(root.join("file"), "[o]\n\tk = included\n").unwrap();
         let path = root.join(target);
@@ -736,7 +722,10 @@ fn conditions_behind_symbolic_links() {
         std::fs::write(root.join(config), text).unwrap();
         symlink(root.join(config), root.join(home).join(".gitconfig")).unwrap();
         for cwd in [repo, pwd] {
-            worker.enter(root.join(cwd), root.join(pwd));
+            worker.repo = root.join(cwd);
+            worker.vars.insert("PWD".into(), root.join(pwd).into());
+            let vars = worker.vars.clone();
+            worker.env = env::for_request(vars, worker.repo.to_str().unwrap()).unwrap();
             let what = format!("{home}/.gitconfig {condition} {target} from {cwd} as {pwd}");
             assert_eq!(worker.compare(&what, "o.k"), native, "{what}");
         }

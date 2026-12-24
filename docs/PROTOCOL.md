@@ -95,11 +95,17 @@ UTF-8 JSON 객체 한 줄이고 LF(`\n`)로 끝난다. LF를 포함한 줄 전�
 - Windows에서는 이름을 대문자로 바꿔 싣는다(Windows의 환경 변수 이름은 대소문자를 가리지 않는다). 다른 플랫폼에서는 그대로 싣는다.
 - 목록에 드는 변수의 이름이나 값이 UTF-8이 아니면 `env`를 만들 수 없다. 그 호출은 보내지 않는다.
 
-`PWD`는 비교하는 변수가 아니다. git은 `includeIf "gitdir:…"`를 저장소의 실제 경로와 비교하고, 맞지 않으면 `$PWD`로 적힌 경로와도 비교한다. 그래서 클라이언트는 `PWD`가 `cwd`나 그 위 폴더의 **다른 이름**일 때만, 곧 `PWD`의 실제 경로가 `cwd`이거나 그 위 폴더이면서 적힌 문자열과 다를 때만 `env`에 `PWD`를 그대로 싣는다. 문자열이 이미 `cwd`이거나 그 위 폴더이면 실제 경로를 구할 필요 없이 싣지 않는다. 값이 UTF-8이 아니면 그 호출은 보내지 않는다. Windows의 git은 `PWD`를 쓰지 않으므로 싣지 않는다. 데몬은 `PWD`를 자기 환경과 비교하지 않고, `gitdir:` 조건이 있고 `PWD`가 작업 트리를 가리킬 때만 그 때문에 fallback한다. `PWD`를 모르는 이전 데몬은 자기 환경에 없는 변수로 보고 언제나 fallback하므로, 요청의 형식과 버전은 그대로다(#269).
+`PWD`는 비교하는 변수가 아니다. git은 `includeIf "gitdir:…"`를 저장소의 실제 경로와 비교하고, 맞지 않으면 `$PWD`로 적힌 경로와도 비교한다. 클라이언트는 `PWD`를 문자열로만 보고 정한다.
+
+- `PWD`가 `cwd`와 같거나 그 위 폴더를 적은 문자열이면 싣지 않는다. `PWD`가 `/`로 끝나지 않으면 `/`를 붙인 것으로 `cwd`가 시작할 때가 위 폴더다.
+- 아니면 받은 문자열을 그대로 싣는다. 상대 경로나 `//`가 든 경로도 고치지 않고, 어디를 가리키는지 확인하지 않는다.
+- 값이 UTF-8이 아니면 그 호출은 보내지 않는다. Windows의 git은 `PWD`를 쓰지 않으므로 Windows에서는 언제나 싣지 않는다.
+
+데몬은 `gitdir:` 조건이 있을 때만 `PWD`를 git처럼 작업 트리의 맨 위에서 풀어 보고, 같은 폴더를 가리키면 fallback한다. `PWD`를 모르는 이전 데몬은 자기 환경에 없는 변수로 보고 언제나 fallback하므로 요청의 형식과 버전은 그대로다(#269). 그래서 새 클라이언트가 이전 데몬에 붙으면 `PWD`가 저장소와 무관한 폴더일 때도 fallback해 느려지지만 답은 맞다. 두 클라이언트가 함께 쓰는 입력 표는 [`clients/pwd-cases.json`](../clients/pwd-cases.json)이다.
 
 로컬 읽기에서는 `GIT_ASKPASS`, `GIT_TERMINAL_PROMPT`, `GIT_SSH`, `GIT_SSH_COMMAND`, `GIT_SSH_VARIANT`가 한쪽에만 있거나 값이 달라도 직접 처리할 수 있다. Git 2.44와 2.56에서 이 변수들은 프롬프트 입력이 필요하거나 SSH 연결을 만들 때 읽는다. 누락 객체를 가져올 수 있는 partial clone에서의 객체 읽기는 fallback한다. 이 예외는 데몬이 판정하며 클라이언트는 변수와 값을 그대로 싣는다.
 
-값이 같아도 데몬이 직접 처리하지 않는 경우가 있다. 직접 처리하는 엔진이 git과 같게 따르지 못하는 `GIT_*` 변수(예: `GIT_CONFIG_PARAMETERS`, `GIT_TRACE`, 저장소 위치 변수)가 있거나, 설정 파일 위치를 정하는 변수(`GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM`, `HOME`, `XDG_CONFIG_HOME`, `USERPROFILE`)가 상대 경로나 빈 값이거나, `GIT_CONFIG_NOSYSTEM`이 `0`, `1`, `true`, `false`가 아니거나, `HOME`이 없거나(Windows에서는 `USERPROFILE`도 없을 때), Windows에서 `HOME` 없이 `HOMEDRIVE`+`HOMEPATH`와 `USERPROFILE`이 정확히 같은 문자열이 아니면 데몬은 fallback으로 답한다. `HOME`이 없으면 git은 전역 설정을 읽지 않지만 gix는 운영체제에 홈을 물어 읽는다. 상대 경로는 같은 문자열이어도 호출자와 데몬의 작업 디렉터리에 따라 다른 파일이기 때문이다. 이 판정은 데몬 구현에 있고(`gitd`의 `native::environment`) 클라이언트는 몰라도 된다.
+값이 같아도 데몬이 직접 처리하지 않는 경우가 있다. 직접 처리하는 엔진이 git과 같게 따르지 못하는 `GIT_*` 변수(예: `GIT_CONFIG_PARAMETERS`, `GIT_TRACE`, 저장소 위치 변수)가 있거나, 설정 파일 위치를 정하는 변수(`GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM`, `HOME`, `XDG_CONFIG_HOME`, `USERPROFILE`)가 상대 경로나 빈 값이거나, `GIT_CONFIG_NOSYSTEM`이 `0`, `1`, `true`, `false`가 아니거나, `HOME`이 없거나(Windows에서는 `USERPROFILE`도 없을 때), Windows에서 `HOME` 없이 `HOMEDRIVE`+`HOMEPATH`와 `USERPROFILE`이 정확히 같은 문자열이 아니면 데몬은 fallback으로 답한다. `HOME`이 없으면 git은 기본 `~/.gitconfig`를 읽지 않지만 gix는 운영체제에 홈을 물어 읽는다. 상대 경로는 같은 문자열이어도 호출자와 데몬의 작업 디렉터리에 따라 다른 파일이기 때문이다. 이 판정은 데몬 구현에 있고(`gitd`의 `native::environment`) 클라이언트는 몰라도 된다.
 
 - **LF가 와야 요청이다.** 데몬은 LF를 받기 전에는 아무것도 실행하지 않는다. LF 없이 연결이 끝나면 클라이언트가 중간에 끊긴 것으로 보고 응답 없이 연결을 닫는다.
 - **상한을 넘는 줄.** 1 MiB 안에 LF가 없으면 데몬은 `bad-request` 오류 프레임으로 답하고 연결을 닫는다. 클라이언트는 그런 요청을 만들었으면 보내지 않고 진짜 git을 실행한다(1절).

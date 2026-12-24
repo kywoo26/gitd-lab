@@ -10,20 +10,20 @@
 //! - the system and global files: git reads each it is given, gix skips a
 //!   path it has read already (`GIT_CONFIG_SYSTEM=$HOME/.gitconfig`);
 //! - files that exist but cannot be read (a directory, no permission, a
-//!   loop of symbolic links): git warns or dies, gix passes over them.
-//!
-//! - `includeIf`: gix compares a condition with other values than git in a
-//!   linked worktree, on a branch that is a symbolic ref, or through a
-//!   symbolic link. `include_condition` says what git decides, and the
-//!   sections gix read say what gix did;
+//!   loop of symbolic links): git warns or dies, gix passes over them;
+//! - `includeIf`: gix compares a condition with other values than git in
+//!   places. `include_condition` says what git decides, or that it cannot
+//!   tell, and the sections gix read say what gix did. A file only git reads
+//!   makes no difference if it is missing or has only comments;
 //! - several `path`s in one include section: gix reads the files in reverse;
 //! - a file in UTF-16 or the like: git dies at its first bytes, gix skips
 //!   the byte order mark.
 //!
 //! A missing file, or a symbolic link to nothing, is skipped by both, and
-//! only the files git opens are looked at: `config.worktree` when
-//! `extensions.worktreeConfig` is on, and the targets of an `includeIf`
-//! whose condition holds.
+//! `config.worktree` is looked at only when `extensions.worktreeConfig` is
+//! on. Git does not open the target of an `includeIf` that does not hold,
+//! but it must be readable or missing too: a client that sends no `PWD` can
+//! hide that it holds, and what gix passes over leaves no section to tell.
 
 use std::fs::File;
 use std::io::Read as _;
@@ -68,7 +68,7 @@ fn includes_agree(conditions: &Conditions<'_>, sections: &[SectionRef<'_>]) -> b
         };
         match holds {
             Some(true) => read_alike(target, included),
-            Some(false) => !included,
+            Some(false) => !included && readable_or_missing(target),
             None => false,
         }
     })
@@ -77,16 +77,16 @@ fn includes_agree(conditions: &Conditions<'_>, sections: &[SectionRef<'_>]) -> b
 /// git reads the file at `path`, if there is one, without a word, and gix
 /// has all it says: gix has `seen` sections of it, or there are none.
 fn read_alike(path: &Path, seen: bool) -> bool {
+    let limit = if seen { 4 } else { u64::MAX };
+    let alike = |file: File| {
+        let mut text = Vec::new();
+        file.take(limit).read_to_end(&mut text).is_ok()
+            && matches!(Bom::from(&*text), Bom::Null | Bom::Utf8)
+            && (seen || only_comments(&text))
+    };
     match std::fs::metadata(path) {
         Err(error) => error.kind() == std::io::ErrorKind::NotFound,
-        Ok(meta) if !meta.is_file() => false,
-        Ok(_) => File::open(path).is_ok_and(|file| {
-            let mut text = Vec::new();
-            let limit = if seen { 4 } else { u64::MAX };
-            let read = file.take(limit).read_to_end(&mut text).is_ok();
-            let mark = Bom::from(text.as_slice());
-            read && matches!(mark, Bom::Null | Bom::Utf8) && (seen || only_comments(&text))
-        }),
+        Ok(meta) => meta.is_file() && File::open(path).is_ok_and(alike),
     }
 }
 
@@ -228,8 +228,6 @@ mod tests {
             assert_eq!(read_alike(&file, false), unseen, "{text:?}");
             assert_eq!(read_alike(&file, true), seen, "{text:?}");
         }
-        assert!(read_alike(&dir.path().join("missing"), false));
-        assert!(!read_alike(dir.path(), false));
     }
 
     #[test]

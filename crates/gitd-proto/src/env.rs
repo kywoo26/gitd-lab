@@ -4,8 +4,7 @@
 //! The list is in `docs/PROTOCOL.md`, section 3.
 
 use std::collections::BTreeMap;
-use std::ffi::{OsStr, OsString};
-use std::path::Path;
+use std::ffi::OsString;
 
 /// Variable names and values, as sent in a request's `env`.
 pub type Env = BTreeMap<String, String>;
@@ -58,34 +57,25 @@ pub fn compared(vars: impl IntoIterator<Item = (OsString, OsString)>) -> Option<
     Some(env)
 }
 
-/// The caller's name for its directory. A request has it only where git may
-/// take it for the name of the repository (`for_request`), and no daemon
-/// compares it with its own.
+/// The caller's name for its directory. No daemon compares it with its own.
 pub const PWD: &str = "PWD";
 
-/// The `env` of a request from `cwd`, the real path of this process's
-/// directory: the compared part of `vars`, and `PWD` if it is another name of
-/// `cwd` or of a directory above it. git matches `includeIf "gitdir:…"` with
-/// that name too, except on Windows. `None` as in `compared`.
+/// The `env` of a request from `cwd`, a real path: the compared part of
+/// `vars`, and `PWD` as it is unless `cwd` is that path or below it. git
+/// matches `includeIf "gitdir:…"` with it too, except on Windows; where it
+/// leads is for the daemon to see. `None` if one of them is not Unicode.
 pub fn for_request(vars: impl IntoIterator<Item = (OsString, OsString)>, cwd: &str) -> Option<Env> {
-    let vars: Vec<_> = vars.into_iter().collect();
-    let pwd = vars.iter().find(|(name, _)| name == PWD);
-    let pwd = pwd.map(|(_, value)| value.clone());
+    let is_pwd = |(name, _): &(OsString, OsString)| cfg!(unix) && name == PWD;
+    let (pwd, vars): (Vec<_>, Vec<_>) = vars.into_iter().partition(is_pwd);
     let mut env = compared(vars)?;
-    if let Some(pwd) = pwd.filter(|pwd| cfg!(unix) && another_name(pwd, cwd)) {
-        env.insert(PWD.into(), pwd.into_string().ok()?);
+    for (_, pwd) in pwd {
+        let pwd = pwd.into_string().ok()?;
+        let below = |rest: &str| rest.is_empty() || rest.starts_with('/') || pwd.ends_with('/');
+        if !cwd.strip_prefix(&*pwd).is_some_and(below) {
+            env.insert(PWD.into(), pwd);
+        }
     }
     Some(env)
-}
-
-/// Most callers' `PWD` is `cwd` as it is, which costs no system call.
-fn another_name(pwd: &OsStr, cwd: &str) -> bool {
-    let below = pwd.to_str().and_then(|pwd| cwd.strip_prefix(pwd));
-    if below.is_some_and(|rest| rest.is_empty() || rest.starts_with('/')) {
-        return false;
-    }
-    std::fs::canonicalize(pwd)
-        .is_ok_and(|real| real.as_os_str() != pwd && Path::new(cwd).starts_with(real))
 }
 
 #[cfg(test)]
@@ -125,6 +115,9 @@ mod tests {
         let env = compared(vars(&[("git_dir", "x")])).unwrap();
         let expected = cfg!(windows).then(|| ("GIT_DIR".to_owned(), "x".to_owned()));
         assert_eq!(env.into_iter().next(), expected);
+        // git for Windows does not look at `PWD`.
+        let env = for_request(vars(&[("PWD", "/alias")]), "/repo").unwrap();
+        assert_eq!(env.contains_key(PWD), cfg!(unix));
     }
 
     #[cfg(unix)]
@@ -140,5 +133,6 @@ mod tests {
         // Variables that are not compared do not matter.
         assert_eq!(compared([("PATH".into(), bad())]), Some(Env::new()));
         assert_eq!(compared([(bad(), "x".into())]), Some(Env::new()));
+        assert_eq!(for_request([("PWD".into(), bad())], "/"), None);
     }
 }

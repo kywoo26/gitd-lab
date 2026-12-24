@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { realpath } from 'node:fs/promises';
 import { constants } from 'node:os';
-import { isAbsolute, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { connectionPool } from './connection-pool.mjs';
 import { MAX_BYTES } from './frames.mjs';
 import { connectSocket } from './socket.mjs';
@@ -56,15 +56,12 @@ export function createClient({ env = process.env, git = 'git', gitd = env.GITD_E
         argv.includes('--stdin') || ![cwd, ...argv].every(value => value.isWellFormed())) {
       return fallback();
     }
-    const vars = compared(env);
-    if (!Object.entries(vars).every(pair => pair.every(text => text.isWellFormed()))) {
-      return fallback();
-    }
     const dir = await directory(cwd);
     if (dir === undefined) return fallback();
-    if (env.PWD !== undefined && await anotherName(env.PWD, dir)) {
-      if (!env.PWD.isWellFormed()) return fallback();
-      vars.PWD = env.PWD;
+    const vars = compared(env);
+    if (sendsPwd(env.PWD, dir)) vars.PWD = env.PWD;
+    if (!Object.entries(vars).every(pair => pair.every(text => text.isWellFormed()))) {
+      return fallback();
     }
     const request = JSON.stringify({ v: 2, cwd: dir, argv, env: vars }) + '\n';
     if (Buffer.byteLength(request) > MAX_BYTES) return fallback();
@@ -88,17 +85,9 @@ async function directory(cwd) {
   }
 }
 
-// Whether `pwd` is another name of `dir`, a real path, or of a directory above
-// it. git matches `includeIf "gitdir:…"` with that name too (PROTOCOL.md
-// section 3), except on Windows. Most callers' `PWD` is part of `dir` as it
-// is, which costs no system call.
-async function anotherName(pwd, dir) {
-  const within = parent => dir === parent || dir.startsWith(parent === '/' ? '/' : `${parent}/`);
-  if (process.platform === 'win32' || within(pwd)) return false;
-  try {
-    const real = await realpath(isAbsolute(pwd) ? pwd : `${dir}/${pwd}`);
-    return real !== pwd && within(real);
-  } catch {
-    return false;
-  }
+// PROTOCOL.md section 3: `PWD` goes as it is, unless `dir`, a real path, is
+// that path or below it. Where it leads is for the daemon to see.
+function sendsPwd(pwd, dir) {
+  if (pwd === undefined || process.platform === 'win32') return false;
+  return dir !== pwd && !dir.startsWith(pwd.endsWith('/') ? pwd : `${pwd}/`);
 }

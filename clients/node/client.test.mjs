@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { chmod, lstat, mkdir, mkdtemp, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { resolve } from 'node:path';
 import { Readable } from 'node:stream';
@@ -71,26 +71,29 @@ test('real daemon on a protected Unix socket, and unavailable daemon', {
   assert.deepEqual(expected.stdout, (await runGit(['rev-parse', 'HEAD'], { cwd: other, env })).stdout);
   const linked = await client.run(['rev-parse', 'HEAD'], { cwd: viaLink });
   assert.deepEqual(linked, { stdout: expected.stdout, stderr: expected.stderr, code: 0, route: 'native', daemon: true });
-  // git also matches `gitdir:` with the name `PWD` gives the work tree.
-  const alias = resolve(endpoint, 'alias'), extra = resolve(endpoint, 'extra');
-  await symlink(cwd, alias);
+  // What crates/gitc/tests/common/include_conditions.rs checks of `PWD`.
+  const extra = resolve(endpoint, 'extra'), entry = ['config', '--get', 'gitd.entered'];
+  await symlink('.', resolve(endpoint, 'work'));
   await mkdir(resolve(cwd, 'sub'));
   await writeFile(extra, '[gitd]\n\tentered = yes\n');
-  const entry = ['config', '--get', 'gitd.entered'], key = `includeIf.gitdir:${alias}/.path`;
-  for (const [condition, dir, PWD, route] of [
-    [false, cwd, alias, 'native'],
-    [true, cwd, alias, 'fallback'],
-    [true, resolve(cwd, 'sub'), alias, 'fallback'],
-    [true, cwd, cwd, 'native'],
-    [true, cwd, endpoint, 'native'],
-    [true, cwd, other, 'native'],
-    [true, cwd, resolve(endpoint, 'missing'), 'native'],
-  ]) {
-    if (condition) assert.equal((await runGit(['config', key, extra], { cwd, env })).code, 0);
-    const entered = createClient({ env: { ...env, PWD }, gitd });
-    const expected = await runGit(entry, { cwd: dir, env: { ...env, PWD } });
-    assert.deepEqual(await entered.run(entry, { cwd: dir }), { ...expected, route, daemon: true });
+  assert.equal((await runGit(['worktree', 'add', '-q', '../linked'], { cwd, env })).code, 0);
+  const cases = JSON.parse(await readFile('clients/pwd-cases.json', 'utf8'));
+  for (const [condition, dir, PWD, sent, route] of [...cases, ['onbranch:main', 'repo', '\ud800']]) {
+    const within = resolve(endpoint, dir), named = PWD.replace('@', endpoint);
+    const key = `includeIf.${condition.replace('@', endpoint)}.path`, caller = { ...env, PWD: named };
+    assert.equal((await runGit(['config', key, extra], { cwd, env })).code, 0);
+    let request;
+    const entered = createClient({ env: caller, async connect() {
+      const { writable, ...connection } = await connectSocket({ env, gitd });
+      const write = (line, done) => { request = JSON.parse(line); writable.write(line, done); };
+      return { ...connection, writable: { write } };
+    } });
+    const expected = await runGit(entry, { cwd: within, env: caller });
+    assert.deepEqual(await entered.run(entry, { cwd: within }),
+      { ...expected, route: route ?? 'fallback', daemon: route !== undefined }, `${condition} ${dir} ${PWD}`);
+    assert.equal(request?.env.PWD, sent ? named : undefined);
     entered.close();
+    assert.equal((await runGit(['config', '--unset', key], { cwd, env })).code, 0);
   }
   // A git of the caller's choosing runs as it is, never the daemon.
   const chosen = createClient({ env, gitd, git: 'false' });

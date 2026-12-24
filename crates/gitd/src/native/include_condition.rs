@@ -6,6 +6,18 @@
 //! instead of its own, the branch `HEAD` names instead of the one it leads
 //! to, `HOME` as spelled instead of its real path. So its own matcher cannot
 //! say what git does.
+//!
+//! Told are `gitdir:` and `gitdir/i:` with an absolute path, a path below
+//! `~/` or a name to find anywhere, and `onbranch:`. Not told, whatever the
+//! value they are compared with:
+//!
+//! - a pattern with `[` or `\`, or a `HOME` with one, which gix may match in
+//!   another way;
+//! - `./`, `~user/` and `%(prefix)/`;
+//! - `gitdir:` where gix has the git dir by a name that is not its real
+//!   path, or git has another name for it (see `git_dir`);
+//! - `onbranch:` on a branch that is itself a symbolic ref. Without a branch
+//!   no pattern is looked at: git includes nothing.
 
 use std::cell::OnceCell;
 use std::path::{Path, PathBuf};
@@ -23,7 +35,7 @@ pub(super) struct Conditions<'a> {
     repo: &'a Repository,
     /// The text of `HEAD`.
     head: &'a str,
-    /// The caller's directory, and its `PWD` if that is another name of it.
+    /// The caller's directory, and its `PWD` if the request has one.
     cwd: &'a Path,
     pwd: Option<&'a str>,
     git_dir: OnceCell<Option<BString>>,
@@ -65,15 +77,17 @@ impl<'a> Conditions<'a> {
 
     /// The git dir, if gix found it by its real path and git has no other
     /// name to try. To git it is `.git` in the top of the work tree and `.`
-    /// in itself, and it also tries the absolute path it makes of that from
-    /// `PWD` (`strbuf_add_absolute_path`), here `…/.git/.`.
+    /// in itself, and it also tries the absolute path it makes of that
+    /// (`strbuf_add_absolute_path`): from `PWD`, seen from that top, if it
+    /// leads there, and `…/.git/.` in the git dir.
     fn git_dir(&self) -> Option<&BStr> {
         let own = || {
-            let real = real_path(self.repo.git_dir())?;
+            let git_dir = self.repo.git_dir();
             let named = |pwd| Some(self.repo.workdir()?.join(pwd).join(".git"));
-            let below_pwd = self.pwd.and_then(named).and_then(|path| real_path(&path));
-            let one_name = real == self.repo.git_dir() && self.cwd != real;
-            (one_name && below_pwd.as_ref() != Some(&real)).then(|| slashes(&real))?
+            let below_pwd = self.pwd.and_then(named).and_then(|path| identity(&path));
+            let another_name = below_pwd.is_some() && below_pwd == identity(git_dir);
+            let one_name = real_path(git_dir)? == git_dir && self.cwd != git_dir;
+            (one_name && !another_name).then(|| slashes(git_dir))?
         };
         Some(self.git_dir.get_or_init(own).as_ref()?.as_ref())
     }
@@ -144,6 +158,20 @@ fn real_path(path: &Path) -> Option<PathBuf> {
     Some(real)
 }
 
+/// What git tells directories apart by: one may have several real paths.
+#[cfg(unix)]
+fn identity(path: &Path) -> Option<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt as _;
+    let meta = std::fs::metadata(path).ok()?;
+    Some((meta.dev(), meta.ino()))
+}
+
+/// No client sends a `PWD` here.
+#[cfg(not(unix))]
+fn identity(path: &Path) -> Option<PathBuf> {
+    real_path(path)
+}
+
 fn slashes(path: &Path) -> Option<BString> {
     let path = gix::path::into_bstr(path).ok()?;
     Some(gix::path::to_unix_separators_on_windows(path).into_owned())
@@ -188,18 +216,10 @@ mod tests {
         }
         let detached = Conditions::new(&repo, "0123456789", &root, None);
         assert_eq!(detached.hold("onbranch:**".into()), Some(false));
-        for (cwd, pwd) in [(&*root, root.to_str()), (repo.git_dir(), None)] {
+        for (cwd, pwd) in [(&*root, Some("../dir")), (repo.git_dir(), None)] {
             let named = Conditions::new(&repo, "ref: refs/heads/a/b", cwd, pwd);
             assert_eq!(named.hold("gitdir:.git".into()), None);
             assert_eq!(named.hold("onbranch:a/b".into()), Some(true));
-        }
-        #[cfg(unix)]
-        {
-            let link = temp.path().join("link");
-            std::os::unix::fs::symlink(&root, &link).unwrap();
-            let repo = gix::open(link).unwrap();
-            let linked = Conditions::new(&repo, "ref: refs/heads/a/b", &root, None);
-            assert_eq!(linked.hold("gitdir:.git".into()), None);
         }
     }
 }

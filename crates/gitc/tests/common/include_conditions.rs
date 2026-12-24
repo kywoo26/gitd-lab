@@ -57,7 +57,6 @@ const GIT_DIRS: &[(&str, &str, Expect, Expect)] = &[
     (LOCAL, "gitdir/i:worktrees/[!L]inked", Fallback, Fallback),
     (LOCAL, "gitdir:~root/", Fallback, Fallback),
     (NESTED, "gitdir:@/repo/.git", Native, Fallback),
-    (NESTED, "gitdir:@/repo/", Native, Native),
     (GLOBAL, "gitdir:./repo/", Fallback, Fallback),
     (GLOBAL, "gitdir:~/repo/.git", Native, Fallback),
     (GLOBAL, "gitdir:~/repo/", Native, Native),
@@ -127,10 +126,8 @@ fn sections_with_no_path_or_two() {
         let text = format!("[status]\nshowUntrackedFiles = {show}\n");
         fs::write(format!("{root}/{show}"), text).unwrap();
     }
-    let (remote, holds) = (
-        "hasconfig:remote.*.url:https://example.invalid/**",
-        "gitdir:repo/",
-    );
+    let remote = "hasconfig:remote.*.url:https://example.invalid/**";
+    let holds = "gitdir:repo/";
     for (condition, body, expect) in [
         (remote, "# Work identity", Native),
         (remote, "path = no", Fallback),
@@ -148,40 +145,60 @@ fn sections_with_no_path_or_two() {
 }
 
 /// git also matches the name `PWD` gives the git dir, but only from the top
-/// of the work tree or from the git dir, and only a `gitdir:` condition makes
-/// it matter.
+/// of the work tree or from the git dir. `clients/pwd-cases.json` is for both
+/// clients: the condition of an `includeIf`, the caller's directory in `@`
+/// (`work` leads back to it) and `PWD`, whether the request has that `PWD`,
+/// and what the daemon then does.
 #[cfg(unix)]
 #[test]
 fn git_dir_by_the_name_of_the_caller() {
-    use std::os::unix::fs::symlink;
     let (mut h, root) = linked_worktree();
-    let root = &*root;
-    symlink(root, format!("{root}/work")).unwrap();
+    std::os::unix::fs::symlink(".", format!("{root}/work")).unwrap();
     fs::create_dir(format!("{root}/repo/sub")).unwrap();
     fs::write(format!("{root}/extra"), SETTINGS).unwrap();
-    #[rustfmt::skip]
-    let cases = [
-        ("gitdir:@/work/repo/", "repo", "work/repo", Fallback),
-        ("gitdir:@/work/repo/", "repo/sub", "work/repo", Fallback),
-        ("gitdir:@/work/repo/", "repo", "repo", Native),
-        ("gitdir:@/work/repo/", "repo", "missing", Native),
-        ("gitdir:@/work/repo/", "repo", "linked", Native),
-        ("gitdir:@/work/repo/", "repo/sub", "work/repo/sub", Native),
-        ("gitdir:@/work/linked/", "linked", "work/linked", Native),
-        ("gitdir:@/repo/.git/", "repo/.git", "repo/.git", Fallback),
-        ("gitdir:@/work/repo/.git/", "repo/.git", "work/repo/.git", Fallback),
-        ("onbranch:main", "repo", "work/repo", Native),
-    ];
-    for (condition, cwd, pwd, expect) in cases {
-        h.cwd = format!("{root}/{cwd}").into();
-        h.env = vec![("PWD".into(), format!("{root}/{pwd}"))];
-        let key = format!("includeIf.{}.path", condition.replace('@', root));
-        git(&h, &["config", &key, &format!("{root}/extra")]);
+    let cases = include_str!("../../../../clients/pwd-cases.json");
+    let cases: Vec<(String, String, String, bool, String)> = serde_json::from_str(cases).unwrap();
+    for (condition, cwd, pwd, sent, route) in cases {
+        let [condition, pwd] = [condition, pwd].map(|text| text.replace('@', &root));
         h.case.replace(format!("{condition} in {cwd}"));
+        h.cwd = format!("{root}/{cwd}").into();
+        h.env = vec![("PWD".into(), pwd.clone())];
+        let request = h.request(&[]).to_line();
+        let request: serde_json::Value = serde_json::from_str(&request).unwrap();
+        let expected = sent.then(|| pwd.clone().into());
+        assert_eq!(request["env"].get("PWD"), expected.as_ref(), "{pwd}");
+        let key = format!("includeIf.{condition}.path");
+        git(&h, &["config", &key, &format!("{root}/extra")]);
+        let expect = if route == "native" { Native } else { Fallback };
         for args in CALLS {
             h.assert(args, expect);
         }
         git(&h, &["config", "--unset", &key]);
+    }
+}
+
+/// git dies on a directory it includes by such a name, and gix, which takes
+/// `~//` for the home too, passes over it. A client that does not send `PWD`
+/// must not get another answer.
+#[cfg(unix)]
+#[test]
+fn directory_included_by_the_name_of_the_caller() {
+    let (mut h, root) = linked_worktree();
+    fs::create_dir(format!("{root}/repo/sub")).unwrap();
+    std::os::unix::fs::symlink("repo", format!("{root}/alias")).unwrap();
+    let section = |name| format!("[includeIf \"gitdir:{name}/\"]\npath = repo\n");
+    for (cwd, pwd, text) in [
+        ("repo", &*format!("{root}//repo"), section("~/")),
+        ("repo/sub", "../alias", section("~/") + &section("alias")),
+    ] {
+        fs::write(format!("{root}/{GLOBAL}"), text).unwrap();
+        h.cwd = format!("{root}/{cwd}").into();
+        h.env = vec![("HOME".into(), root.clone()), ("PWD".into(), pwd.into())];
+        h.assert(&["status", "-z"], Fallback);
+        assert_eq!(h.git(&["status", "-z"]).status.code(), Some(128));
+        let mut request = h.request(&["rev-parse", "HEAD"]);
+        request.env.as_mut().unwrap().remove("PWD").unwrap();
+        assert_eq!(h.exchange(h.connect(), &request).stdout, b"", "{pwd}");
     }
 }
 

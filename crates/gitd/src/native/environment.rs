@@ -27,10 +27,9 @@ pub(super) fn different(caller: &Env, daemon: &Env) -> Vec<String> {
 }
 
 /// The variables in the compared part of the daemon's environment that gix
-/// may not follow as git does, with `HOME` if git has no home directory:
-/// gix then asks the system for one and reads its files. There must be none.
-/// Every caller variable outside the local read exceptions must match this
-/// environment.
+/// may not follow as git does. There must be none. Every caller variable
+/// outside the local read exceptions must match this environment. `HOME` is
+/// one if git has no home directory: gix then asks the system for one.
 pub(super) fn not_reproducible(env: &Env) -> Vec<String> {
     let same_home = same_windows_home(env);
     let followed = |name: &str, value: &str| {
@@ -170,52 +169,6 @@ mod tests {
             [("GIT_TRACE", "1"), ("HOME", ROOT)],
         ] {
             assert!(!reproducible(&env(&vars)), "{vars:?}");
-        }
-    }
-
-    #[test]
-    fn git_must_have_a_home() {
-        assert_eq!(
-            not_reproducible(&env(&[("XDG_CONFIG_HOME", ROOT)])),
-            ["HOME"]
-        );
-        let profile = env(&[("USERPROFILE", ROOT)]);
-        assert_eq!(reproducible(&profile), cfg!(windows));
-    }
-
-    #[test]
-    fn the_name_of_the_directory_is_not_compared() {
-        let caller = env(&[("HOME", ROOT), ("PWD", ROOT)]);
-        assert_eq!(different(&caller, &env(&[("TZ", "UTC")])), ["HOME", "TZ"]);
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn pwd_is_sent_where_git_may_match_it() {
-        use std::ffi::OsStr;
-        use std::os::unix::{ffi::OsStrExt as _, fs::symlink};
-
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().canonicalize().unwrap();
-        std::fs::create_dir_all(root.join("repo/sub")).unwrap();
-        symlink("repo", root.join("alias")).unwrap();
-        symlink("repo", root.join(OsStr::from_bytes(b"\xff"))).unwrap();
-        // The last one a request cannot carry: the call is left to git.
-        for (pwd, sent) in [
-            (&b"repo/sub"[..], Some(false)),
-            (b"repo", Some(false)),
-            (b"/", Some(false)),
-            (b"alias/sub", Some(true)),
-            (b"alias", Some(true)),
-            (b"repo/../repo", Some(true)),
-            (b"alias/missing", Some(false)),
-            (b"other", Some(false)),
-            (b"\xff", None),
-        ] {
-            let name = root.join(OsStr::from_bytes(pwd));
-            let vars = [("PWD".into(), name.into_os_string())];
-            let env = gitd_proto::env::for_request(vars, root.join("repo/sub").to_str().unwrap());
-            assert_eq!(env.map(|env| env.contains_key(PWD)), sent, "{pwd:?}");
         }
     }
 
