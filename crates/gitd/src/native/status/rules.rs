@@ -1,24 +1,20 @@
 //! The files git takes ignore rules and attributes from, as far as reading
-//! them makes git write to stderr, and the conversions the attributes ask
-//! for. gix reads the same files and says nothing, so a file git would
-//! complain about is a state for git.
+//! them makes git write to stderr. gix reads the same files and says
+//! nothing, so a file git would complain about is a state for git.
 
-use std::collections::BTreeSet;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use gix::bstr::{BStr, BString, ByteSlice as _};
-use gix::index::entry::Mode;
+use gix::bstr::ByteSlice as _;
 
 use super::lines;
-use crate::native::objects::Judged;
 
 /// git ignores, with a warning, an attributes file of this size
 /// (`attr.h`). `dir.c` sets the same limit for an ignore file and reads
 /// one of exactly this size, but git 2.56 warns about that one too.
-const MAX_FILE: u64 = 100 * 1024 * 1024;
+pub(super) const MAX_FILE: u64 = 100 * 1024 * 1024;
 
-fn ignore_case(repo: &gix::Repository) -> Option<bool> {
+pub(super) fn ignore_case(repo: &gix::Repository) -> Option<bool> {
     Some(
         repo.config_snapshot()
             .try_boolean("core.ignoreCase")
@@ -76,103 +72,32 @@ fn plain_ignore_file(file: &Path, follow: bool, ignore_case: bool) -> Option<()>
     if cfg!(unix) && !follow && file.symlink_metadata().is_ok_and(|found| found.is_dir()) {
         return Some(());
     }
-    let plain = match readable(file, follow)? {
-        Found::File(len) => {
-            len < MAX_FILE && lines::common(&std::fs::read(file).ok()?, ignore_case)
-        }
+    let plain = match read(file, follow)? {
+        Found::File(text) => lines::common(&text, ignore_case),
         Found::Nothing => true,
     };
     plain.then_some(())
 }
 
-/// Whether git reads the attributes of the `read` files without a word
-/// (`attr.c`, `read_attr`, `parse_attr_line`): the `.gitattributes` of
-/// every directory above them, from the work tree or else from the index,
-/// the repository's `info/attributes` and the user's file.
-pub(super) fn attribute_files_quiet(
-    judged: &Judged<'_>,
-    index: &gix::index::State,
-    read: &[(BString, Mode)],
-) -> Option<()> {
-    if read.is_empty() {
-        return Some(());
-    }
-    let repo = judged.repo();
-    let workdir = repo.workdir()?;
-    let ignore_case = ignore_case(repo)?;
-    let mut dirs: BTreeSet<&BStr> = BTreeSet::from([BStr::new("")]);
-    for (path, _) in read {
-        let mut dir = path.as_bstr();
-        while let Some(slash) = dir.rfind_byte(b'/') {
-            dir = dir[..slash].as_bstr();
-            if !dirs.insert(dir) {
-                break;
-            }
-        }
-    }
-    for dir in dirs {
-        let mut name = BString::from(dir);
-        if !name.is_empty() {
-            name.push(b'/');
-        }
-        name.extend_from_slice(b".gitattributes");
-        let file = workdir.join(gix::path::from_bstr(name.as_bstr()).ok()?);
-        // Only the top of the work tree may define macros.
-        let top = dir.is_empty();
-        let quiet = match readable(&file, false)? {
-            Found::File(len) if len >= MAX_FILE => return None,
-            Found::File(_) => lines::quiet(&std::fs::read(&file).ok()?, top, ignore_case),
-            // git reads the file from the index when the work tree has none,
-            // whatever its mode there (`read_attr_from_index`). gix does so
-            // only for a plain file (`State::id_mappings_from_index`).
-            Found::Nothing => match index.entry_by_path(name.as_bstr()) {
-                None => continue,
-                Some(entry) if entry.mode != Mode::FILE => return None,
-                Some(entry) => {
-                    let objects = judged.judge()?;
-                    super::super::pack_index::check(repo)?;
-                    let size = objects.stat(entry.id)?.size();
-                    (size < MAX_FILE).then_some(())?;
-                    lines::quiet(&objects.bytes(entry.id)?, top, ignore_case)
-                }
-            },
-        };
-        quiet.then_some(())?;
-    }
-    let named = repo.config_snapshot().trusted_path("core.attributesFile");
-    let user = named.ok()?.or_else(|| user_file("attributes"));
-    let info = repo.common_dir().join("info/attributes");
-    for file in [Some(info), user].into_iter().flatten() {
-        match readable(&file, true)? {
-            Found::File(len) if len >= MAX_FILE => return None,
-            Found::File(_) => {
-                lines::quiet(&std::fs::read(&file).ok()?, true, ignore_case).then_some(())?;
-            }
-            Found::Nothing => {}
-        }
-    }
-    Some(())
-}
-
-enum Found {
-    /// A file of this length.
-    File(u64),
+#[derive(Clone, PartialEq, Eq)]
+pub(super) enum Found {
+    /// A file with this text.
+    File(Vec<u8>),
     Nothing,
 }
 
-/// What is at `path`, or `None` if git would warn that it cannot access
-/// it: it is no file (a link, unless links are followed), or cannot be
-/// opened.
-fn readable(path: &Path, follow: bool) -> Option<Found> {
+/// The rule file at `path`, or `None` if git would warn about it: it is no
+/// file (a link, unless links are followed), cannot be opened, or is too
+/// large.
+pub(super) fn read(path: &Path, follow: bool) -> Option<Found> {
     let found = if follow {
         path.metadata()
     } else {
         path.symlink_metadata()
     };
     match found {
-        Ok(metadata) if metadata.is_file() => {
-            std::fs::File::open(path).ok()?;
-            Some(Found::File(metadata.len()))
+        Ok(found) if found.is_file() && found.len() < MAX_FILE => {
+            Some(Found::File(std::fs::read(path).ok()?))
         }
         Ok(_) => None,
         Err(error) => {
@@ -184,7 +109,7 @@ fn readable(path: &Path, follow: bool) -> Option<Found> {
 
 /// `git/<name>` in the user's configuration directory, where git looks
 /// when no setting names the file.
-fn user_file(name: &str) -> Option<PathBuf> {
+pub(super) fn user_file(name: &str) -> Option<PathBuf> {
     let set = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
     let config = set("XDG_CONFIG_HOME")
         .map(PathBuf::from)
@@ -192,14 +117,11 @@ fn user_file(name: &str) -> Option<PathBuf> {
     Some(config.join("git").join(name))
 }
 
-/// `repo` as gix converts files with it, and with no filter driver to
-/// run: the daemon starts no program. Not the caller's, which would run
-/// in the daemon's environment and before the git that the call falls
-/// back to runs it again; a filter may do anything, and say something
-/// else the second time. With the drivers out of the configuration gix
-/// passes a file with a `filter` attribute through, and whether git would
-/// have run one for a file that was read is asked afterwards, of the
-/// configuration as it is (`conversions::settled`).
+/// `repo` with no filter driver to run: the daemon starts no program. Not
+/// the caller's, which would run in the daemon's environment and before the
+/// git that the call falls back to runs it again; a filter may do anything,
+/// and say something else the second time. gix is given no file to convert
+/// (`content`), and without the drivers it could not run one either.
 pub(super) fn without_drivers(repo: &gix::Repository) -> Option<gix::Repository> {
     let mut inert = repo.clone();
     let config = repo.config_snapshot();
@@ -213,37 +135,4 @@ pub(super) fn without_drivers(repo: &gix::Repository) -> Option<gix::Repository>
         config.commit().ok()?;
     }
     Some(inert)
-}
-
-/// Whether git guesses at the line endings of one of the `read` files. To
-/// guess it looks at the blob the index has for the file (`convert.c`,
-/// `crlf_to_git` and `has_crlf_in_index`). It guesses with `core.autocrlf`
-/// set, and where `text` or the older `crlf` has a value such as `auto`;
-/// any value counts here. `None` if the attributes cannot be read.
-pub(super) fn line_endings_guessed(
-    repo: &gix::Repository,
-    index: &gix::index::State,
-    read: &[(BString, Mode)],
-) -> Option<bool> {
-    let mut files = read.iter().filter(|(_, mode)| *mode != Mode::SYMLINK);
-    let config = repo.config_snapshot();
-    let set = config.string("core.autocrlf").is_some();
-    let off = config.boolean("core.autocrlf") == Some(false);
-    if set && !off {
-        return Some(files.next().is_some());
-    }
-    let source = gix::worktree::stack::state::attributes::Source::WorktreeThenIdMapping;
-    let mut stack = repo.attributes_only(index, source).ok()?;
-    let mut matches = stack.selected_attribute_matches(["text", "crlf"]);
-    for (path, mode) in files {
-        let platform = stack.at_entry(path.as_bstr(), Some(*mode)).ok()?;
-        platform.matching_attributes(&mut matches);
-        let valued = |found: gix::attrs::search::Match<'_>| {
-            matches!(found.assignment.state, gix::attrs::StateRef::Value(_))
-        };
-        if matches.iter_selected().any(valued) {
-            return Some(true);
-        }
-    }
-    Some(false)
 }

@@ -1,11 +1,12 @@
 # Git 버전 교차 검증 (#148)
 
 `kywoo26/gitd-lab`의 Actions에서 **bench**를 수동 실행하고 **Run the Git version
-matrix (2.44 and 2.56 on Ubuntu and Windows, 2.98 on Ubuntu)**를 선택한다. 검증할 브랜치나 태그를
-지정한다. `v0.2.0` 태그가 생기면 같은 명령에서 `--ref v0.2.0`을 사용한다.
+matrix (2.44 and 2.56 on Ubuntu and Windows, 2.98 on Ubuntu)**를 선택한다. 검증할
+브랜치나 태그를 `--ref`로 지정한다. 버전 목록도 그 ref의 workflow에서 읽으므로,
+2.98.0은 #268이 들어간 ref에서만 돈다. `v0.2.0`에서 `v0.4.0`까지의 태그는 2.44.0과 2.56.0만 돌린다.
 
 ```sh
-gh workflow run bench.yml -R kywoo26/gitd-lab --ref 148-git-version-matrix -f git_versions=true
+gh workflow run bench.yml -R kywoo26/gitd-lab --ref main -f git_versions=true
 ```
 
 다섯 셀은 [kernel.org의 Git 소스 배포본](https://www.kernel.org/pub/software/scm/git/) 또는

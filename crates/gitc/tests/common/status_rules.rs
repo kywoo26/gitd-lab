@@ -129,7 +129,7 @@ const STATES: &[Case] = &[
         },
         Native,
     ),
-    // Unlike attributes, which git takes from there (`index_attributes`).
+    // Unlike attributes, which git takes from there (`attributes`).
     case(
         "ignore file only the index has, executable",
         |h| {
@@ -184,12 +184,11 @@ const STATES: &[Case] = &[
         },
         Native,
     ),
-    // git passes over an object that is no blob, whatever is in it. The
-    // daemon leaves every entry that is not a plain file to git.
+    // git passes over an object that is no blob, whatever is in it.
     case(
         "attributes in the index are a malformed commit",
         |h| {
-            write(h, ".git/raw", "parent 12\n");
+            write(h, ".git/raw", "parent 12\n!tracked.txt text\n");
             let args = ["hash-object", "-t", "commit", "-w", "--literally"];
             let id = h.git(&[&args[..], &[".git/raw"]].concat()).stdout;
             let id = String::from_utf8(id).unwrap();
@@ -197,7 +196,7 @@ const STATES: &[Case] = &[
             git(h, &["update-index", "--add", "--cacheinfo", &entry]);
             changed(h);
         },
-        Fallback,
+        Native,
     ),
     // A pattern in quotes. The rule makes a file with CRLF in the index
     // one git calls modified, so reading it another way would show.

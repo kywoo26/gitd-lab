@@ -1,7 +1,6 @@
 //! The index against the work tree, as gix sees it and as far as git is
 //! known to see the same.
 
-use std::collections::BTreeMap;
 use std::io::ErrorKind;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
@@ -11,11 +10,12 @@ use gix::bstr::{BStr, BString, ByteSlice as _};
 use gix::dir::walk::EmissionMode::Matching;
 use gix::index::entry::Mode;
 use gix::status::plumbing::SymlinkCheck;
-use gix::status::plumbing::index_as_worktree::traits::{CompareBlobs, FastEq, HashEq, ReadData};
+use gix::status::plumbing::index_as_worktree::traits::{CompareBlobs, ReadData};
 use gix::status::plumbing::index_as_worktree::{Change, EntryStatus};
 use gix::status::plumbing::index_as_worktree_with_renames as worktree;
 
 use super::collect::Worktree;
+use super::content::{Candidate, Size};
 use super::submodule::{Dirty, Look, Submodules, holds_repository};
 use crate::native::objects::Judged;
 
@@ -24,45 +24,33 @@ use crate::native::objects::Judged;
 pub(super) enum Compare {
     /// As `git status` does: another size is a change (`read-cache.c`,
     /// `ie_modified`). Where it converts the file git looks further since
-    /// 2.98, which `conversions::settled` allows for.
+    /// 2.98, which `content::compare` allows for.
     SizeFirst,
     /// As `git diff` does: by what the content converts to (`diff.c`,
     /// `diff_filespec_check_stat_unmatch`), refusing a file whose line
-    /// endings it would warn about (`line_endings_kept`).
-    Content,
-}
-
-/// What told that a file differs.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Told {
-    /// The size alone: the file was not read.
-    Size,
+    /// endings it would warn about (`content::line_endings_kept`).
     Content,
 }
 
 impl CompareBlobs for Compare {
-    type Output = Told;
+    type Output = Size;
 
+    /// Takes every file for changed: `content` reads them afterwards.
     fn compare_blobs<'a, 'b>(
         &mut self,
         entry: &gix::index::Entry,
-        worktree_blob_size: u64,
-        data: impl ReadData<'a>,
-        buf: &mut Vec<u8>,
-    ) -> gix::Result<Option<Told>> {
-        match self {
-            Self::SizeFirst => {
-                let changed = FastEq.compare_blobs(entry, worktree_blob_size, data, buf)?;
-                // A recorded size of zero is not trusted, so the file is read.
-                let recorded = u64::from(entry.stat.size);
-                let by_size = recorded != 0 && recorded != worktree_blob_size;
-                Ok(changed.map(|()| if by_size { Told::Size } else { Told::Content }))
-            }
-            Self::Content => {
-                let changed = HashEq.compare_blobs(entry, worktree_blob_size, data, buf)?;
-                Ok(changed.map(|_| Told::Content))
-            }
-        }
+        size: u64,
+        _: impl ReadData<'a>,
+        _: &mut Vec<u8>,
+    ) -> gix::Result<Option<Size>> {
+        let recorded = entry.stat.size;
+        // A recorded size of zero is trusted only for an empty blob.
+        let trusted = recorded != 0 || entry.id.is_empty_blob();
+        let changed = matches!(self, Self::SizeFirst) && trusted && u64::from(recorded) != size;
+        Ok(Some(Size {
+            bytes: size,
+            changed,
+        }))
     }
 }
 
@@ -76,7 +64,7 @@ pub(super) struct Compared {
     /// Comparing by content, as `Compare::Content` does, git read a blob
     /// the index names from the object database: a link's target
     /// (`read-cache.c`, `ce_compare_link`), or a file whose line endings
-    /// it guesses at (`rules::line_endings_guessed`).
+    /// it guesses at (`convert.c`, `has_crlf_in_index`).
     pub(super) blob_read: bool,
 }
 
@@ -120,13 +108,10 @@ pub(super) fn compared(
         )
     };
     let mut seen = Seen {
-        stat: repo.stat_options().ok()?,
         changed: Vec::new(),
         untracked: Vec::new(),
         ignored: Vec::new(),
-        read: Vec::new(),
-        unread: BTreeMap::new(),
-        stale: false,
+        candidates: Vec::new(),
         refused: false,
         plain,
     };
@@ -158,19 +143,19 @@ pub(super) fn compared(
     #[cfg(feature = "status-profile")]
     gix::trace::info!(
         live_stat = outcome.tracked_file_modification.symlink_metadata_calls,
-        stale = seen.stale,
         refused = seen.refused,
-        compared_content = seen.read.len()
+        compared_content = seen.candidates.len()
     );
     let unreadable = outcome.dirwalk.is_some_and(|walk| walk.read_dir_errors > 0);
     // `git diff` always writes the index it refreshed; `look.refresh` is
     // about the status inside a submodule then.
-    let refresh = matches!(compare, Compare::Content) || look.refresh?;
-    if seen.refused || unreadable || (refresh && seen.stale) {
+    let by_content = matches!(compare, Compare::Content);
+    let refresh = by_content || look.refresh?;
+    if seen.refused || unreadable {
         return None;
     }
-    super::conversions::settled(judged, index, &seen.read, &seen.unread)?;
-    super::rules::attribute_files_quiet(judged, index, &seen.read)?;
+    let attributes = super::content::compare(judged, index, &mut seen.candidates)?;
+    seen.compared(refresh)?;
     if untracked != Untracked::No {
         let tracked = index.entries().iter().map(|entry| entry.path(index));
         let found = seen.untracked.iter().chain(&seen.ignored);
@@ -182,16 +167,13 @@ pub(super) fn compared(
             gone(workdir, path)?;
         }
     }
-    if matches!(compare, Compare::Content) {
-        // git reads a changed file only when its mode is the index's.
-        let read = seen.changed.iter().filter_map(|(path, mode, _, state)| {
-            let same_mode = *state == Worktree::Changed(*mode);
-            (same_mode && *mode != Mode::SYMLINK).then_some(path.as_bstr())
-        });
-        line_endings_kept(&inert, index, read.collect())?;
+    if by_content {
+        super::content::line_endings_kept(judged, &seen.candidates, &attributes)?;
     }
-    let blob_read = matches!(compare, Compare::Content) && blob_read(repo, index, &seen.read)?;
-    judged.sound()?;
+    let blob_read = by_content && seen.candidates.iter().any(Candidate::blob_read);
+    if blob_read {
+        judged.judge()?;
+    }
     Some(Compared {
         changed: seen.changed,
         untracked: seen.untracked,
@@ -204,16 +186,6 @@ pub(super) fn compared(
 fn gone(workdir: &Path, path: &BString) -> Option<()> {
     let dir = workdir.join(gix::path::from_bstr(path.as_bstr()).ok()?);
     (!holds_repository(&dir)?).then_some(())
-}
-
-/// Whether git reads a blob to compare the `read` files (`Compared::blob_read`).
-fn blob_read(
-    repo: &gix::Repository,
-    index: &gix::index::State,
-    read: &[(BString, Mode)],
-) -> Option<bool> {
-    let link = read.iter().any(|(_, mode)| *mode == Mode::SYMLINK);
-    Some(link || super::rules::line_endings_guessed(repo, index, read)?)
 }
 
 /// Git treats a zero stat size on a nonempty blob as smudged
@@ -244,64 +216,27 @@ fn check_zero_stat_sizes(workdir: &Path, index: &gix::index::State) -> Option<()
     Some(())
 }
 
-/// `git diff` converts the changed files it reads and, unless
-/// `core.safecrlf` is off, warns on stderr about one whose line endings a
-/// checkout would not give back (`convert.c`,
-/// `check_global_conv_flags_eol`). gix makes the same check and fails on it
-/// when the setting is `true`, so `paths` are converted once more under
-/// that setting. `None` if git would warn about one of them.
-fn line_endings_kept(
-    repo: &gix::Repository,
-    index: &gix::index::State,
-    paths: Vec<&BStr>,
-) -> Option<()> {
-    let _span = gix::trace::coarse!("gitd.line_endings", paths = paths.len());
-    if paths.is_empty() || repo.config_snapshot().boolean("core.safecrlf") == Some(false) {
-        return Some(());
-    }
-    let mut strict = repo.clone();
-    let mut config = strict.config_snapshot_mut();
-    config.set_raw_value("core.safecrlf", "true").ok()?;
-    config.commit().ok()?;
-    let workdir = strict.workdir()?.to_owned();
-    #[expect(clippy::disallowed_methods, reason = "a clone of what `judged` has")]
-    let (mut pipeline, _) = strict.filter_pipeline(None).ok()?;
-    for path in paths {
-        let path = gix::path::from_bstr(path).ok()?;
-        let file = std::fs::File::open(workdir.join(&path)).ok()?;
-        pipeline.convert_to_git(file, &path, index).ok()?;
-    }
-    Some(())
-}
-
 /// What gix reports for the work tree.
 struct Seen {
-    stat: gix::index::entry::stat::Options,
     changed: Vec<(BString, Mode, gix::ObjectId, Worktree)>,
     /// Files, and repositories with a `/` at the end.
     untracked: Vec<BString>,
     /// What git does not list: what the ignore rules hide, a directory as
     /// one name, and directories without a file.
     ignored: Vec<BString>,
-    /// Paths whose content was read and converted for the comparison, and
-    /// those whose size told enough.
-    read: Vec<(BString, Mode)>,
-    /// The latter, with the index's id (`Told::Size`). Not a file whose mode
-    /// differs too: that is a change to every git.
-    unread: BTreeMap<BString, gix::ObjectId>,
-    /// An unchanged file has stat data other than the index records.
-    stale: bool,
+    /// Files whose stat data does not tell whether they changed.
+    candidates: Vec<Candidate>,
     refused: bool,
     plain: bool,
 }
 
-type Status = EntryStatus<Told, Option<Dirty>>;
+type Status = EntryStatus<Size, Option<Dirty>>;
 
 impl<'index> worktree::VisitEntry<'index> for Seen {
-    type ContentChange = Told;
+    type ContentChange = Size;
     type SubmoduleStatus = Option<Dirty>;
 
-    fn visit_entry(&mut self, entry: worktree::Entry<'index, Told, Option<Dirty>>) {
+    fn visit_entry(&mut self, entry: worktree::Entry<'index, Size, Option<Dirty>>) {
         match entry {
             worktree::Entry::Modification {
                 entry,
@@ -316,6 +251,25 @@ impl<'index> worktree::VisitEntry<'index> for Seen {
 }
 
 impl Seen {
+    /// Takes in what became of the candidates. `None` if one is unchanged
+    /// and `refresh` would have git write its stat data.
+    fn compared(&mut self, refresh: bool) -> Option<()> {
+        for it in &self.candidates {
+            if it.changed() {
+                let now = match it.mode {
+                    mode if !it.executable_bit_changed => mode,
+                    Mode::FILE => Mode::FILE_EXECUTABLE,
+                    _ => Mode::FILE,
+                };
+                self.changed
+                    .push((it.path.clone(), it.mode, it.id, Worktree::Changed(now)));
+            } else if refresh && !it.racy {
+                return None;
+            }
+        }
+        Some(())
+    }
+
     fn tracked(&mut self, entry: &gix::index::Entry, path: &BStr, status: &Status) {
         let state = match status {
             EntryStatus::Change(Change::SubmoduleModification(Some(dirty))) => {
@@ -331,35 +285,16 @@ impl Seen {
                 self.refused = true;
                 return;
             }
-            EntryStatus::NeedsUpdate(now) => {
-                let stale = !now.matches(&entry.stat, self.stat);
-                #[cfg(feature = "status-profile")]
-                if stale && !self.stale {
-                    gix::trace::info!(?path, mode = ?entry.mode, indexed = ?entry.stat, observed = ?now);
-                }
-                self.stale |= stale;
-                self.read.push((path.to_owned(), entry.mode));
-                return;
-            }
             EntryStatus::Change(Change::Removed) => Worktree::Deleted,
             EntryStatus::Change(Change::Modification {
                 executable_bit_changed,
-                content_change,
-                ..
+                content_change: Some(size),
+                set_entry_stat_size_zero: racy,
             }) => {
-                self.read.push((path.to_owned(), entry.mode));
-                if *content_change == Some(Told::Size) && !executable_bit_changed {
-                    self.unread.insert(path.to_owned(), entry.id);
-                }
-                let flipped = match entry.mode {
-                    Mode::FILE => Mode::FILE_EXECUTABLE,
-                    _ => Mode::FILE,
-                };
-                Worktree::Changed(if *executable_bit_changed {
-                    flipped
-                } else {
-                    entry.mode
-                })
+                let path = path.to_owned();
+                let candidate = Candidate::new(path, entry, *size, *executable_bit_changed, *racy);
+                self.candidates.push(candidate);
+                return;
             }
             // git takes anything that is neither file nor link for a file.
             EntryStatus::Change(Change::Type { worktree_mode })
@@ -367,7 +302,13 @@ impl Seen {
             {
                 Worktree::Changed(*worktree_mode)
             }
-            EntryStatus::Change(Change::Type { .. } | Change::SubmoduleModification(_))
+            // `Compare` says something of every file it is asked about.
+            EntryStatus::Change(
+                Change::Type { .. }
+                | Change::SubmoduleModification(_)
+                | Change::Modification { .. },
+            )
+            | EntryStatus::NeedsUpdate(_)
             | EntryStatus::Conflict { .. }
             | EntryStatus::IntentToAdd => {
                 self.refused = true;

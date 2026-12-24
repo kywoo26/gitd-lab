@@ -10,9 +10,10 @@
 //! `git diff` compares the index with the work tree the same way, so its
 //! module takes that half from here (`unstaged`, `worktree_supported`).
 
+mod attributes;
 mod branch;
 pub(super) mod collect;
-mod conversions;
+mod content;
 mod lines;
 pub(super) mod rules;
 pub(super) mod staged;

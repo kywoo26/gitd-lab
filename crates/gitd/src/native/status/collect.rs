@@ -67,10 +67,10 @@ pub(super) struct Changes {
 /// - a tracked path is now a directory with a repository in it, or neither
 ///   a file nor a symbolic link;
 /// - a file that had to be read has a configured filter, `ident` or an
-///   encoding, or attributes from a file git would complain about, or from
-///   one that only the index has and not as a plain file (`rules`);
+///   encoding, or attributes from a file git would complain about
+///   (`attributes`);
 /// - a file has another size than the index records, but the content of the
-///   index once its line endings are converted (`conversions::settled`);
+///   index once its line endings are converted (`content::compare`);
 /// - an ignore file that git would warn about (`rules`);
 /// - a directory could not be read (git warns), or holds something that
 ///   is neither file, link nor directory;
@@ -206,8 +206,8 @@ mod tests {
 
     use super::{Compare, Judged, Look, Untracked, compared, plain_index, unstaged};
 
-    /// Where only gix knows that it needs an object, replace refs are judged
-    /// before it opens one, and not at all where it needs none.
+    /// Replace refs are judged before the comparison opens an object, and not
+    /// at all where it needs none.
     #[test]
     fn no_object_is_opened_before_replace_refs_are_judged() {
         let fixture = Repo::new(Fixture::Clean).unwrap();
@@ -254,8 +254,8 @@ mod tests {
         assert_eq!(unstaged(), (Some(2), true), "without replace refs");
     }
 
-    /// To guess at the line endings of a changed file gix reads the blob the
-    /// index has, which is not the one git would read.
+    /// To guess at the line endings of a changed file git reads the blob the
+    /// index has, or what replaces it.
     #[test]
     fn nothing_compared_with_a_replaced_object_is_given_out() {
         let fixture = Repo::new(Fixture::Clean).unwrap();

@@ -1,0 +1,166 @@
+//! What decides whether a file still has the content of the index: the
+//! attributes, by which file has the last word, and what they make of the
+//! file. To cover a state, add a line.
+
+use std::fs;
+
+use super::cases::{DIFF, QUIET, git};
+use super::common::{Expect, Harness};
+
+/// The steps that make a state, then what the daemon does with `status` and
+/// with `diff` there: `N` for native, `F` for fallback. `name=text` writes:
+/// `f`, `dir/deep/f`; `user`, `top`, `dir`, `deep` and `info`, the attribute
+/// files that can apply to it; `many`, files enough to be shared among
+/// threads; any other name, one at the top. `core.autocrlf` is off,
+/// `core.eol` is `lf` and the filter `lower` makes `ONE` `one`.
+const STATES: &[&str] = &[
+    // `info/attributes` has the last word, then the deepest directory.
+    r"dir=f -text; f=a\nb\n; commit; info=f text; f=a\r\nb\r\n => F F",
+    r"dir=f text; f=a\nb\n; commit; info=f -text; f=a\r\nb\r\n => N N",
+    r"dir=f -text; deep=f text; f=a\nb\n; commit; f=a\r\nb\r\n => F F",
+    r"dir=f text; deep=f -text; f=a\nb\n; commit; f=a\r\nb\r\n => N N",
+    r"user=f text; top=f -text; f=a\nb\n; commit; f=a\r\nb\r\n => N N",
+    r"top=f text; dir=f !text; f=a\nb\n; commit; f=a\r\nb\r\n => N N",
+    r"dir=f -filter; f=one\n; commit; info=f filter=lower; f=ONE\n => F F",
+    r"dir=f filter=lower; f=one\n; commit; info=f -filter; f=ONE\n => N N",
+    r"dir=f -text; DIR/.gitattributes=f text; DIR/f=a\n; f=a\n; commit; git config core.ignoreCase true; DIR/f=a\r\n; f=b\n => F F",
+    // A macro means what the file with the last word on it says.
+    r"top=[attr]binary text\nf binary; f=a\nb\n; commit; f=a\r\nb\r\n => F F",
+    r"user=[attr]a text; top=[attr]a -text\nf a; f=a\nb\n; commit; f=a\r\nb\r\n => N N",
+    r"user=[attr]a -filter; top=[attr]a filter=lower\nf a; f=one\n; commit; f=ONE\n => F F",
+    r"user=[attr]a -ident; top=[attr]a ident\nf a; f=$Id$\n; commit; f=$Id: 0 $\n => F F",
+    r"dir=[attr]a -text\nf a; f=a\nb\n; commit; f=a\r\nb\r\n => F F",
+    // Without a file in the work tree the index has it, whatever its mode.
+    r"top=f text; f=a\nb\n; commit; rm top; f=a\r\nb\r\n => F F",
+    r"top=f text; f=a\nb\n; commit; rm top; f=a\nb\nc\n => N N",
+    r"top=f text; f=a\n; commit; git update-index --chmod=+x .gitattributes; rm top; f=a\r\n => F F",
+    r"top=f eol=lf; f=a\n; commit; git update-index --chmod=+x .gitattributes; rm top; f=b\nc\n => N N",
+    r"deep=f filter=lower; f=one\n; commit; git update-index --chmod=+x dir/deep/.gitattributes; rm deep; f=ONE\n => F F",
+    r"deep=f ident; f=$Id$\n; commit; git update-index --chmod=+x dir/deep/.gitattributes; rm deep; f=$Id: 0 $\n => F F",
+    // The entry is a link to the text of `other`, `f text`.
+    r"other=f text; f=a\n; commit; git update-index --add --cacheinfo 120000,430939484c4ce02b76d7f7789b92f3023c9e9171,.gitattributes; f=a\r\n => F F",
+    // What converts the line endings, and what does not.
+    r"top=f crlf=input; f=a\nb\n; commit; f=a\r\nb\r\n => F F",
+    r"top=f text -crlf; f=a\nb\n; commit; f=a\r\nb\r\n => F F",
+    r"top=f -text eol=lf; f=a\nb\n; commit; f=a\r\nb\r\n => N N",
+    r"top=f text=auto eol=crlf; f=a\n; commit; f=b\n => N F",
+    r"git config core.eol crlf; top=f text; f=a\n; commit; f=b\n => N F",
+    r"top=f eol=lf; f=a\nb\n; commit; f=a\r\nb\r\n => F F",
+    r"top=f text=auto eol=lf; f=a\0\nb\n; commit; f=a\0\r\nb\r\n => N N",
+    r"git config core.autocrlf true; f=a\r\nb\r\n; commit; git config core.autocrlf false; f=a\nb\n => N F",
+    r"git config core.autocrlf true; f=a\nb\n; commit; f=a\r\nb\n; chmod 755 f => N N",
+    r"many=a\n; commit; many=b\n => N N",
+    r"many=a\n; commit; many=b\n; chmod 0 f9 => F F",
+    // CRLF in the index keeps git from converting where it guesses.
+    r"info=f working-tree-encoding=UTF-16LE; f=a\0\r\0\n\0; commit; info=; git config core.autocrlf true; f=a\r\n => F F",
+    r"info=f working-tree-encoding=UTF-16LE; f=a\0\r\0\n\0; commit; info=; f=a\r\n => N F",
+    r"f=a\r\n; commit; git config core.autocrlf input; f=a\r\nb\r\n => N N",
+    r"f=a\n; commit; git config core.autocrlf input; f=a\r\nb\r\n => N F",
+    r"f=a\r\n; commit; git config core.autocrlf true; touch f => N F",
+    r"f=a\r\n; commit; git config core.autocrlf true; touch f; lose => F F",
+    // A size of zero is no size, but for an empty file.
+    r"top=f text; f=a\nb\n; commit; git read-tree HEAD; f=a\r\nb\r\n => N F",
+    r"git config core.autocrlf true; f=; commit; f=a\r\n; chmod 0 f => N F",
+    // A link is not converted, but a file that stands for one is.
+    r"link a; commit; link longer => N N",
+    r"git config core.autocrlf true; link a; commit; git config core.symlinks false; link longer; dir/deep/longer=a => N N",
+    r"git config core.autocrlf true; link a; commit; git config core.symlinks false; rm f; f=longer\n => N F",
+    r"git config core.autocrlf true; link a\nb\n; commit; git config core.symlinks false; rm f; f=a\r\nb\r\n => F F",
+];
+
+#[test]
+fn the_content_is_compared_as_git_converts_it() {
+    for state in STATES {
+        let on_unix = ["link ", "chmod ", "DIR/"]
+            .iter()
+            .any(|step| state.contains(step));
+        if cfg!(windows) && on_unix {
+            continue;
+        }
+        let h = Harness::new(testkit::Fixture::Clean);
+        let (steps, expect) = state.split_once(" => ").unwrap();
+        make(&h, steps);
+        // git would write the index it refreshed, and find another state.
+        fs::write(h.repo.path().join(".git/index.lock"), "").unwrap();
+        (*state).clone_into(&mut h.case.borrow_mut());
+        for (args, route) in [QUIET, DIFF].iter().zip(expect.split(' ')) {
+            let expect = [Expect::Fallback, Expect::Native][usize::from(route == "N")];
+            h.assert(args, expect);
+        }
+    }
+}
+
+fn make(h: &Harness, steps: &str) {
+    let root = h.repo.path();
+    let path = |name: &str| match name {
+        "user" => root.join(".git/user"),
+        "info" => root.join(".git/info/attributes"),
+        "top" => root.join(".gitattributes"),
+        "dir" => root.join("dir/.gitattributes"),
+        "deep" => root.join("dir/deep/.gitattributes"),
+        "f" => root.join("dir/deep/f"),
+        _ => root.join(name),
+    };
+    let file = path("f");
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let user = path("user");
+    for (key, value) in [
+        ("core.autocrlf", "false"),
+        ("core.eol", "lf"),
+        ("core.attributesFile", user.to_str().unwrap()),
+        ("filter.lower.clean", "sed s/ONE/one/"),
+    ] {
+        git(h, &["config", key, value]);
+    }
+    for step in steps.split("; ") {
+        let (word, rest) = step.split_once(' ').unwrap_or((step, ""));
+        match word {
+            "git" => git(h, &rest.split(' ').collect::<Vec<_>>()),
+            "commit" => {
+                git(h, &["add", "-A"]);
+                git(h, &["commit", "-q", "--no-gpg-sign", "-m", "state"]);
+            }
+            "rm" => fs::remove_file(path(rest)).unwrap(),
+            "touch" => {
+                let file = fs::File::options().write(true).open(path(rest)).unwrap();
+                file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1))
+                    .unwrap();
+            }
+            "lose" => {
+                let id = h.git(&["rev-parse", ":dir/deep/f"]).stdout;
+                let id = String::from_utf8(id).unwrap();
+                let (dir, name) = id.trim().split_at(2);
+                let object = root.join(".git/objects").join(dir).join(name);
+                fs::rename(object, root.join(".git/lost")).unwrap();
+            }
+            #[cfg(unix)]
+            "link" => {
+                let _ = fs::remove_file(&file);
+                std::os::unix::fs::symlink(text(rest), &file).unwrap();
+            }
+            #[cfg(unix)]
+            "chmod" => {
+                use std::os::unix::fs::PermissionsExt as _;
+                let (mode, name) = rest.split_once(' ').unwrap();
+                let mode = u32::from_str_radix(mode, 8).unwrap();
+                fs::set_permissions(path(name), fs::Permissions::from_mode(mode)).unwrap();
+            }
+            _ => {
+                let (name, content) = step.split_once('=').unwrap();
+                let names = match name {
+                    "many" => (0..40).map(|n| root.join(format!("f{n}"))).collect(),
+                    _ => vec![path(name)],
+                };
+                for file in names {
+                    fs::create_dir_all(file.parent().unwrap()).unwrap();
+                    fs::write(file, text(content)).unwrap();
+                }
+            }
+        }
+    }
+}
+
+fn text(escaped: &str) -> String {
+    let text = escaped.replace(r"\r", "\r").replace(r"\n", "\n");
+    text.replace(r"\0", "\0")
+}
