@@ -20,6 +20,7 @@
 //!   no pattern is looked at: git includes nothing.
 
 use std::cell::OnceCell;
+use std::io::{ErrorKind::NotADirectory, ErrorKind::NotFound, Result};
 use std::path::{Path, PathBuf};
 
 use gix::Repository;
@@ -79,15 +80,18 @@ impl<'a> Conditions<'a> {
     /// name to try. To git it is `.git` in the top of the work tree and `.`
     /// in itself, and it also tries the absolute path it makes of that
     /// (`strbuf_add_absolute_path`): from `PWD`, seen from that top, if it
-    /// leads there, and `…/.git/.` in the git dir.
+    /// leads or may lead there, and `…/.git/.` in the git dir.
     fn git_dir(&self) -> Option<&BStr> {
         let own = || {
             let git_dir = self.repo.git_dir();
             let named = |pwd| Some(self.repo.workdir()?.join(pwd).join(".git"));
-            let below_pwd = self.pwd.and_then(named).and_then(|path| identity(&path));
-            let another_name = below_pwd.is_some() && below_pwd == identity(git_dir);
+            let elsewhere = |path: PathBuf| match identity(&path) {
+                Ok(found) => identity(git_dir).is_ok_and(|own| own != found),
+                Err(error) => matches!(error.kind(), NotFound | NotADirectory),
+            };
             let one_name = real_path(git_dir)? == git_dir && self.cwd != git_dir;
-            (one_name && !another_name).then(|| slashes(git_dir))?
+            let one_name = one_name && self.pwd.and_then(named).is_none_or(elsewhere);
+            one_name.then(|| slashes(git_dir))?
         };
         Some(self.git_dir.get_or_init(own).as_ref()?.as_ref())
     }
@@ -160,16 +164,15 @@ fn real_path(path: &Path) -> Option<PathBuf> {
 
 /// What git tells directories apart by: one may have several real paths.
 #[cfg(unix)]
-fn identity(path: &Path) -> Option<(u64, u64)> {
+fn identity(path: &Path) -> Result<(u64, u64)> {
     use std::os::unix::fs::MetadataExt as _;
-    let meta = std::fs::metadata(path).ok()?;
-    Some((meta.dev(), meta.ino()))
+    std::fs::metadata(path).map(|meta| (meta.dev(), meta.ino()))
 }
 
 /// No client sends a `PWD` here.
 #[cfg(not(unix))]
-fn identity(path: &Path) -> Option<PathBuf> {
-    real_path(path)
+fn identity(path: &Path) -> Result<PathBuf> {
+    std::fs::canonicalize(path)
 }
 
 fn slashes(path: &Path) -> Option<BString> {

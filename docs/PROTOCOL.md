@@ -99,9 +99,9 @@ UTF-8 JSON 객체 한 줄이고 LF(`\n`)로 끝난다. LF를 포함한 줄 전�
 
 - `PWD`가 `cwd`와 같거나 그 위 폴더를 적은 문자열이면 싣지 않는다. `PWD`가 `/`로 끝나지 않으면 `/`를 붙인 것으로 `cwd`가 시작할 때가 위 폴더다.
 - 아니면 받은 문자열을 그대로 싣는다. 상대 경로나 `//`가 든 경로도 고치지 않고, 어디를 가리키는지 확인하지 않는다.
-- 값이 UTF-8이 아니면 그 호출은 보내지 않는다. Windows의 git은 `PWD`를 쓰지 않으므로 Windows에서는 언제나 싣지 않는다.
+- 값이 UTF-8이 아니면 그 호출은 보내지 않는다. 클라이언트가 받은 문자열이 기준이다. Node의 `process.env`는 UTF-8이 아닌 바이트를 이미 U+FFFD로 바꿔서 주므로, Node 클라이언트는 바뀐 문자열을 싣는다. Windows의 git은 `PWD`를 쓰지 않으므로 Windows에서는 언제나 싣지 않는다.
 
-데몬은 `gitdir:` 조건이 있을 때만 `PWD`를 git처럼 작업 트리의 맨 위에서 풀어 보고, 같은 폴더를 가리키면 fallback한다. `PWD`를 모르는 이전 데몬은 자기 환경에 없는 변수로 보고 언제나 fallback하므로 요청의 형식과 버전은 그대로다(#269). 그래서 새 클라이언트가 이전 데몬에 붙으면 `PWD`가 저장소와 무관한 폴더일 때도 fallback해 느려지지만 답은 맞다. 두 클라이언트가 함께 쓰는 입력 표는 [`clients/pwd-cases.json`](../clients/pwd-cases.json)이다.
+데몬은 `gitdir:` 조건이 있을 때만 `PWD`를 본다. `PWD`를 git처럼 작업 트리의 맨 위에서 푼 폴더의 `.git`이 이 저장소의 git 디렉터리와 같은 폴더이면(장치와 inode로 비교한다) fallback한다. linked worktree처럼 `.git`이 파일이면 같은 폴더가 아니므로 fallback하지 않는다. 그때 git은 파일에 적힌 git 디렉터리를 실제 절대 경로로 바꿔 쓰고 `$PWD`를 붙이지 않으므로 native로 답해도 git과 같다. 그런 경로가 없다는 것 말고 다른 오류로 확인하지 못하면(너무 긴 경로, 권한) 언제나 fallback한다. `PWD`를 모르는 이전 데몬은 자기 환경에 없는 변수로 보고 언제나 fallback하므로 요청의 형식과 버전은 그대로다(#269). 그래서 새 클라이언트가 이전 데몬에 붙으면 `PWD`가 저장소와 무관한 폴더일 때도 fallback해 느려지지만 답은 맞다. 두 클라이언트가 함께 쓰는 입력 표는 [`clients/pwd-cases.json`](../clients/pwd-cases.json)이다.
 
 로컬 읽기에서는 `GIT_ASKPASS`, `GIT_TERMINAL_PROMPT`, `GIT_SSH`, `GIT_SSH_COMMAND`, `GIT_SSH_VARIANT`가 한쪽에만 있거나 값이 달라도 직접 처리할 수 있다. Git 2.44와 2.56에서 이 변수들은 프롬프트 입력이 필요하거나 SSH 연결을 만들 때 읽는다. 누락 객체를 가져올 수 있는 partial clone에서의 객체 읽기는 fallback한다. 이 예외는 데몬이 판정하며 클라이언트는 변수와 값을 그대로 싣는다.
 

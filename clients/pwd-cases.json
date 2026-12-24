@@ -14,6 +14,7 @@
   ["gitdir:@//repo/", "repo", "@/repo/", true, "fallback"],
   ["gitdir:work/repo/", "repo", "@/linked", true, "native"],
   ["gitdir:work/repo/", "repo", "@/rep", true, "native"],
+  ["gitdir:work/repo/", "repo", "@/extra", true, "native"],
   ["gitdir:work/repo/", "repo", "@/\ufffd", true, "native"],
   ["gitdir:work/linked/", "linked", "@/work/linked", true, "native"],
   ["gitdir:@/repo/.git/", "repo/.git", "@/repo/.git", false, "fallback"],

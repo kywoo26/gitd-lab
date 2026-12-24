@@ -57,6 +57,7 @@ const GIT_DIRS: &[(&str, &str, Expect, Expect)] = &[
     (LOCAL, "gitdir/i:worktrees/[!L]inked", Fallback, Fallback),
     (LOCAL, "gitdir:~root/", Fallback, Fallback),
     (NESTED, "gitdir:@/repo/.git", Native, Fallback),
+    (NESTED, "gitdir:@/repo/", Native, Native),
     (GLOBAL, "gitdir:./repo/", Fallback, Fallback),
     (GLOBAL, "gitdir:~/repo/.git", Native, Fallback),
     (GLOBAL, "gitdir:~/repo/", Native, Native),
@@ -157,23 +158,26 @@ fn git_dir_by_the_name_of_the_caller() {
     fs::create_dir(format!("{root}/repo/sub")).unwrap();
     fs::write(format!("{root}/extra"), SETTINGS).unwrap();
     let cases = include_str!("../../../../clients/pwd-cases.json");
-    let cases: Vec<(String, String, String, bool, String)> = serde_json::from_str(cases).unwrap();
+    let mut cases: Vec<(String, String, String, bool, String)> =
+        serde_json::from_str(cases).unwrap();
+    // The system still takes this path to `work/repo`, but not `/.git` in it.
+    let mut long = cases[5].clone();
+    long.2 = format!("{:/<4092}", long.2.replace('@', &root));
+    cases.push(long);
     for (condition, cwd, pwd, sent, route) in cases {
         let [condition, pwd] = [condition, pwd].map(|text| text.replace('@', &root));
         h.case.replace(format!("{condition} in {cwd}"));
         h.cwd = format!("{root}/{cwd}").into();
         h.env = vec![("PWD".into(), pwd.clone())];
-        let request = h.request(&[]).to_line();
-        let request: serde_json::Value = serde_json::from_str(&request).unwrap();
+        let request: serde_json::Value = serde_json::from_str(&h.request(&[]).to_line()).unwrap();
         let expected = sent.then(|| pwd.clone().into());
         assert_eq!(request["env"].get("PWD"), expected.as_ref(), "{pwd}");
-        let key = format!("includeIf.{condition}.path");
-        git(&h, &["config", &key, &format!("{root}/extra")]);
+        let section = format!("[includeIf \"{condition}\"]\npath = extra\n");
+        fs::write(format!("{root}/{GLOBAL}"), section).unwrap();
         let expect = if route == "native" { Native } else { Fallback };
         for args in CALLS {
             h.assert(args, expect);
         }
-        git(&h, &["config", "--unset", &key]);
     }
 }
 
