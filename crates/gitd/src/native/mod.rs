@@ -200,19 +200,21 @@ const fn needs_work_tree(form: &Form) -> bool {
 /// Whether `cwd` is in a directory git takes for a repository itself
 /// before it looks further up (`setup.c`, `is_git_directory`): inside
 /// `.git` there is no work tree to git, and a command that needs one dies,
-/// while gix finds the work tree above. A directory with a file `HEAD`
-/// and with directories `objects` and `refs`, or a `commondir` that says
-/// where those are, counts, which is less than git asks of one.
+/// while gix finds the work tree above.
 fn in_git_directory(cwd: &Path, workdir: &Path) -> bool {
-    let repository = |dir: &Path| {
-        let is = |name: &str, dir_wanted: bool| {
-            let found = dir.join(name).metadata();
-            found.is_ok_and(|found| found.is_dir() == dir_wanted)
-        };
-        is("HEAD", false) && (is("objects", true) && is("refs", true) || is("commondir", false))
-    };
     let below = cwd.ancestors().take_while(|dir| *dir != workdir);
-    below.into_iter().any(repository)
+    below.into_iter().any(is_repository)
+}
+
+/// A directory with a file `HEAD` and with directories `objects` and `refs`,
+/// or a `commondir` that says where those are, counts, which is less than git
+/// asks of one.
+fn is_repository(dir: &Path) -> bool {
+    let is = |name: &str, dir_wanted: bool| {
+        let found = dir.join(name).metadata();
+        found.is_ok_and(|found| found.is_dir() == dir_wanted)
+    };
+    is("HEAD", false) && (is("objects", true) && is("refs", true) || is("commondir", false))
 }
 
 /// git stops at the first `.git` on the way up from `cwd` and dies there if

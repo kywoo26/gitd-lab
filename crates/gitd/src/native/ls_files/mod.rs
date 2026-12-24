@@ -28,7 +28,7 @@ pub(super) fn answer(files: &LsFiles, repo: &gix::Repository, cwd: &Path) -> Opt
     }
     let config = repo.config_snapshot();
     // Reading the index consults the file system monitor.
-    if config.string("core.fsmonitor").is_some() {
+    if !super::status::unmonitored(&config) {
         return None;
     }
     let quote_high_bytes = match config.string("core.quotePath") {

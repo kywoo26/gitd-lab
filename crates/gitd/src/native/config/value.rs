@@ -7,7 +7,8 @@
 //! words with prefixes, and the cases where it does are not all alike.
 
 /// The kinds of value. gix reads a key without `=` as an empty value, so
-/// an empty value counts as missing: only `Bool` and `Unread` take it.
+/// an empty value counts as missing: only `Bool` and `Unread` take it. A
+/// `-c` always has the `=`: see `table::EMPTY_IS_NONE`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Value {
     /// Anything: git does not read the key on these paths.

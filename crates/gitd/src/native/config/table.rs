@@ -633,6 +633,14 @@ pub(super) const COMMAND_LINE_RULES: &[Rule] = &[
     rule("safe", Names::Named, Check::Refused),
 ];
 
+/// Keys that `-c <key>=` sets to nothing: no monitor, no tree, no file. In a
+/// file gix does not tell that from the key without `=`, which git refuses.
+pub(super) const EMPTY_IS_NONE: [(&str, &str); 3] = [
+    ("core", "fsmonitor"),
+    ("core", "attributesfile"),
+    ("attr", "tree"),
+];
+
 // Keep a rule common if a startup configuration reader in any supported
 // Git version reads it for all commands.
 pub(super) fn rules(form: &Form) -> impl Iterator<Item = &'static Rule> {

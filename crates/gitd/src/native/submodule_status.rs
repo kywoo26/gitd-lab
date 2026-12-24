@@ -17,10 +17,7 @@ use gitd_proto::form::{Form, Rev};
 
 pub(super) fn answer(repo: &Repository, cwd: &Path) -> Option<Vec<u8>> {
     let config = repo.config_snapshot();
-    if config
-        .string("core.fsmonitor")
-        .is_some_and(|value| value != "false")
-    {
+    if !super::status::unmonitored(&config) {
         return None;
     }
     let mut out = Vec::new();

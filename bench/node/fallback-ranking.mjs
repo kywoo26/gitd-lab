@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { parseArgs, promisify } from 'node:util';
 import { runGit } from '../../clients/node/gitd-client.mjs';
@@ -170,7 +171,8 @@ function report({ version, calls }) {
 }
 
 let result;
-await withAppScenarios(git, async scenario => { if (scenario.name === 'typical') result = await measure(scenario); });
+// Outside this repository: `--show-superproject-working-tree` depends on what is around the fixture.
+await withAppScenarios(git, async scenario => { if (scenario.name === 'typical') result = await measure(scenario); }, tmpdir());
 await mkdir(values.out, { recursive: true });
 await writeFile(resolve(values.out, 'calls.json'), JSON.stringify(result, null, 1) + '\n');
 let [summary, perCall] = report(result);

@@ -37,9 +37,10 @@ const fields = (kind, text) => text.split(' ').map(name => `${kind} ${name}`);
 const refs = text => text.split(' ').map(name => `ref %(${name})`);
 
 // Pieces that make sense as one change, in the order the ranking recommends.
+// One that is done keeps its place, by which the issues number the others.
 export const bundles = {
   '앞의 -c 설정': [lead],
-  '저장소 위치': fields('rev-parse', '--git-dir --git-common-dir --show-superproject-working-tree --is-inside-work-tree --is-bare-repository --show-cdup --show-prefix --path-format=absolute'),
+  '저장소 위치': [],
   '객체와 경로 표기': ['cat-file -s <객체 ID>', 'cat-file -e <리비전>^{tree}', 'ls-tree -l <리비전> -- <경로>', 'ls-tree <리비전> (한 단계)',
     'ls-files --others (끝의 -- 없이)', 'ls-files --others (-z 없이)', '경로의 :(literal)', 'show <리비전>:./<경로>', 'show <리비전>:<경로> --',
     'submodule status --'],
@@ -91,10 +92,9 @@ const together = {
 // trailing space marks an option whose value is the next argument.
 const revParse = name => [name, `rev-parse ${name}`];
 const tables = {
-  'rev-parse': [[/^--(?:show-toplevel|absolute-git-dir)$/, null], [/^(?:--verify|-q|--quiet)$/, 'rev-parse --verify [-q]'],
-    ['--end-of-options', 'rev-parse --end-of-options'],
-    ...['--git-dir', '--git-common-dir', '--show-superproject-working-tree', '--show-cdup', '--show-prefix', '--is-inside-work-tree',
-      '--is-bare-repository', '--path-format=absolute', '--abbrev-ref', '--symbolic-full-name', '--revs-only'].map(revParse)],
+  'rev-parse': [[/^--(?:show-(?:toplevel|cdup|prefix|superproject-working-tree)|(?:absolute-)?git-dir|git-common-dir)$/, null],
+    [/^--(?:is-inside-work-tree|is-bare-repository|path-format=absolute)$/, null], [/^(?:--verify|-q|--quiet)$/, 'rev-parse --verify [-q]'],
+    ['--end-of-options', 'rev-parse --end-of-options'], ...['--abbrev-ref', '--symbolic-full-name', '--revs-only'].map(revParse)],
   'symbolic-ref': [[/^(?:-q|--quiet|--short)$/, null]],
   'merge-base': [['--is-ancestor', null]],
   // --left-right, --max-parents and a missing --count or --parents are undone with their revisions.

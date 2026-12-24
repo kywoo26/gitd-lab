@@ -146,7 +146,7 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
     };
     let (refs, tracking) = for_each_ref::example();
     let (objects, object_query) = for_each_ref::objects_example();
-    let rev_parse = vec![RevParsePart::ShowToplevel, RevParsePart::AbsoluteGitDir];
+    let rev_parse = vec![RevParsePart::ShowToplevel, RevParsePart::GitCommonDir];
     [
         Form::RevParseRev(Rev::Head),
         Form::RevParse(rev_parse),
@@ -174,7 +174,7 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
     .map(|form| {
         let argv: &'static [&'static str] = match &form {
             Form::RevParseRev(_) => &["rev-parse", "HEAD"],
-            Form::RevParse(_) => &["rev-parse", "--show-toplevel", "--absolute-git-dir"],
+            Form::RevParse(_) => &["rev-parse", "--show-toplevel", "--git-common-dir"],
             Form::SymbolicRef => &["symbolic-ref", "--quiet", "--short", "HEAD"],
             Form::MergeBase(_) => &["merge-base", "--is-ancestor", "HEAD", "HEAD"],
             Form::RevList(_) => &["rev-list", "--count", "HEAD..HEAD"],

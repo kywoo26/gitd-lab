@@ -193,6 +193,11 @@ pub(super) fn worktree_supported(config: &gix::config::Snapshot<'_>) -> bool {
     !(hook || sparse || relative("core.excludesFile") || relative("core.attributesFile"))
 }
 
+/// Whether git reads the index without a file system monitor.
+pub(super) fn unmonitored(config: &gix::config::Snapshot<'_>) -> bool {
+    config.string("core.fsmonitor").is_none() || config.boolean("core.fsmonitor") == Some(false)
+}
+
 /// Whether the caller's git would write the index it refreshed
 /// (`builtin/commit.c`, `cmd_status`). `--no-optional-locks` sets
 /// `GIT_OPTIONAL_LOCKS` to 0 whatever it was. Without it git reads the
