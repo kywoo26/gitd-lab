@@ -197,7 +197,7 @@ fn user_file(name: &str) -> Option<PathBuf> {
 /// else the second time. With the drivers out of the configuration gix
 /// passes a file with a `filter` attribute through, and whether git would
 /// have run one for a file that was read is asked afterwards, of the
-/// configuration as it is (`converted_as_stored`).
+/// configuration as it is (`conversions::settled`).
 pub(super) fn without_drivers(repo: &gix::Repository) -> Option<gix::Repository> {
     let mut inert = repo.clone();
     let config = repo.config_snapshot();
@@ -211,59 +211,6 @@ pub(super) fn without_drivers(repo: &gix::Repository) -> Option<gix::Repository>
         config.commit().ok()?;
     }
     Some(inert)
-}
-
-/// Whether the `read` files went through no conversion but that of line
-/// endings: no `ident`, no `working-tree-encoding`, and no `filter` whose
-/// driver the configuration has anything about. git passes a file through
-/// when its filter is not configured (`convert.c`, `convert_attrs`); it
-/// runs the command of one that is.
-pub(super) fn converted_as_stored(
-    repo: &gix::Repository,
-    index: &gix::index::State,
-    read: &[(BString, Mode)],
-) -> bool {
-    if read.is_empty() {
-        return true;
-    }
-    let config = repo.config_snapshot();
-    // Git converts regular files (including plain-file link checkouts)
-    // using attr.tree, which this worktree/index stack cannot see.
-    if config.string("attr.tree").is_some()
-        && (read.iter().any(|(_, mode)| *mode != Mode::SYMLINK)
-            || !repo.filesystem_options().is_ok_and(|fs| fs.symlink))
-    {
-        return false;
-    }
-    let drivers: BTreeSet<BString> = config
-        .plumbing()
-        .sections_by_name("filter")
-        .into_iter()
-        .flatten()
-        .filter_map(|section| section.header().subsection_name().map(BString::from))
-        .collect();
-    let source = gix::worktree::stack::state::attributes::Source::WorktreeThenIdMapping;
-    let Ok(mut stack) = repo.attributes_only(index, source) else {
-        return false;
-    };
-    let mut matches =
-        stack.selected_attribute_matches(["filter", "ident", "working-tree-encoding"]);
-    read.iter().all(|(path, mode)| {
-        let Ok(platform) = stack.at_entry(path.as_bstr(), Some(*mode)) else {
-            return false;
-        };
-        platform.matching_attributes(&mut matches);
-        matches.iter_selected().all(|found| {
-            use gix::attrs::StateRef::{Unset, Unspecified, Value};
-            match found.assignment.state {
-                Unset | Unspecified => true,
-                Value(driver) if found.assignment.name.as_str() == "filter" => {
-                    !drivers.contains(driver.as_bstr())
-                }
-                _ => false,
-            }
-        })
-    })
 }
 
 /// Whether git guesses at the line endings of one of the `read` files. To

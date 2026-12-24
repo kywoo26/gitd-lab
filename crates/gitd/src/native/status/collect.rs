@@ -68,6 +68,8 @@ pub(super) struct Changes {
 ///   a file nor a symbolic link;
 /// - a file that had to be read has a configured filter, `ident` or an
 ///   encoding, or attributes from a file git would complain about;
+/// - a file has another size than the index records, but the content of the
+///   index once its line endings are converted (`conversions::settled`);
 /// - an ignore file that git would warn about (`rules`);
 /// - a directory could not be read (git warns), or holds something that
 ///   is neither file, link nor directory;

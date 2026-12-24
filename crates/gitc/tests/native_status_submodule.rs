@@ -12,6 +12,8 @@ mod cases;
 mod common;
 #[path = "status_submodule/conditions.rs"]
 mod conditions;
+#[path = "common/status_line_endings.rs"]
+mod line_endings;
 #[path = "status_submodule/options.rs"]
 mod options;
 
@@ -280,6 +282,14 @@ fn submodule_states_match_git() {
         }
     }
     run(conditions::REFUSALS, without_system_line_endings);
+}
+
+#[test]
+fn files_inside_that_differ_in_line_endings_match_git() {
+    let harness = Harness::new(Fixture::SubmoduleClean);
+    without_system_line_endings(&harness);
+    let forms = [V1, cases::V2_BRANCH, DESKTOP, DIFF];
+    line_endings::check(&harness, "module", "tracked.txt", &forms);
 }
 
 #[test]

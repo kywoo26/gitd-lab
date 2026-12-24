@@ -3,6 +3,7 @@
 //! tree, while falling back cheaply for links whose index stat is stale.
 
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::io::Read as _;
 use std::os::windows::fs::MetadataExt as _;
 use std::path::{Component, Path, PathBuf};
@@ -84,7 +85,7 @@ fn plain_target(
     }
     let read = [(name.to_owned(), Mode::SYMLINK)];
     super::rules::attribute_files_quiet(judged, index, &read)?;
-    super::rules::converted_as_stored(judged.repo(), index, &read).then_some(())?;
+    super::conversions::settled(judged, index, &read, &BTreeMap::new())?;
     // The only remaining conversion, CRLF, preserves a path with no newline.
     let mut bytes = Vec::new();
     std::fs::File::open(path)

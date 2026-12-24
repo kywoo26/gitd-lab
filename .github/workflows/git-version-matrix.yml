@@ -16,6 +16,10 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
         git: ['2.44.0', '2.56.0']
+        # Git for Windows has no final 2.98 yet.
+        include:
+          - os: ubuntu-latest
+            git: '2.98.0'
     env:
       MATRIX_GIT: ${{ matrix.git }}
     steps:
@@ -41,6 +45,7 @@ jobs:
           case "$MATRIX_GIT" in
             2.44.0) sha=e358738dcb5b5ea340ce900a0015c03ae86e804e7ff64e47aa4631ddee681de3 ;;
             2.56.0) sha=26c56c296b38c0695b26fa95f475f1d01704d2d38e73465ca30b0b2f5dc789d3 ;;
+            2.98.0) sha=e47d8a27b093a7f1c3bb7dd0b11af9a9f187b14b62349033f45e7e3c7ad15725 ;;
             *) exit 1 ;;
           esac
           curl --fail --location --retry 3 "https://www.kernel.org/pub/software/scm/git/$archive" -o "$root/$archive"

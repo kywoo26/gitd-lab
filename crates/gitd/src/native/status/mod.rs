@@ -12,6 +12,7 @@
 
 mod branch;
 pub(super) mod collect;
+mod conversions;
 mod lines;
 pub(super) mod rules;
 pub(super) mod staged;

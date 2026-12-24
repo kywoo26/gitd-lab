@@ -1,6 +1,7 @@
 //! The index against the work tree, as gix sees it and as far as git is
 //! known to see the same.
 
+use std::collections::BTreeMap;
 use std::io::ErrorKind;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
@@ -21,8 +22,9 @@ use crate::native::objects::Judged;
 /// How a file whose stat data differs from the index is compared.
 #[derive(Clone, Copy)]
 pub(super) enum Compare {
-    /// As `git status` does: another size is a change, whatever the content
-    /// converts to (`read-cache.c`, `ie_modified`).
+    /// As `git status` does: another size is a change (`read-cache.c`,
+    /// `ie_modified`). Where it converts the file git looks further since
+    /// 2.98, which `conversions::settled` allows for.
     SizeFirst,
     /// As `git diff` does: by what the content converts to (`diff.c`,
     /// `diff_filespec_check_stat_unmatch`), refusing a file whose line
@@ -30,8 +32,16 @@ pub(super) enum Compare {
     Content,
 }
 
+/// What told that a file differs.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Told {
+    /// The size alone: the file was not read.
+    Size,
+    Content,
+}
+
 impl CompareBlobs for Compare {
-    type Output = ();
+    type Output = Told;
 
     fn compare_blobs<'a, 'b>(
         &mut self,
@@ -39,12 +49,18 @@ impl CompareBlobs for Compare {
         worktree_blob_size: u64,
         data: impl ReadData<'a>,
         buf: &mut Vec<u8>,
-    ) -> gix::Result<Option<()>> {
+    ) -> gix::Result<Option<Told>> {
         match self {
-            Self::SizeFirst => FastEq.compare_blobs(entry, worktree_blob_size, data, buf),
+            Self::SizeFirst => {
+                let changed = FastEq.compare_blobs(entry, worktree_blob_size, data, buf)?;
+                // A recorded size of zero is not trusted, so the file is read.
+                let recorded = u64::from(entry.stat.size);
+                let by_size = recorded != 0 && recorded != worktree_blob_size;
+                Ok(changed.map(|()| if by_size { Told::Size } else { Told::Content }))
+            }
             Self::Content => {
                 let changed = HashEq.compare_blobs(entry, worktree_blob_size, data, buf)?;
-                Ok(changed.map(|_| ()))
+                Ok(changed.map(|_| Told::Content))
             }
         }
     }
@@ -109,6 +125,7 @@ pub(super) fn compared(
         untracked: Vec::new(),
         ignored: Vec::new(),
         read: Vec::new(),
+        unread: BTreeMap::new(),
         stale: false,
         refused: false,
         plain,
@@ -152,7 +169,7 @@ pub(super) fn compared(
     if seen.refused || unreadable || (refresh && seen.stale) {
         return None;
     }
-    super::rules::converted_as_stored(repo, index, &seen.read).then_some(())?;
+    super::conversions::settled(judged, index, &seen.read, &seen.unread)?;
     super::rules::attribute_files_quiet(judged, index, &seen.read)?;
     if untracked != Untracked::No {
         let tracked = index.entries().iter().map(|entry| entry.path(index));
@@ -161,11 +178,8 @@ pub(super) fn compared(
         super::rules::ignore_files_quiet(repo, tracked.chain(found))?;
     }
     for (path, _, _, state) in &seen.changed {
-        // git calls a tracked path that is now a directory with a `.git`
-        // in it a type change to a submodule, where gix sees a deletion.
-        let dir = workdir.join(gix::path::from_bstr(path.as_bstr()).ok()?);
-        if *state == Worktree::Deleted && holds_repository(&dir)? {
-            return None;
+        if *state == Worktree::Deleted {
+            gone(workdir, path)?;
         }
     }
     if matches!(compare, Compare::Content) {
@@ -183,6 +197,13 @@ pub(super) fn compared(
         untracked: seen.untracked,
         blob_read,
     })
+}
+
+/// `None` if the tracked `path` is now a directory with a `.git` in it: git
+/// calls that a type change to a submodule, where gix sees a deletion.
+fn gone(workdir: &Path, path: &BString) -> Option<()> {
+    let dir = workdir.join(gix::path::from_bstr(path.as_bstr()).ok()?);
+    (!holds_repository(&dir)?).then_some(())
 }
 
 /// Whether git reads a blob to compare the `read` files (`Compared::blob_read`).
@@ -262,21 +283,25 @@ struct Seen {
     /// What git does not list: what the ignore rules hide, a directory as
     /// one name, and directories without a file.
     ignored: Vec<BString>,
-    /// Paths whose content was read and converted for the comparison.
+    /// Paths whose content was read and converted for the comparison, and
+    /// those whose size told enough.
     read: Vec<(BString, Mode)>,
+    /// The latter, with the index's id (`Told::Size`). Not a file whose mode
+    /// differs too: that is a change to every git.
+    unread: BTreeMap<BString, gix::ObjectId>,
     /// An unchanged file has stat data other than the index records.
     stale: bool,
     refused: bool,
     plain: bool,
 }
 
-type Status = EntryStatus<(), Option<Dirty>>;
+type Status = EntryStatus<Told, Option<Dirty>>;
 
 impl<'index> worktree::VisitEntry<'index> for Seen {
-    type ContentChange = ();
+    type ContentChange = Told;
     type SubmoduleStatus = Option<Dirty>;
 
-    fn visit_entry(&mut self, entry: worktree::Entry<'index, (), Option<Dirty>>) {
+    fn visit_entry(&mut self, entry: worktree::Entry<'index, Told, Option<Dirty>>) {
         match entry {
             worktree::Entry::Modification {
                 entry,
@@ -319,9 +344,13 @@ impl Seen {
             EntryStatus::Change(Change::Removed) => Worktree::Deleted,
             EntryStatus::Change(Change::Modification {
                 executable_bit_changed,
+                content_change,
                 ..
             }) => {
                 self.read.push((path.to_owned(), entry.mode));
+                if *content_change == Some(Told::Size) && !executable_bit_changed {
+                    self.unread.insert(path.to_owned(), entry.id);
+                }
                 let flipped = match entry.mode {
                     Mode::FILE => Mode::FILE_EXECUTABLE,
                     _ => Mode::FILE,
