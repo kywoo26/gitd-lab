@@ -22,6 +22,8 @@ const ATTRIBUTES: &[(&str, &str)] = &[
 /// Asks about the file `f` in `dir`, with the attributes in that directory.
 pub(crate) fn check(h: &Harness, dir: &str) {
     config(h, "core.autocrlf", "false");
+    // `text` alone asks for the line endings of the system.
+    config(h, "core.eol", "lf");
     config(h, "filter.lower.clean", "sed s/ONE/one/");
     let [file, rules] = ["f", ".gitattributes"].map(|name| format!("{dir}{name}"));
     for (attributes, same) in ATTRIBUTES {
