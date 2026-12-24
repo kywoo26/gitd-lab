@@ -95,7 +95,7 @@ native git 2.56.0 기준선([R5](research/R5-target-repos-baseline.md))에서 �
 
 Windows의 `show <rev>:<path>`는 조건이 다르다. 콜론 앞이 한 글자이면 드라이브 이름으로, 그보다 길면 파일의 스트림을 가리키는 이름으로 읽힐 수 있어서다. 한 글자 이름은 숫자라도 넘긴다. 더 긴 이름은 현재 디렉터리에 그 이름의 파일이나 폴더가 있으면, 스트림이 있는지 보지 않고 넘긴다. HEAD와 전체 ID는 파일을 보지 않고 받는다.
 
-경로를 받는 명령은 git이 글자 그대로 찾는다고 확신하는 표기만 받는다. `show <rev>:./<path>`는 `rev-parse --show-prefix`가 내는 현재 폴더에 이어 붙인 경로로 읽고, 속성도 그 경로로 찾는다. 다른 pathspec magic, `..`, 끝의 `/`, `ls-tree`의 여러 경로처럼 규칙이 따로 있는 표기는 출력 전에 fallback한다. 명령별 표기는 `form/`의 주석에, 경로와 자리별 route는 시험 표(`crates/gitc/tests/common/path_forms.rs`)에 있다.
+경로를 받는 명령은 git이 글자 그대로 찾는다고 확신하는 표기만 받는다. `show <rev>:./<path>`는 `rev-parse --show-prefix`가 내는 현재 폴더에 이어 붙인 경로로 읽고, 속성도 그 경로로 찾는다. pathspec magic은 `ls-files --stage`의 `:(literal)`만 받는다. 다른 magic, `..`, 끝의 `/`, `ls-tree`의 여러 경로처럼 규칙이 따로 있는 표기는 출력 전에 fallback한다. 명령별 표기는 `form/`의 주석에, 경로와 자리별 route는 시험 표(`crates/gitc/tests/common/path_forms.rs`)에 있다.
 
 `show`는 인자 말고도 기본 notes ref를 이름으로 찾는다. git은 `refs/notes/commits`도 여섯 자리에서 찾으므로, `refs/tags/refs/notes/commits`처럼 어느 자리에든 ref가 있으면 넘긴다.
 

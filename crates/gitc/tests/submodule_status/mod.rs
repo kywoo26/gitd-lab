@@ -11,6 +11,7 @@ fn submodule_status_paths_and_options() {
     let mut harness = Harness::new(Fixture::SubmoduleModified);
     harness.assert(SUB_STATUS, Native);
     harness.assert(ENDED, Native);
+    harness.assert(&["submodule", "status", "--", "module"], Fallback);
     harness.cwd = harness.repo.path().join("nested");
     std::fs::create_dir(&harness.cwd).unwrap();
     harness.assert(SUB_STATUS, Native);
