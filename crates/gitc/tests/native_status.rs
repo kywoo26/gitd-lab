@@ -12,10 +12,10 @@ mod attributes;
 #[path = "common/status_cases.rs"]
 mod cases;
 mod common;
+#[path = "common/leading_settings.rs"]
+mod leading_settings;
 #[path = "common/status_line_endings.rs"]
 mod line_endings;
-#[path = "common/quote_path.rs"]
-mod quote_path;
 #[path = "common/status_rule_shapes.rs"]
 mod rule_shapes;
 #[path = "common/status_rules.rs"]

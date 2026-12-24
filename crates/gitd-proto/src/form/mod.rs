@@ -11,7 +11,7 @@ mod revision;
 mod tree_path;
 
 macro_rules! declare_forms {
-    (($args:ident, $encoding:ident, $repo:ident, $cwd:ident, $request:ident)
+    (($args:ident, $repo:ident, $cwd:ident, $request:ident)
      $($module:ident $name:literal => $parse:expr;
        $variant:ident $(($value:ident: $ty:ty))? => $answer:expr;
        $(| $more:ident ($more_value:ident: $more_ty:ty) => $more_answer:expr;)*)*) => {
@@ -23,11 +23,7 @@ macro_rules! declare_forms {
             $($variant $(($ty))?, $($more($more_ty),)*)*
         }
 
-        fn parse_command(
-            command: &str,
-            $args: &[String],
-            $encoding: bool,
-        ) -> Result<Form, Rejected> {
+        fn parse_command(command: &str, $args: &[String]) -> Result<Form, Rejected> {
             match command {
                 $($name => $parse.ok_or(Rejected::Arguments($name)),)*
                 _ => Err(Rejected::Command),
@@ -50,11 +46,13 @@ pub use show::Show;
 pub use status::{Format, IgnoreSubmodules, Status, Untracked};
 pub use tree_path::TreePath;
 
-/// The command and the override to apply when opening its repository.
+/// The command and the settings to open its repository with.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Call {
     pub form: Form,
-    pub quote_path: Option<bool>,
+    /// The `<key>=<value>` of every leading `-c`, in order. Whether they are
+    /// ones to answer under is for the daemon to say, as for those in files.
+    pub settings: Vec<String>,
 }
 
 /// Why `argv` is not a call the daemon answers.
@@ -71,33 +69,27 @@ pub enum Rejected {
 /// Recognizes `argv`, the arguments after `git`. On an error the call is
 /// not one the daemon answers; the real git has to run.
 ///
-/// All commands accept leading `--no-pager` and `--no-optional-locks`.
-/// The daemon never writes to a terminal or updates the index.
-/// Each setting is accepted once. `-c core.quotePath=false` or
-/// `-c core.quotePath=true` applies to every command. Only `log` and
-/// `show` accept `-c i18n.logOutputEncoding=UTF-8`, which has no effect
-/// on the blob bytes `show` prints.
+/// All commands accept leading `--no-pager`, `--no-optional-locks` and
+/// `-c <key>=<value>`. The daemon never writes to a terminal or updates the
+/// index. A `-c` gix would take otherwise than git is left to git: without
+/// `=`, with space around the key or the value, which gix trims, or without a
+/// section. The other keys git refuses gix refuses too.
 pub fn parse(argv: &[String]) -> Result<Call, Rejected> {
     let mut rest = argv;
-    let mut encoding = false;
-    let mut quote_path = None;
+    let mut settings = Vec::new();
+    let as_written = |setting: &str| {
+        let parts = setting.split_once('=');
+        parts.is_some_and(|(key, value)| {
+            key.trim() == key && value.trim() == value && !key.starts_with('.')
+        })
+    };
     loop {
         match rest {
             [flag, tail @ ..] if flag == "--no-pager" || flag == "--no-optional-locks" => {
                 rest = tail;
             }
-            [flag, setting, tail @ ..]
-                if flag == "-c" && setting == "i18n.logOutputEncoding=UTF-8" && !encoding =>
-            {
-                encoding = true;
-                rest = tail;
-            }
-            [flag, setting, tail @ ..] if flag == "-c" && quote_path.is_none() => {
-                let value = setting
-                    .split_once('=')
-                    .filter(|(key, _)| key.eq_ignore_ascii_case("core.quotePath"))
-                    .and_then(|(_, value)| value.parse().ok());
-                quote_path = Some(value.ok_or(Rejected::GlobalOption)?);
+            [flag, setting, tail @ ..] if flag == "-c" && as_written(setting) => {
+                settings.push(setting.clone());
                 rest = tail;
             }
             // As git does, take whatever starts with `-` for an option.
@@ -106,12 +98,8 @@ pub fn parse(argv: &[String]) -> Result<Call, Rejected> {
         }
     }
     let (command, rest) = rest.split_first().ok_or(Rejected::Command)?;
-    let form = parse_command(command, rest, encoding)?;
-    // Only now is the option all that is in the way.
-    if encoding && !matches!(command.as_str(), "show" | "log") {
-        return Err(Rejected::GlobalOption);
-    }
-    Ok(Call { form, quote_path })
+    let form = parse_command(command, rest)?;
+    Ok(Call { form, settings })
 }
 
 /// One call for every form, with the form it must parse to. Tests use it to
@@ -126,7 +114,6 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
         ending: Ending::Terminator,
         nul: false,
         template: vec![Part::Hash],
-        utf8_output: false,
     };
     let size = TreePath {
         rev: Rev::Head,
@@ -155,7 +142,6 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
             Part::Literal("\n".into()),
             Part::Body,
         ],
-        utf8_output: true,
         ..log.clone()
     };
     let (refs, tracking) = for_each_ref::example();
@@ -192,7 +178,7 @@ pub fn examples() -> Vec<(Form, &'static [&'static str])> {
             Form::SymbolicRef => &["symbolic-ref", "--quiet", "--short", "HEAD"],
             Form::MergeBase(_) => &["merge-base", "--is-ancestor", "HEAD", "HEAD"],
             Form::RevList(_) => &["rev-list", "--count", "HEAD..HEAD"],
-            Form::Log(log) if log.utf8_output => &[
+            Form::Log(log) if log.nul => &[
                 "-c",
                 "i18n.logOutputEncoding=UTF-8",
                 "log",
@@ -288,32 +274,21 @@ mod tests {
     }
 
     fn form(argv: &[&str]) -> Option<Form> {
-        let call = call(argv)?;
-        assert_eq!(call.quote_path, None, "{argv:?}");
-        Some(call.form)
+        Some(call(argv)?.form)
     }
 
     #[test]
-    fn quote_path_is_a_global_option_once_per_call() {
+    fn leading_settings_are_kept_as_written_for_every_form() {
+        let settings = ["Core.QuotePath=off", "core.quotepath=x=y", "a.B c.d="];
+        let [first, second, third] = settings;
         for (expected, argv) in examples() {
-            for (setting, value) in [
-                ("core.quotepath=false", false),
-                ("Core.QuotePath=true", true),
-            ] {
-                let prefix = &["-c", setting, "--no-optional-locks"][..];
-                let parsed = call(&[prefix, argv].concat()).unwrap();
-                assert_eq!(parsed.form, expected, "{argv:?}");
-                assert_eq!(parsed.quote_path, Some(value));
-                assert_eq!(call(&[prefix, prefix, argv].concat()), None, "{argv:?}");
-            }
-        }
-        for setting in [
-            "core.quotepath",
-            "core.quotepath=",
-            "core.quotepath=0",
-            "x.quotepath=false",
-        ] {
-            assert_eq!(call(&["-c", setting, "rev-parse", "HEAD"]), None);
+            let given = call(argv).unwrap().settings;
+            let prefix = ["-c", first, "--no-pager", "-c", second, "-c", third];
+            let parsed = call(&[&prefix, argv].concat()).unwrap();
+            assert_eq!(parsed.form, expected, "{argv:?}");
+            let given = given.iter().map(String::as_str);
+            let all: Vec<&str> = settings.into_iter().chain(given).collect();
+            assert_eq!(parsed.settings, all, "{argv:?}");
         }
     }
 
@@ -334,10 +309,6 @@ mod tests {
                     "{argv:?}"
                 );
             }
-            let with_encoding = [&["-c", "i18n.logOutputEncoding=UTF-8"][..], argv].concat();
-            let accepts_encoding =
-                matches!(expected, Form::Show(_) | Form::Log(_)) && argv[0] != "-c";
-            assert_eq!(form(&with_encoding).is_some(), accepts_encoding, "{argv:?}");
             assert_eq!(form(&[&["--git-dir=.git"][..], argv].concat()), None);
         }
     }
@@ -345,25 +316,27 @@ mod tests {
     #[test]
     fn a_rejected_call_says_what_was_not_accepted() {
         use Rejected::{Arguments, Command, GlobalOption};
-        let utf8 = "i18n.logOutputEncoding=UTF-8";
         let quoted = "core.quotePath=true";
         let cases: &[(&[&str], Rejected)] = &[
             (&[], Command),
             (&["--no-pager"], Command),
             (&["blame", "a"], Command),
             (&["-c", quoted, "blame", "a"], Command),
-            (&["-c", utf8, "blame", "a"], Command),
-            (&["-c", utf8, "rev-parse", "x^"], Arguments("rev-parse")),
+            (&["-c", quoted, "rev-parse", "x^"], Arguments("rev-parse")),
             // The word after an unknown option need not be the command.
             (&["-C", "dir", "log"], GlobalOption),
             (&["--git-dir=.git", "log"], GlobalOption),
             (&["-c"], GlobalOption),
-            (&["-c", "x.y=z", "rev-parse", "HEAD"], GlobalOption),
-            (&["-c", "core.quotePath=0", "status"], GlobalOption),
-            (&["-c", quoted, "-c", quoted, "status"], GlobalOption),
-            (&["-c", utf8, "rev-parse", "HEAD"], GlobalOption),
+            (&["-c", "core.quotePath", "status"], GlobalOption),
+            (&["-c", " core.quotePath=true", "status"], GlobalOption),
+            (&["-c", "core.quotePath =true", "status"], GlobalOption),
+            (&["-c", "core.quotePath= true", "status"], GlobalOption),
+            (&["-c", "core.quotePath=true\t", "status"], GlobalOption),
+            // Space to gix too.
+            (&["-c", "core.pager=less\u{a0}", "status"], GlobalOption),
+            (&["-c", ".quotePath=true", "status"], GlobalOption),
+            (&["-ccore.quotePath=true", "status"], GlobalOption),
             (&["log", "--oneline"], Arguments("log")),
-            (&["-c", utf8, "show", "HEAD"], Arguments("show")),
             (&["submodule", "update"], Arguments("submodule")),
         ];
         for (argv, expected) in cases {
@@ -383,7 +356,7 @@ mod tests {
 
     #[test]
     fn commands_are_told_apart() {
-        let log = |utf8_output| {
+        let log = || {
             Form::Log(Log {
                 reference: None,
                 range: None,
@@ -392,7 +365,6 @@ mod tests {
                 ending: Ending::Terminator,
                 nul: false,
                 template: vec![Part::Hash],
-                utf8_output,
             })
         };
         let show = textconv_example();
@@ -402,10 +374,10 @@ mod tests {
                 &["--no-pager", "rev-parse", "HEAD"],
                 Some(Form::RevParseRev(Rev::Head)),
             ),
-            (&["log", "-1", "--format=%H"], Some(log(false))),
+            (&["log", "-1", "--format=%H"], Some(log())),
             (
                 &["--no-pager", "--no-pager", "log", "-1", "--format=%H"],
-                Some(log(false)),
+                Some(log()),
             ),
             (&["show", "--textconv", "HEAD:a"], Some(show)),
             (
@@ -417,40 +389,6 @@ mod tests {
                 })),
             ),
             (&["config", "commit.template"], None),
-            (
-                &[
-                    "-c",
-                    "i18n.logOutputEncoding=UTF-8",
-                    "log",
-                    "-1",
-                    "--format=%H",
-                ],
-                Some(log(true)),
-            ),
-            (
-                &[
-                    "-c",
-                    "i18n.logOutputEncoding=utf-8",
-                    "log",
-                    "-1",
-                    "--format=%H",
-                ],
-                None,
-            ),
-            (
-                &[
-                    "-c",
-                    "i18n.commitEncoding=UTF-8",
-                    "log",
-                    "-1",
-                    "--format=%H",
-                ],
-                None,
-            ),
-            (
-                &["-c", "i18n.logOutputEncoding=UTF-8", "rev-parse", "HEAD"],
-                None,
-            ),
             (
                 &["--no-optional-locks", "rev-parse", "HEAD"],
                 Some(Form::RevParseRev(Rev::Head)),
@@ -474,52 +412,11 @@ mod tests {
             (&["--no-pager"], None),
             (&["--no-optional-locks"], None),
             (&["status", "--no-optional-locks", "--porcelain=v2"], None),
-            (&["-c", "x.y=z", "rev-parse", "HEAD"], None),
             (&["--git-dir=.git", "rev-parse", "HEAD"], None),
             (&["status"], None),
             (&["HEAD", "rev-parse"], None),
         ];
         for (argv, expected) in cases {
-            assert_eq!(&form(argv), expected, "{argv:?}");
-        }
-    }
-
-    #[test]
-    fn the_encoding_setting_is_taken_before_show_and_log_only() {
-        let show = textconv_example();
-        let utf8 = ["-c", "i18n.logOutputEncoding=UTF-8"];
-        let with = |before: &[&'static str], after: &[&'static str]| -> Vec<&'static str> {
-            [before, &utf8, after].concat()
-        };
-        let show_args = ["show", "--textconv", "HEAD:a"];
-        let cases: Vec<(Vec<&str>, Option<Form>)> = vec![
-            (with(&[], &show_args), Some(show.clone())),
-            (
-                with(
-                    &["--no-pager"],
-                    &["--no-pager", "show", "--textconv", "HEAD:a"],
-                ),
-                Some(show),
-            ),
-            (with(&utf8, &show_args), None),
-            (with(&[], &[]), None),
-            (
-                ["-c", "x.y=z", "show", "--textconv", "HEAD:a"].to_vec(),
-                None,
-            ),
-            (
-                [
-                    "-c",
-                    "i18n.logOutputEncoding=utf-8",
-                    "show",
-                    "--textconv",
-                    "HEAD:a",
-                ]
-                .to_vec(),
-                None,
-            ),
-        ];
-        for (argv, expected) in &cases {
             assert_eq!(&form(argv), expected, "{argv:?}");
         }
     }

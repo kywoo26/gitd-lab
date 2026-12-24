@@ -114,6 +114,7 @@ pub(super) fn compared(
     };
     let submodules = Submodules {
         workdir: workdir.to_owned(),
+        settings: crate::native::config::from_command_line(repo),
         look,
         plain,
     };

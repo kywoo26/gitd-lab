@@ -8,6 +8,10 @@
 //! key with a value of the narrow form its kind allows (`value`), checked
 //! against git for every key in the list (`tests/config_values.rs`). The
 //! checks may refuse what git accepts (a fallback), never the reverse.
+//!
+//! The caller's leading `-c` settings are the last file git reads, and are
+//! checked like one, by the same list. `COMMAND_LINE_RULES` has the few keys
+//! for which that is not so.
 
 mod table;
 mod value;
@@ -87,42 +91,79 @@ impl Rule {
     }
 }
 
-fn rule(form: &Form, section: &str, subsection: Option<&str>) -> Option<&'static Rule> {
-    table::rules(form).find(|rule| rule.section == section && rule.names.cover(subsection))
+/// The first of `rules` for the section.
+fn first(
+    mut rules: impl Iterator<Item = &'static Rule>,
+    section: &str,
+    subsection: Option<&str>,
+) -> Option<&'static Rule> {
+    rules.find(|rule| rule.section == section && rule.names.cover(subsection))
 }
 
 /// The keys in `config` with a value that does not pass. There must be none.
 pub(super) fn refused(form: &Form, config: &gix::config::File) -> Vec<String> {
     let mut refused = Vec::new();
     for section in config.sections() {
+        let source = section.meta().source;
         let header = section.header();
         let name = header.name().to_string().to_ascii_lowercase();
         let subsection = header.subsection_name().map(ToString::to_string);
-        let Some(rule) = rule(form, &name, subsection.as_deref()) else {
-            continue;
-        };
-        let body = section.body();
-        let mut keys: Vec<String> = body
-            .value_names()
-            .map(|key| key.to_ascii_lowercase())
-            .collect();
-        keys.sort_unstable();
-        keys.dedup();
+        let subsection = subsection.as_deref();
+        let command_line = table::COMMAND_LINE_RULES.iter();
+        let command_line = command_line.filter(|_| source == Source::Cli);
+        let rules = [
+            first(table::rules(form), &name, subsection),
+            first(command_line, &name, subsection),
+        ];
         // gix makes settings of environment variables too, such as `TERM`.
         // `environment` judges those git knows; of the rest one matters.
-        let variables = name == "gitoxide" && section.meta().source == Source::EnvOverride;
-        keys.retain(|key| !variables || key == "parseprecious");
-        keys.retain(|key| {
-            let values = body.values(key);
-            let mut values = values.iter();
-            !values.all(|value| allowed(&rule.check, key, &value.to_string()))
-        });
-        let names = keys.iter().map(|key| rule.name(subsection.as_deref(), key));
-        refused.extend(names);
+        let variables = name == "gitoxide" && source == Source::EnvOverride;
+        let body = section.body();
+        for rule in rules.into_iter().flatten() {
+            let mut keys = names(&body);
+            keys.retain(|key| !variables || key == "parseprecious");
+            keys.retain(|key| {
+                let values = body.values(key);
+                let mut values = values.iter();
+                !values.all(|value| allowed(&rule.check, key, &value.to_string()))
+            });
+            refused.extend(keys.iter().map(|key| rule.name(subsection, key)));
+        }
     }
     refused.sort_unstable();
     refused.dedup();
     refused
+}
+
+/// The keys of a section, each once and in lower case.
+fn names(body: &gix::config::file::section::BodyRef<'_>) -> Vec<String> {
+    let keys = body.value_names().map(|key| key.to_ascii_lowercase());
+    let mut keys: Vec<String> = keys.collect();
+    keys.sort_unstable();
+    keys.dedup();
+    keys
+}
+
+/// The caller's `-c` settings, with which `repo` was opened. git hands them
+/// on to the git it runs in a submodule (`submodule.c`,
+/// `prepare_submodule_repo_env`).
+pub(super) fn from_command_line(repo: &gix::Repository) -> Vec<String> {
+    let config = repo.config_snapshot();
+    let mut settings = Vec::new();
+    for section in config.plumbing().sections() {
+        if section.meta().source != Source::Cli {
+            continue;
+        }
+        let header = section.header();
+        let subsection = header.subsection_name().map(|name| format!("{name}."));
+        let prefix = format!("{}.{}", header.name(), subsection.unwrap_or_default());
+        let body = section.body();
+        for key in names(&body) {
+            let values = body.values(&key).into_iter();
+            settings.extend(values.map(|value| format!("{prefix}{key}={value}")));
+        }
+    }
+    settings
 }
 
 fn allowed(check: &Check, key: &str, value: &str) -> bool {
@@ -160,7 +201,7 @@ pub fn keys(form: &Form) -> Vec<Key> {
         };
         for subsection in rule.names.examples() {
             // A subsection an earlier rule takes is that rule's to try.
-            if !self::rule(form, rule.section, subsection.as_deref())
+            if !first(table::rules(form), rule.section, subsection.as_deref())
                 .is_some_and(|r| std::ptr::eq(r, rule))
             {
                 continue;
@@ -189,7 +230,6 @@ mod tests {
             ending: gitd_proto::form::Ending::Terminator,
             nul: false,
             template: vec![gitd_proto::form::Part::Hash],
-            utf8_output: false,
         })
     }
 

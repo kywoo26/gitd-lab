@@ -599,6 +599,31 @@ const STATUS_RULES: &[Rule] = &[
 /// refs, another index, a namespace. In no file for any form.
 const GIX_RULES: &[Rule] = &[rule("gitoxide", Names::Any, Check::Refused)];
 
+/// What a leading `-c` must not say besides, for any form: where git does not
+/// treat it as the last line of a file. git reads the format and the place of
+/// a repository from its own files alone (`setup.c`, `check_repo_format`),
+/// gix from `-c` too. git reads the file a `-c include.path` names, gix does
+/// not. And `safe.*` says whether to trust the repository at all.
+pub(super) const COMMAND_LINE_RULES: &[Rule] = &[
+    rule(
+        "core",
+        Names::None,
+        Check::Partial(&[
+            ("repositoryformatversion", OneOf(&[])),
+            ("bare", OneOf(&[])),
+            ("worktree", OneOf(&[])),
+        ]),
+    ),
+    rule("extensions", Names::Any, Check::Refused),
+    rule("include", Names::Any, Check::Refused),
+    rule("includeif", Names::Any, Check::Refused),
+    rule(
+        "safe",
+        Names::Any,
+        Check::Strict(&[("barerepository", OneOf(&["all", "explicit"]))]),
+    ),
+];
+
 // Keep a rule common if a startup configuration reader in any supported
 // Git version reads it for all commands.
 pub(super) fn rules(form: &Form) -> impl Iterator<Item = &'static Rule> {

@@ -1327,6 +1327,10 @@ mod show {
             for call in calls("HEAD:tracked.txt") {
                 harness.assert(&argv(&call), expect);
             }
+            // Settings that `show` does not read.
+            let mut args = vec!["-c", "core.pager=cat", "-c", "x.y=z"];
+            args.extend(["show", "--textconv", "HEAD:tracked.txt"]);
+            harness.assert(&args, expect);
             for name in [
                 "HEAD:missing",
                 "HEAD:",
@@ -1342,22 +1346,6 @@ mod show {
             for args in [
                 &["show", "--no-textconv", "HEAD:tracked.txt"][..],
                 &["show", "--textconv", "HEAD:tracked.txt", "HEAD:tracked.txt"],
-                &[
-                    "-c",
-                    "core.pager=cat",
-                    "show",
-                    "--textconv",
-                    "HEAD:tracked.txt",
-                ],
-                &[
-                    "-c",
-                    "i18n.logOutputEncoding=UTF-8",
-                    "-c",
-                    "x.y=z",
-                    "show",
-                    "--textconv",
-                    "HEAD:tracked.txt",
-                ],
             ] {
                 harness.assert(args, Fallback);
             }

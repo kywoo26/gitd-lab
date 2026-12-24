@@ -56,7 +56,7 @@ impl From<Vec<u8>> for Reply {
 }
 
 macro_rules! declare_answers {
-    (($args:ident, $encoding:ident, $repo:ident, $cwd:ident, $request:ident)
+    (($args:ident, $repo:ident, $cwd:ident, $request:ident)
      $($module:ident $name:literal => $parse:expr;
        $variant:ident $(($value:ident: $ty:ty))? => $answer:expr;
        $(| $more:ident ($more_value:ident: $more_ty:ty) => $more_answer:expr;)*)*) => {
@@ -86,7 +86,7 @@ pub(crate) fn answer(request: &Request, supports_native: &git::Check) -> Result<
     let cwd = Path::new(&request.cwd);
     let form = &call.form;
     let pwd = request.env.as_ref().and_then(|env| env.get(env::PWD));
-    let (repo, packed) = open(cwd, form, call.quote_path, pwd.map(String::as_str))?;
+    let (repo, packed) = open(cwd, form, &call.settings, pwd.map(String::as_str))?;
     let in_work_tree = |dir| !in_git_directory(cwd, dir);
     if needs_work_tree(form) && !repo.workdir().is_some_and(in_work_tree) {
         return Err(Reason::Repository("inside-git-dir"));
@@ -126,22 +126,23 @@ fn none(names: Vec<String>, reason: fn(Vec<String>) -> Reason) -> Result<(), Rea
 /// files refs (gix cannot read reftable), no alternates (git reports a
 /// missing one on stderr), configuration git accepts (`config`), read
 /// from the files git reads (`config_files`). An answer from it stands only
-/// if the packed refs are `unchanged` after it. `pwd` is the request's; git
-/// enters a submodule by another name, so there it is `None`.
+/// if the packed refs are `unchanged` after it. `settings` are the caller's
+/// `-c`, the last configuration git reads; a submodule is opened with them
+/// too (`config::from_command_line`). `pwd` is the request's; git enters a
+/// submodule by another name, so there it is `None`.
 fn open(
     cwd: &Path,
     form: &Form,
-    quote_path: Option<bool>,
+    settings: &[String],
     pwd: Option<&str>,
 ) -> Result<(gix::Repository, PackedRefs), Reason> {
     let _span = gix::trace::coarse!("gitd.open");
     // Keep discovery's trust defaults and every file value for validation.
-    // Only this request's repository sees the additional CLI setting.
-    let overrides = quote_path.map(|value| format!("core.quotePath={value}"));
+    // Only this request's repository sees the additional CLI settings.
     let search = gix::discover::upwards::Options::default();
     let repo: gix::Repository =
         gix::ThreadSafeRepository::discover_opts(cwd, search, |options, _| {
-            options.cli_overrides(overrides)
+            options.cli_overrides(settings.iter().map(String::as_str))
         })
         .map_err(|_| Reason::Repository("not-opened"))?
         .into();
