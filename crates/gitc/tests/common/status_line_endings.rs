@@ -30,13 +30,8 @@ pub(crate) fn check(h: &Harness, dir: &str, file: &str, forms: &[&[&str]]) {
     let lf = String::from_utf8(blob.stdout).unwrap() + "two\nthree\n";
     write(h, &path, &lf);
     git(h, &["-C", dir, "config", "core.autocrlf", "false"]);
-    git(
-        h,
-        &["-C", dir, "commit", "-q", "--no-gpg-sign", "-am", "lines"],
-    );
-    if !dir.is_empty() && dir != "." {
-        git(h, &["add", dir]);
-    }
+    git(h, &["-C", dir, "commit", "-q", "--no-gpg-sign", "-am", "x"]);
+    git(h, &["add", dir]);
     let crlf = lf.replace('\n', "\r\n");
     // The file as the index has its stat data, as it is now, and whether
     // only line endings differ.
@@ -44,9 +39,9 @@ pub(crate) fn check(h: &Harness, dir: &str, file: &str, forms: &[&[&str]]) {
         ("CRLF to LF", &crlf, lf.clone(), true),
         ("LF to CRLF", &lf, crlf.clone(), true),
         ("CRLF to both", &crlf, crlf.replacen("\r\n", "\n", 1), true),
-        ("CRLF to LF and a line", &crlf, lf.clone() + "more\n", false),
+        ("CRLF to LF, and more", &crlf, lf.clone() + "more\n", false),
         (
-            "LF to CRLF and a line",
+            "LF to CRLF, and more",
             &lf,
             crlf.clone() + "more\r\n",
             false,
@@ -65,11 +60,8 @@ pub(crate) fn check(h: &Harness, dir: &str, file: &str, forms: &[&[&str]]) {
             write(h, &path, before);
             git(h, &["-C", dir, "add", file]);
             write(h, &path, now);
-            let expect = if converted && *only_endings {
-                Expect::Fallback
-            } else {
-                Expect::Native
-            };
+            let expect = [Expect::Native, Expect::Fallback];
+            let expect = expect[usize::from(converted && *only_endings)];
             // The daemon first: git may write the index it refreshed.
             h.assert_route(args, expect, None);
         }

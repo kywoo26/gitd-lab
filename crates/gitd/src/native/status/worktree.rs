@@ -28,7 +28,7 @@ pub(super) enum Compare {
     SizeFirst,
     /// As `git diff` does: by what the content converts to (`diff.c`,
     /// `diff_filespec_check_stat_unmatch`), refusing a file whose line
-    /// endings it would warn about (`content::line_endings_kept`).
+    /// endings it would warn about.
     Content,
 }
 
@@ -39,18 +39,15 @@ impl CompareBlobs for Compare {
     fn compare_blobs<'a, 'b>(
         &mut self,
         entry: &gix::index::Entry,
-        size: u64,
+        bytes: u64,
         _: impl ReadData<'a>,
         _: &mut Vec<u8>,
     ) -> gix::Result<Option<Size>> {
         let recorded = entry.stat.size;
         // A recorded size of zero is trusted only for an empty blob.
         let trusted = recorded != 0 || entry.id.is_empty_blob();
-        let changed = matches!(self, Self::SizeFirst) && trusted && u64::from(recorded) != size;
-        Ok(Some(Size {
-            bytes: size,
-            changed,
-        }))
+        let changed = matches!(self, Self::SizeFirst) && trusted && u64::from(recorded) != bytes;
+        Ok(Some(Size { bytes, changed }))
     }
 }
 
@@ -154,7 +151,7 @@ pub(super) fn compared(
     if seen.refused || unreadable {
         return None;
     }
-    let attributes = super::content::compare(judged, index, &mut seen.candidates)?;
+    super::content::compare(judged, index, &mut seen.candidates, by_content)?;
     seen.compared(refresh)?;
     if untracked != Untracked::No {
         let tracked = index.entries().iter().map(|entry| entry.path(index));
@@ -167,13 +164,7 @@ pub(super) fn compared(
             gone(workdir, path)?;
         }
     }
-    if by_content {
-        super::content::line_endings_kept(judged, &seen.candidates, &attributes)?;
-    }
     let blob_read = by_content && seen.candidates.iter().any(Candidate::blob_read);
-    if blob_read {
-        judged.judge()?;
-    }
     Some(Compared {
         changed: seen.changed,
         untracked: seen.untracked,

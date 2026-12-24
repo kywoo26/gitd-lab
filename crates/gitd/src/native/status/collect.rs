@@ -1,9 +1,9 @@
 //! What changed: HEAD against the index, the index against the work tree,
 //! and what the work tree has that the index does not.
 //!
-//! gix does the comparing; this module asks for it the way `git status`
-//! asks (`wt-status.c`, `wt_status_collect`) and refuses every state in
-//! which the two are not known to agree.
+//! gix finds what may have changed, asked the way `git status` asks
+//! (`wt-status.c`, `wt_status_collect`), and `content` reads those files.
+//! Every state in which git is not known to agree is refused.
 //!
 //! git refreshes the index before it compares and writes it back when it
 //! may. The daemon never writes it. An entry as new as the index itself

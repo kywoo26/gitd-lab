@@ -30,6 +30,10 @@ impl<'repo> Objects<'repo> {
         self.0
     }
 
+    pub(super) fn handle(self) -> Handle {
+        Handle(self.0.clone())
+    }
+
     /// An object of any kind, but a commit only if git takes its `header`.
     pub(super) fn find(self, id: ObjectId) -> Option<gix::Object<'repo>> {
         let object = self.unchecked(id)?;
@@ -69,6 +73,15 @@ impl<'repo> Objects<'repo> {
     /// A commit whose `header` git takes.
     pub(super) fn commit(self, id: ObjectId) -> Option<gix::Commit<'repo>> {
         self.find(id)?.try_into_commit().ok()
+    }
+}
+
+/// `Objects` for another thread.
+pub(super) struct Handle(Repository);
+
+impl Handle {
+    pub(super) fn objects(&self) -> Objects<'_> {
+        Objects(&self.0)
     }
 }
 

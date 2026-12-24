@@ -134,8 +134,7 @@ const STATES: &[Case] = &[
         "ignore file only the index has, executable",
         |h| {
             write(h, ".gitignore", "*.log\n");
-            git(h, &["add", ".gitignore"]);
-            git(h, &["update-index", "--chmod=+x", ".gitignore"]);
+            git(h, &["update-index", "--add", "--chmod=+x", ".gitignore"]);
             fs::remove_file(h.repo.path().join(".gitignore")).unwrap();
             write(h, "x.log", "not ignored\n");
         },

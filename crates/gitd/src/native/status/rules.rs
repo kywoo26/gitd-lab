@@ -1,6 +1,6 @@
 //! The files git takes ignore rules and attributes from, as far as reading
-//! them makes git write to stderr. gix reads the same files and says
-//! nothing, so a file git would complain about is a state for git.
+//! them makes git write to stderr. gix, which reads the ignore files, and
+//! `attributes` say nothing, so one git would complain about is left to git.
 
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};

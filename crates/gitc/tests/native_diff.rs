@@ -367,17 +367,6 @@ fn tree_diff_option_orders() {
     }
 }
 
-/// Unchanged once converted: git lists nothing and rewrites the index. The
-/// daemon is asked first, since git from 2.98 on then leaves an index that
-/// has the file as it is.
-#[test]
-fn only_the_line_endings_differ() {
-    let h = Harness::new(Fixture::Clean);
-    config(&h, "core.autocrlf", "true");
-    write(&h, "tracked.txt", "original\r\n");
-    h.assert_route(DIFF, Fallback, None);
-}
-
 #[test]
 fn tree_diff_index_and_worktree_states() {
     for staged in ["clean", "edit", "add", "rename"] {

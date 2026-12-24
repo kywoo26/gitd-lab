@@ -10,9 +10,10 @@ use super::common::{Expect, Harness};
 /// The steps that make a state, then what the daemon does with `status` and
 /// with `diff` there: `N` for native, `F` for fallback. `name=text` writes:
 /// `f`, `dir/deep/f`; `user`, `top`, `dir`, `deep` and `info`, the attribute
-/// files that can apply to it; `many`, files enough to be shared among
-/// threads; any other name, one at the top. `core.autocrlf` is off,
-/// `core.eol` is `lf` and the filter `lower` makes `ONE` `one`.
+/// files that can apply to it; `big`, `f` with the text over and over;
+/// `many`, files enough for threads; any other name, one at the top.
+/// `core.autocrlf` is off, `core.eol` is `lf` and the filter `lower` makes
+/// `ONE` `one`.
 const STATES: &[&str] = &[
     // `info/attributes` has the last word, then the deepest directory.
     r"dir=f -text; f=a\nb\n; commit; info=f text; f=a\r\nb\r\n => F F",
@@ -20,10 +21,12 @@ const STATES: &[&str] = &[
     r"dir=f -text; deep=f text; f=a\nb\n; commit; f=a\r\nb\r\n => F F",
     r"dir=f text; deep=f -text; f=a\nb\n; commit; f=a\r\nb\r\n => N N",
     r"user=f text; top=f -text; f=a\nb\n; commit; f=a\r\nb\r\n => N N",
-    r"top=f text; dir=f !text; f=a\nb\n; commit; f=a\r\nb\r\n => N N",
+    r"top=f text; f=a\nb\n; commit; dir=f !text; f=a\r\nb\r\n => N N",
     r"dir=f -filter; f=one\n; commit; info=f filter=lower; f=ONE\n => F F",
     r"dir=f filter=lower; f=one\n; commit; info=f -filter; f=ONE\n => N N",
+    r"user=F text; f=a\n; commit; git config core.ignoreCase true; f=a\r\n => F F",
     r"dir=f -text; DIR/.gitattributes=f text; DIR/f=a\n; f=a\n; commit; git config core.ignoreCase true; DIR/f=a\r\n; f=b\n => F F",
+    r"DIR/.gitattributes=f text; DIR/a=a\n; f=a\n; commit; git config core.ignoreCase true; DIR/a=b\n; f=a\r\n => N N",
     // A macro means what the file with the last word on it says.
     r"top=[attr]binary text\nf binary; f=a\nb\n; commit; f=a\r\nb\r\n => F F",
     r"user=[attr]a text; top=[attr]a -text\nf a; f=a\nb\n; commit; f=a\r\nb\r\n => N N",
@@ -37,9 +40,11 @@ const STATES: &[&str] = &[
     r"top=f eol=lf; f=a\n; commit; git update-index --chmod=+x .gitattributes; rm top; f=b\nc\n => N N",
     r"deep=f filter=lower; f=one\n; commit; git update-index --chmod=+x dir/deep/.gitattributes; rm deep; f=ONE\n => F F",
     r"deep=f ident; f=$Id$\n; commit; git update-index --chmod=+x dir/deep/.gitattributes; rm deep; f=$Id: 0 $\n => F F",
-    // The entry is a link to the text of `other`, `f text`.
+    // The entry is a link to the text of `other`, `f text`. git reads that.
     r"other=f text; f=a\n; commit; git update-index --add --cacheinfo 120000,430939484c4ce02b76d7f7789b92f3023c9e9171,.gitattributes; f=a\r\n => F F",
+    r"other=f text; f=a\n; commit; git update-index --add --cacheinfo 120000,430939484c4ce02b76d7f7789b92f3023c9e9171,.gitattributes; f=b\nc\n => F F",
     // What converts the line endings, and what does not.
+    r"f=a\n; commit; git config core.autocrlf true; f=a\r\n => F F",
     r"top=f crlf=input; f=a\nb\n; commit; f=a\r\nb\r\n => F F",
     r"top=f text -crlf; f=a\nb\n; commit; f=a\r\nb\r\n => F F",
     r"top=f -text eol=lf; f=a\nb\n; commit; f=a\r\nb\r\n => N N",
@@ -49,20 +54,27 @@ const STATES: &[&str] = &[
     r"top=f text=auto eol=lf; f=a\0\nb\n; commit; f=a\0\r\nb\r\n => N N",
     r"git config core.autocrlf true; f=a\r\nb\r\n; commit; git config core.autocrlf false; f=a\nb\n => N F",
     r"git config core.autocrlf true; f=a\nb\n; commit; f=a\r\nb\n; chmod 755 f => N N",
-    r"many=a\n; commit; many=b\n => N N",
+    r"git config core.autocrlf true; many=a\r\n; commit; many=b\r\n => N N",
     r"many=a\n; commit; many=b\n; chmod 0 f9 => F F",
     // CRLF in the index keeps git from converting where it guesses.
-    r"info=f working-tree-encoding=UTF-16LE; f=a\0\r\0\n\0; commit; info=; git config core.autocrlf true; f=a\r\n => F F",
+    r"info=f working-tree-encoding=UTF-16LE; big=a\0\r\0\n\0; commit; info=; git config core.autocrlf true; big=a\r\n => F F",
     r"info=f working-tree-encoding=UTF-16LE; f=a\0\r\0\n\0; commit; info=; f=a\r\n => N F",
     r"f=a\r\n; commit; git config core.autocrlf input; f=a\r\nb\r\n => N N",
     r"f=a\n; commit; git config core.autocrlf input; f=a\r\nb\r\n => N F",
     r"f=a\r\n; commit; git config core.autocrlf true; touch f => N F",
-    r"f=a\r\n; commit; git config core.autocrlf true; touch f; lose => F F",
+    r"f=a\r\n; commit; git config core.autocrlf true; touch f; spoil => F F",
+    r"git config core.safecrlf false; git config core.autocrlf true; f=a\r\nb\r\n; commit; spoil; f=A\r\nb\r\n => F F",
+    // A large file, whose length is looked at first.
+    r"top=f text; big=\0\nb\n; commit; big=\0\r\nb\n => F F",
+    r"git config core.autocrlf true; big=a\r\n; commit; big=a\r\nb\r\n => N N",
+    r"git config core.autocrlf true; big=a\0\r\n; commit; big=b\0\r\n\n => N N",
+    r"git config core.autocrlf true; big=a\r\n; commit; spoil; big=a\n => F F",
     // A size of zero is no size, but for an empty file.
     r"top=f text; f=a\nb\n; commit; git read-tree HEAD; f=a\r\nb\r\n => N F",
     r"git config core.autocrlf true; f=; commit; f=a\r\n; chmod 0 f => N F",
     // A link is not converted, but a file that stands for one is.
-    r"link a; commit; link longer => N N",
+    r"link a; commit; info=f filter=lower; link longer => N N",
+    r"link a; commit; deep=!f text; link longer => N F",
     r"git config core.autocrlf true; link a; commit; git config core.symlinks false; link longer; dir/deep/longer=a => N N",
     r"git config core.autocrlf true; link a; commit; git config core.symlinks false; rm f; f=longer\n => N F",
     r"git config core.autocrlf true; link a\nb\n; commit; git config core.symlinks false; rm f; f=a\r\nb\r\n => F F",
@@ -71,10 +83,8 @@ const STATES: &[&str] = &[
 #[test]
 fn the_content_is_compared_as_git_converts_it() {
     for state in STATES {
-        let on_unix = ["link ", "chmod ", "DIR/"]
-            .iter()
-            .any(|step| state.contains(step));
-        if cfg!(windows) && on_unix {
+        let step = |step: &&str| state.contains(*step);
+        if cfg!(windows) && ["link ", "chmod ", "DIR/"].iter().any(step) {
             continue;
         }
         let h = Harness::new(testkit::Fixture::Clean);
@@ -98,7 +108,7 @@ fn make(h: &Harness, steps: &str) {
         "top" => root.join(".gitattributes"),
         "dir" => root.join("dir/.gitattributes"),
         "deep" => root.join("dir/deep/.gitattributes"),
-        "f" => root.join("dir/deep/f"),
+        "f" | "big" => root.join("dir/deep/f"),
         _ => root.join(name),
     };
     let file = path("f");
@@ -126,12 +136,13 @@ fn make(h: &Harness, steps: &str) {
                 file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1))
                     .unwrap();
             }
-            "lose" => {
+            "spoil" => {
                 let id = h.git(&["rev-parse", ":dir/deep/f"]).stdout;
                 let id = String::from_utf8(id).unwrap();
                 let (dir, name) = id.trim().split_at(2);
                 let object = root.join(".git/objects").join(dir).join(name);
-                fs::rename(object, root.join(".git/lost")).unwrap();
+                fs::rename(&object, root.join(".git/moved")).unwrap();
+                fs::write(object, "invalid\n").unwrap();
             }
             #[cfg(unix)]
             "link" => {
@@ -148,12 +159,13 @@ fn make(h: &Harness, steps: &str) {
             _ => {
                 let (name, content) = step.split_once('=').unwrap();
                 let names = match name {
-                    "many" => (0..40).map(|n| root.join(format!("f{n}"))).collect(),
+                    "many" => (0..80).map(|n| root.join(format!("f{n}"))).collect(),
                     _ => vec![path(name)],
                 };
+                let times = if name == "big" { 1 << 19 } else { 1 };
                 for file in names {
                     fs::create_dir_all(file.parent().unwrap()).unwrap();
-                    fs::write(file, text(content)).unwrap();
+                    fs::write(file, text(content).repeat(times)).unwrap();
                 }
             }
         }
