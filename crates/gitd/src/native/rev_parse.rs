@@ -73,9 +73,9 @@ pub(super) fn answer(
 fn absolute(path: &Path) -> Option<Vec<u8>> {
     #[cfg(unix)]
     let path = std::fs::canonicalize(path).ok()?;
-    // gix leaves the `..` of `commondir` in the path.
+    // gix leaves the `.` and `..` of `commondir` in the path.
     #[cfg(windows)]
-    let path = gix::path::normalize(path.into(), Path::new(""))?;
+    let path = gix::path::normalize_and_clean(path.into(), Path::new(""))?;
     // Git for Windows preserves the components of an already absolute
     // path. Leave aliases, UNC and device paths to Git.
     #[cfg(windows)]
