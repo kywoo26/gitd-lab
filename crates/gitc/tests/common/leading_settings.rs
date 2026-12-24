@@ -89,7 +89,7 @@ fn the_last_setting_wins_over_the_repository_for_one_request() {
         &["config", "--get", "CORE.quotepath"],
     ];
     let cases: &[(&str, &[&str])] = &[
-        ("true", &["core.quotepath=off"]),
+        ("true", &["safe.bareRepository=all", "core.quotepath=off"]),
         ("true", &["core.quotepath=yes", "CORE.quotePath=0"]),
         ("true", &["core.quotepath=no", "x.y=z", "core.QuotePath="]),
         ("false", &["core.quotePath=true"]),
@@ -119,6 +119,10 @@ fn settings_git_treats_unlike_a_file_are_left_to_git_for_every_command() {
         h.repo.path().join("more.config").display()
     );
     let on_branch = include.replace("include.path", "includeIf.onbranch:main.path");
+    // No setting of theirs is read.
+    write(&h, "empty.config", "# nothing\n");
+    let empty = include.replace("more", "empty");
+    let elsewhere = on_branch.replace("main", "other");
     let work_tree = format!("core.worktree={}", h.repo.path().display());
     #[rustfmt::skip]
     let settings = [
@@ -126,7 +130,9 @@ fn settings_git_treats_unlike_a_file_are_left_to_git_for_every_command() {
         "core.repositoryFormatVersion=0", "core.repositoryFormatVersion=99",
         "extensions.objectFormat=sha256", "extensions.worktreeConfig=true", "extensions.noop=x",
         &include, &include.replace("include", "Include"), &on_branch, "include.path=no-such-file",
+        &empty, &elsewhere,
         "safe.directory=*", "safe.bareRepository=bogus", "safe.bareRepository=ALL", "safe.bareRepository=",
+        "safe.x.bareRepository=all", "safe..bareRepository=all", "safe.x.directory=all",
         // No value.
         "core.quotepath", "x.y",
         // No key to git.
@@ -166,4 +172,68 @@ fn a_setting_the_rules_refuse_in_a_file_is_refused_before_the_command() {
     config(&h, "core.quotePath", "bogus");
     let form = &["-c", "core.quotepath=false", "status", "--porcelain"];
     h.assert(form, Fallback);
+}
+
+const UNTRACKED: [&[&str]; 3] = [
+    &["status", "--porcelain=v1"],
+    &["status", "-z", "-uall"],
+    &["ls-files", "--others", "--exclude-standard", "-z", "--"],
+];
+
+/// gix matches the rules that are in no `.gitignore` against the root of the
+/// work tree too, and finds nothing untracked where they exclude it.
+#[test]
+fn rules_that_exclude_the_root_to_gix_are_left_to_git() {
+    for (rules, expect) in [
+        ("*/\n", Fallback),
+        ("*\n!foo/\n!foo/a/\n!foo/a/b\n", Fallback),
+        ("*\n!*/\n!*.txt\n", Native),
+        ("*.log\nnode_modules/\n.DS_Store\n/build\n", Native),
+    ] {
+        let mut h = Harness::new(Fixture::Clean);
+        rules.clone_into(&mut h.name);
+        for path in ["new.txt", "a.log", "foo/a/b", "node_modules/m.txt"] {
+            write(&h, path, "untracked\n");
+        }
+        let file = h.repo.path().parent().unwrap().join("ignore");
+        std::fs::write(&file, rules).unwrap();
+        let check = |settings: &[&str], expect| {
+            for form in UNTRACKED {
+                h.assert(&with(settings, form), expect);
+            }
+        };
+        let setting = format!("core.excludesFile={}", file.display());
+        check(&[&setting], expect);
+        config(&h, "core.excludesFile", file.to_str().unwrap());
+        check(&[], expect);
+        git(&h, &["config", "--unset", "core.excludesFile"]);
+        write(&h, ".git/info/exclude", rules);
+        check(&[], expect);
+        std::fs::remove_file(h.repo.path().join(".git/info/exclude")).unwrap();
+        write(&h, ".gitignore", rules);
+        check(&[], Native);
+    }
+}
+
+/// git composes the names of files and refs on macOS alone, gix anywhere.
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn composed_names_are_left_to_git() {
+    let h = Harness::new(Fixture::Clean);
+    write(&h, "\u{e9}.txt", "tracked\n");
+    git(&h, &["add", "."]);
+    git(&h, &["branch", "e\u{301}"]);
+    write(&h, "e\u{301}.txt", "untracked\n");
+    let names = &["log", "-n", "1", "--format=%D"][..];
+    for (value, expect) in [("true", Fallback), ("1", Fallback), ("false", Native)] {
+        let setting = format!("core.precomposeUnicode={value}");
+        for form in UNTRACKED.into_iter().chain([names]) {
+            h.assert(&with(&[&setting], form), expect);
+        }
+        config(&h, "core.precomposeUnicode", value);
+        for form in UNTRACKED.into_iter().chain([names]) {
+            h.assert(form, expect);
+        }
+        git(&h, &["config", "--unset", "core.precomposeUnicode"]);
+    }
 }

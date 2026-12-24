@@ -1145,7 +1145,9 @@ mod ls_files_conditions {
             ("core.splitIndex", "true", Native),
             ("core.symlinks", "false", Native),
             ("core.protectNTFS", "true", Native),
-            ("core.precomposeUnicode", "true", Native),
+            ("core.precomposeUnicode", "false", Native),
+            #[cfg(not(target_os = "macos"))]
+            ("core.precomposeUnicode", "true", Fallback),
             ("core.trustctime", "false", Native),
             ("core.checkStat", "minimal", Native),
             ("core.preloadIndex", "true", Native),

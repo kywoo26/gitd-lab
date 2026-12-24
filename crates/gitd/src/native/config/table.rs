@@ -31,13 +31,21 @@ const COUNT: Value = Int(0, INT_MAX);
 )]
 const SIZE: Value = Int(0, u32::MAX as i64);
 
+/// git reads this on macOS alone. gix composes the names of files and refs
+/// wherever it is true.
+const PRECOMPOSE: Value = if cfg!(target_os = "macos") {
+    Bool
+} else {
+    OneOf(&["false", "no", "off", "0"])
+};
+
 const CORE: &[(&str, Value)] = &[
     ("repositoryformatversion", Int(0, 1)),
     ("filemode", Bool),
     ("bare", Bool),
     ("logallrefupdates", BoolOr(&["always"])),
     ("ignorecase", Bool),
-    ("precomposeunicode", Bool),
+    ("precomposeunicode", PRECOMPOSE),
     ("symlinks", Bool),
     ("autocrlf", BoolOr(&["input"])),
     ("safecrlf", BoolOr(&["warn"])),
@@ -619,9 +627,10 @@ pub(super) const COMMAND_LINE_RULES: &[Rule] = &[
     rule("includeif", Names::Any, Check::Refused),
     rule(
         "safe",
-        Names::Any,
+        Names::None,
         Check::Strict(&[("barerepository", OneOf(&["all", "explicit"]))]),
     ),
+    rule("safe", Names::Named, Check::Refused),
 ];
 
 // Keep a rule common if a startup configuration reader in any supported

@@ -302,6 +302,7 @@ fn leading_settings_reach_the_status_inside() {
         (&[&ignore, r#"core.editor="a b" c"#], Native),
         // Only the status inside a diff reads this one, overridden or not.
         (&["status.branch=bogus", "status.branch=false"], Fallback),
+        (&["color.status.header=bogus"], Fallback),
     ];
     for opposite in ["all", "no"] {
         for (settings, expect) in cases {
